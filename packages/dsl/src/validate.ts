@@ -20,9 +20,29 @@ function formatAjvError(e: ErrorObject): string {
   return `${at}: ${e.message ?? e.keyword}${extra}`;
 }
 
-/** Checks that cannot be expressed in JSON Schema (cross-references). */
+/** Smallest polygon area (as a share of the canvas) that still paints a visible patch. */
+export const MIN_POLYGON_AREA = 1e-4;
+
+/** Shoelace formula in ratio units, so the result is a share of the canvas area. */
+export function polygonArea(points: readonly { x: number; y: number }[]): number {
+  let twice = 0;
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length] ?? a;
+    twice += a.x * b.y - b.x * a.y;
+  });
+  return Math.abs(twice) / 2;
+}
+
+/** Checks that cannot be expressed in JSON Schema (cross-references, geometry). */
 function semanticErrors(p: Painting): string[] {
   const errors: string[] = [];
+  for (const [name, region] of Object.entries(p.regions ?? {})) {
+    if ("points" in region && polygonArea(region.points) < MIN_POLYGON_AREA) {
+      errors.push(
+        `/regions/${name}/points: polygon encloses no visible area (points are collinear or too close together)`,
+      );
+    }
+  }
   const regions = new Set(Object.keys(p.regions ?? {}));
   const layerIds = new Set<string>();
   p.layers.forEach((layer, li) => {

@@ -15,7 +15,9 @@ export interface Ctx2D {
   beginPath(): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
+  closePath(): void;
   stroke(): void;
+  clip(fillRule?: CanvasFillRule): void;
   save(): void;
   restore(): void;
   createLinearGradient(
@@ -37,20 +39,85 @@ interface Rect {
   h: number;
 }
 
-function resolveRect(p: Painting, regionName: string | undefined): Rect {
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Where an op paints: its bounding rectangle, plus the outline when the region is a polygon. */
+interface Area {
+  rect: Rect;
+  /** Polygon vertices in pixels. Painting is clipped to it with the even-odd rule. */
+  polygon?: Point[];
+}
+
+function resolveArea(p: Painting, regionName: string | undefined): Area {
   const { width, height } = p.canvas;
   const r = regionName === undefined ? undefined : p.regions?.[regionName];
   if (regionName !== undefined && r === undefined)
     throw new Error(`unknown region '${regionName}'`);
+  if (r !== undefined && "points" in r) {
+    const polygon = r.points.map((pt) => ({ x: pt.x * width, y: pt.y * height }));
+    const xs = polygon.map((pt) => pt.x);
+    const ys = polygon.map((pt) => pt.y);
+    const x = Math.max(0, Math.floor(Math.min(...xs)));
+    const y = Math.max(0, Math.floor(Math.min(...ys)));
+    const right = Math.min(width, Math.ceil(Math.max(...xs)));
+    const bottom = Math.min(height, Math.ceil(Math.max(...ys)));
+    return {
+      rect: {
+        x: Math.min(x, width - 1),
+        y: Math.min(y, height - 1),
+        w: Math.max(1, right - x),
+        h: Math.max(1, bottom - y),
+      },
+      polygon,
+    };
+  }
   const reg = r ?? { x: 0, y: 0, w: 1, h: 1 };
   const x = Math.round(reg.x * width);
   const y = Math.round(reg.y * height);
   return {
-    x,
-    y,
-    w: Math.max(1, Math.min(width - x, Math.round(reg.w * width))),
-    h: Math.max(1, Math.min(height - y, Math.round(reg.h * height))),
+    rect: {
+      x,
+      y,
+      w: Math.max(1, Math.min(width - x, Math.round(reg.w * width))),
+      h: Math.max(1, Math.min(height - y, Math.round(reg.h * height))),
+    },
   };
+}
+
+function clipTo(ctx: Ctx2D, polygon: Point[]): void {
+  ctx.beginPath();
+  polygon.forEach((pt, i) => {
+    if (i === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.closePath();
+  ctx.clip("evenodd");
+}
+
+/**
+ * Even-odd scanline test at pixel centres: for row `py`, returns the [start, end) pixel spans
+ * inside the polygon. Used where canvas clipping does not apply (putImageData ignores the clip).
+ */
+export function insideSpans(polygon: readonly Point[], py: number): [number, number][] {
+  const cy = py + 0.5;
+  const xs: number[] = [];
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length] ?? a;
+    // Half-open in y so a vertex shared by two edges is counted once.
+    if (a.y <= cy !== b.y <= cy) xs.push(a.x + ((cy - a.y) / (b.y - a.y)) * (b.x - a.x));
+  });
+  xs.sort((m, n) => m - n);
+  const spans: [number, number][] = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    // Pixel px is inside when its centre px + 0.5 lies in [xs[i], xs[i + 1]).
+    const start = Math.ceil((xs[i] ?? 0) - 0.5);
+    const end = Math.ceil((xs[i + 1] ?? 0) - 0.5);
+    if (end > start) spans.push([start, end]);
+  }
+  return spans;
 }
 
 function fill(ctx: Ctx2D, rect: Rect, op: FillOp): void {
@@ -105,12 +172,26 @@ function strokes(ctx: Ctx2D, rect: Rect, op: StrokeOp, rng: Rng, unit: number): 
   }
 }
 
-function noise(ctx: Ctx2D, rect: Rect, op: NoiseOp, rng: Rng): void {
+function noise(ctx: Ctx2D, area: Area, op: NoiseOp, rng: Rng): void {
+  const { rect, polygon } = area;
   const img = ctx.getImageData(rect.x, rect.y, rect.w, rect.h);
   const d = img.data;
   const amp = op.strength * 255;
+  // putImageData ignores the clip, so a polygon is masked here. The RNG is drawn for every pixel
+  // of the bounding box either way, so the grain inside does not depend on the outline's shape.
+  const inside = polygon === undefined ? undefined : new Uint8Array(rect.w * rect.h);
+  if (polygon !== undefined && inside !== undefined) {
+    for (let row = 0; row < rect.h; row++) {
+      for (const [s, e] of insideSpans(polygon, rect.y + row)) {
+        const from = Math.max(0, s - rect.x);
+        const to = Math.min(rect.w, e - rect.x);
+        if (to > from) inside.fill(1, row * rect.w + from, row * rect.w + to);
+      }
+    }
+  }
   for (let i = 0; i < d.length; i += 4) {
     const n = (rng() - 0.5) * 2 * amp;
+    if (inside !== undefined && inside[i / 4] === 0) continue;
     d[i] = (d[i] ?? 0) + n;
     d[i + 1] = (d[i + 1] ?? 0) + n;
     d[i + 2] = (d[i + 2] ?? 0) + n;
@@ -119,9 +200,11 @@ function noise(ctx: Ctx2D, rect: Rect, op: NoiseOp, rng: Rng): void {
 }
 
 function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
-  const rect = resolveRect(p, op.region);
+  const area = resolveArea(p, op.region);
+  const { rect } = area;
   const unit = Math.min(p.canvas.width, p.canvas.height);
   ctx.save();
+  if (area.polygon !== undefined && op.op !== "noise") clipTo(ctx, area.polygon);
   switch (op.op) {
     case "fill":
       fill(ctx, rect, op);
@@ -133,7 +216,7 @@ function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
       strokes(ctx, rect, op, rng, unit);
       break;
     case "noise":
-      noise(ctx, rect, op, rng);
+      noise(ctx, area, op, rng);
       break;
   }
   ctx.restore();

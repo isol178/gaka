@@ -1,0 +1,60 @@
+{
+  "version": "0.1",
+  "canvas": { "width": 256, "height": 192, "seed": 7 },
+  "regions": {
+    "sky": { "x": 0, "y": 0, "w": 1, "h": 0.6 },
+    "ridge": {
+      "points": [
+        { "x": 0, "y": 0.6 },
+        { "x": 0, "y": 0.45 },
+        { "x": 0.22, "y": 0.28 },
+        { "x": 0.38, "y": 0.4 },
+        { "x": 0.6, "y": 0.18 },
+        { "x": 0.82, "y": 0.38 },
+        { "x": 1, "y": 0.3 },
+        { "x": 1, "y": 0.6 }
+      ]
+    },
+    "water": { "x": 0, "y": 0.6, "w": 1, "h": 0.4 }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "ops": [
+        { "op": "fill", "region": "sky", "color": "#a9c1dc", "colorTo": "#f3dcc0" },
+        { "op": "fill", "region": "water", "color": "#7f9bb8", "colorTo": "#4d6683" }
+      ]
+    },
+    {
+      "id": "midground",
+      "ops": [
+        { "op": "fill", "region": "ridge", "color": "#5b6f8a", "colorTo": "#3e4c61" },
+        {
+          "op": "stroke",
+          "region": "ridge",
+          "dir": "diagonal",
+          "length": "medium",
+          "width": "medium",
+          "palette": ["#4b5c75", "#6a7f9b"],
+          "opacity": 0.5
+        },
+        { "op": "noise", "region": "ridge", "strength": 0.04 }
+      ]
+    },
+    {
+      "id": "subject",
+      "ops": [
+        {
+          "op": "stroke",
+          "region": "water",
+          "dir": "horizontal",
+          "length": "long",
+          "width": "fine",
+          "density": "low",
+          "palette": ["#dfe8f1"],
+          "opacity": 0.35
+        }
+      ]
+    }
+  ]
+}
