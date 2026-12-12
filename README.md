@@ -27,7 +27,7 @@ pnpm gaka paint --brief "夜明けの静かな山の湖" \
   --painter claude-opus-5-5 --critic claude-opus-5-5 --condition C
 ```
 
-`--planner <profile>` を付けると、描く前に Planner が構図・パレット・レイヤー・完成条件を決める。計画は `plan.json`、各反復の DSL・画像・講評は `runs/<時刻>/` に保存される。
+`--planner <profile>` を付けると、描く前に Planner が構図・パレット・レイヤー・完成条件を決める。計画は `plan.json`、各反復の DSL・画像・講評は `runs/<時刻>/` に保存される。モデルの応答は `cassette.json` に残り、料金をかけずにリプレイできる（[Evals](docs/evals.md#実モデルの応答をカセットにする)）。
 
 ## 構成
 

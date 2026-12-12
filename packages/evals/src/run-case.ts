@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
@@ -7,11 +7,13 @@ import {
   createAdapter,
   type ModelAdapter,
   observe,
+  RecordingAdapter,
   runSession,
   ScriptedAdapter,
   type ScriptedTurn,
   SessionError,
   type SessionRecord,
+  toCassette,
 } from "@gaka/harness";
 import { renderPainting } from "@gaka/renderer/node";
 import { JudgeError, judge } from "./judge.ts";
@@ -36,6 +38,8 @@ export interface RunContext {
   /** Running total for the live-tier cost guard. */
   spentUsd: number;
   maxCostUsd: number;
+  /** Where live runs save their replies as replay cassettes. Not saved when unset. */
+  cassetteDir?: string;
 }
 
 function profileOf(ctx: RunContext, id: string): CapabilityProfile {
@@ -222,13 +226,16 @@ async function runOne(
             }
             let record: SessionRecord;
             const errors: string[] = [];
+            const painter = new RecordingAdapter(createAdapter(pp, ctx.env));
+            const critic = new RecordingAdapter(createAdapter(cp, ctx.env));
+            const planner = lp ? new RecordingAdapter(createAdapter(lp, ctx.env)) : undefined;
             try {
               record = await runSession({
                 brief: c.brief,
                 canvas: c.canvas ?? { width: 1024, height: 768, seed: 42 },
-                painter: createAdapter(pp, ctx.env),
-                critic: createAdapter(cp, ctx.env),
-                ...(lp ? { planner: createAdapter(lp, ctx.env) } : {}),
+                painter,
+                critic,
+                ...(planner ? { planner } : {}),
                 maxIterations: c.maxIterations ?? 5,
                 maxRetries: c.maxRetries ?? 2,
                 observation: condition,
@@ -242,6 +249,16 @@ async function runOne(
               // The calls made before the failure were billed: count them toward the guard.
               record = err.record;
               errors.push(err.message);
+            }
+            if (ctx.cassetteDir) {
+              const dir = join(ctx.cassetteDir, ctx.suite, c.id);
+              mkdirSync(dir, { recursive: true });
+              const cassette = toCassette(
+                `Recorded by live eval ${ctx.suite}/${c.id} [${variant}]: status ${record.status}.`,
+                { ...(planner ? { planner } : {}), painter, critic },
+              );
+              const file = `${variant.replace(/[^A-Za-z0-9._-]+/g, "_")}.json`;
+              writeFileSync(join(dir, file), `${JSON.stringify(cassette, null, 2)}\n`);
             }
             const metrics = sessionMetrics(record);
             const cost =

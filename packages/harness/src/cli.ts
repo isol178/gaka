@@ -1,7 +1,9 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
+import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { costUsd } from "./model/types.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
@@ -48,9 +50,10 @@ const outDir =
 
 // Adapters are built first: a missing key or baseUrl fails here, before any call is billed, and
 // configuration errors (which name env vars) never reach the session error printed below.
-const painter = createAdapter(painterProfile);
-const critic = createAdapter(criticProfile);
-const planner = plannerProfile ? createAdapter(plannerProfile) : undefined;
+// Every reply is kept so the run can be replayed offline (cassette.json); this costs nothing extra.
+const painter = new RecordingAdapter(createAdapter(painterProfile));
+const critic = new RecordingAdapter(createAdapter(criticProfile));
+const planner = plannerProfile ? new RecordingAdapter(createAdapter(plannerProfile)) : undefined;
 
 let record: SessionRecord;
 let error: string | undefined;
@@ -77,6 +80,14 @@ try {
   record = err.record;
   error = err.message;
 }
+
+const cassette = toCassette(
+  `Recorded by gaka paint: brief ${JSON.stringify(values.brief)}, ` +
+    `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
+    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}.`,
+  { ...(planner ? { planner } : {}), painter, critic },
+);
+writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
 
 const cost =
   (plannerProfile ? costUsd(plannerProfile, record.usage.planner) : 0) +

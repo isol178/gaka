@@ -9,6 +9,8 @@ import {
 export interface ScriptedTurn {
   text: string;
   usage?: { inputTokens?: number; outputTokens?: number };
+  /** Omitted for a normal end of reply. Recorded so refusals and cut-off replies replay faithfully. */
+  stopReason?: "max_tokens" | "refusal" | "other";
 }
 
 /**
@@ -40,6 +42,7 @@ export class ScriptedAdapter implements ModelAdapter {
         outputTokens: turn.usage?.outputTokens ?? Math.ceil(turn.text.length / 4),
         imageTokens,
       },
+      ...(turn.stopReason ? { stopReason: turn.stopReason } : {}),
     };
   }
 

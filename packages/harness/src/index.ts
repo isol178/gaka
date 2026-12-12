@@ -1,6 +1,7 @@
 export * from "./critique.ts";
 export * from "./model/http.ts";
 export * from "./model/profiles.ts";
+export * from "./model/recording.ts";
 export * from "./model/scripted.ts";
 export * from "./model/sdk.ts";
 export * from "./model/types.ts";
