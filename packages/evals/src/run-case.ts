@@ -61,7 +61,6 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
     status: record.status,
     iterations: iters.length,
     finalScore: record.finalScore ?? null,
-    planned: record.plan !== undefined,
     retries:
       Math.max(0, record.plannerAttempts - 1) +
       iters.reduce((n, it) => n + it.painterAttempts - 1 + it.criticAttempts - 1, 0),
@@ -74,6 +73,7 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
       record.usage.painter.outputTokens +
       record.usage.critic.outputTokens,
     imageTokens: record.usage.critic.imageTokens,
+    planned: record.plan !== undefined,
   };
 }
 
