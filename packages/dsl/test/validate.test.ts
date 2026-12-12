@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parsePainting, validatePainting } from "../src/index.ts";
+import { parsePainting, polygonArea, validatePainting } from "../src/index.ts";
 
 const fixtures = (kind: "valid" | "invalid") => {
   const dir = new URL(`./fixtures/${kind}/`, import.meta.url);
@@ -30,6 +30,68 @@ describe("validatePainting", () => {
       ],
     });
     expect(r).toMatchObject({ ok: false, errors: [expect.stringContaining("duplicate layer id")] });
+  });
+});
+
+describe("polygon regions", () => {
+  const withRegion = (region: unknown) => ({
+    version: "0.1",
+    canvas: { width: 64, height: 64, seed: 0 },
+    regions: { ridge: region },
+    layers: [{ id: "a", ops: [{ op: "fill", region: "ridge", color: "#000000" }] }],
+  });
+
+  it("accepts a triangle", () => {
+    const tri = {
+      points: [
+        { x: 0, y: 1 },
+        { x: 0.5, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    };
+    expect(validatePainting(withRegion(tri)).ok).toBe(true);
+  });
+
+  it("names the region when the polygon has no area", () => {
+    const flat = {
+      points: [
+        { x: 0, y: 0.5 },
+        { x: 0.5, y: 0.5 },
+        { x: 1, y: 0.5 },
+      ],
+    };
+    expect(validatePainting(withRegion(flat))).toMatchObject({
+      ok: false,
+      errors: [
+        expect.stringMatching(/^\/regions\/ridge\/points: polygon encloses no visible area/),
+      ],
+    });
+  });
+
+  it("rejects a region that mixes rectangle and polygon fields", () => {
+    const mixed = {
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 0, y: 1 },
+      ],
+    };
+    expect(validatePainting(withRegion(mixed)).ok).toBe(false);
+  });
+
+  it("computes area as a share of the canvas", () => {
+    const square = [
+      { x: 0, y: 0 },
+      { x: 0.5, y: 0 },
+      { x: 0.5, y: 0.5 },
+      { x: 0, y: 0.5 },
+    ];
+    expect(polygonArea(square)).toBeCloseTo(0.25);
+    expect(polygonArea([...square].reverse())).toBeCloseTo(0.25);
   });
 });
 

@@ -22,6 +22,11 @@
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json"
     },
     {
+      "id": "render-deterministic-lake-ridge",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/lake-ridge.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",

@@ -2,6 +2,11 @@
 
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Region".
+ */
+export type Region = RectRegion | PolygonRegion;
+/**
+ * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Ratio".
  */
 export type Ratio = number;
@@ -29,7 +34,7 @@ export type Color = string;
 export type RegionRef = string;
 
 /**
- * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise). Coordinates and sizes are ratios in [0, 1].
+ * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.
  */
 export interface Painting {
   version: "0.1";
@@ -53,14 +58,37 @@ export interface Canvas {
   seed: number;
 }
 /**
+ * Axis-aligned rectangle: top-left corner (x, y) and size (w, h).
+ *
  * This interface was referenced by `Painting`'s JSON-Schema
- * via the `definition` "Region".
+ * via the `definition` "RectRegion".
  */
-export interface Region {
+export interface RectRegion {
   x: Ratio;
   y: Ratio;
   w: Ratio;
   h: Ratio;
+}
+/**
+ * Closed polygon for shapes a rectangle cannot follow, such as a mountain ridge or a shoreline. Points are joined in order and the last joins the first. Ops are clipped to the polygon.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "PolygonRegion".
+ */
+export interface PolygonRegion {
+  /**
+   * @minItems 3
+   * @maxItems 64
+   */
+  points: [Point, Point, Point, ...Point[]];
+}
+/**
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Point".
+ */
+export interface Point {
+  x: Ratio;
+  y: Ratio;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema

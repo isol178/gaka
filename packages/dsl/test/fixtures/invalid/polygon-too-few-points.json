@@ -1,0 +1,10 @@
+{
+  "version": "0.1",
+  "canvas": { "width": 64, "height": 64, "seed": 1 },
+  "regions": {
+    "ridge": {
+      "points": [{ "x": 0, "y": 0.5 }, { "x": 1, "y": 0.5 }]
+    }
+  },
+  "layers": [{ "id": "a", "ops": [{ "op": "fill", "region": "ridge", "color": "#000000" }] }]
+}
