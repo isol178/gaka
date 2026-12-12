@@ -10,7 +10,11 @@ export function profile(id: string) {
   return p;
 }
 
-export function cassette(name: string): { painter: ScriptedTurn[]; critic: ScriptedTurn[] } {
+export function cassette(name: string): {
+  planner?: ScriptedTurn[];
+  painter: ScriptedTurn[];
+  critic: ScriptedTurn[];
+} {
   return JSON.parse(readFileSync(join(REPO_ROOT, "evals/cassettes", `${name}.json`), "utf8"));
 }
 

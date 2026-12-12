@@ -1,4 +1,5 @@
 import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
+import { PLAN_SCHEMA, type Plan } from "./plan.ts";
 
 // Plain instructions + the schema + one small example: no model-specific prompt tricks (7.1).
 const EXAMPLE = {
@@ -33,19 +34,32 @@ ${JSON.stringify(DSL_SCHEMA)}
 Example painting:
 ${JSON.stringify(EXAMPLE)}`;
 
-export function painterFirstPrompt(brief: string, canvas: Painting["canvas"]): string {
-  return `Brief: ${brief}
+export function painterFirstPrompt(brief: string, canvas: Painting["canvas"], plan?: Plan): string {
+  if (plan === undefined) {
+    return `Brief: ${brief}
 Canvas: ${JSON.stringify(canvas)} (use exactly this canvas).
 Plan up to 3 layers (background, midground, subject) and return the full painting JSON.`;
+  }
+  return `Brief: ${brief}
+Canvas: ${JSON.stringify(canvas)} (use exactly this canvas).
+${planBlock(plan)}
+Follow the plan: use exactly the planned layer ids in that order and stay close to its palette.
+Return the full painting JSON.`;
+}
+
+function planBlock(plan: Plan): string {
+  return `Plan from the Planner:
+${JSON.stringify(plan)}`;
 }
 
 export function painterRevisePrompt(
   brief: string,
   painting: Painting,
   fixes: { layer: string; instruction: string }[],
+  plan?: Plan,
 ): string {
   return `Brief: ${brief}
-Current painting:
+${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
 
 Critic's requested fixes:
@@ -76,6 +90,7 @@ export function criticPrompt(input: {
   imageLabels: string[];
   iteration: number;
   maxIterations: number;
+  plan?: Plan | undefined;
 }): string {
   const layers = input.painting.layers.map((l) => `${l.id}: ${l.ops.map((o) => o.op).join(", ")}`);
   return `Brief: ${input.brief}
@@ -84,5 +99,28 @@ Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
 ${JSON.stringify(input.metrics)}
-Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}`;
+Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.plan === undefined ? "" : criteriaBlock(input.plan)}`;
+}
+
+function criteriaBlock(plan: Plan): string {
+  return `
+Planned composition: ${plan.composition}
+Set "done": true only when every one of these holds:
+${plan.doneWhen.map((d) => `- ${d}`).join("\n")}`;
+}
+
+export const PLANNER_SYSTEM = `You are the Planner in a painting harness. You do not paint. You decide the composition,
+the palette, up to 3 layers (back to front) and the criteria for calling the painting finished.
+A Painter then paints with your plan in a small DSL: flat or gradient fills, translucent glazes,
+brush strokes and noise texture, each limited to a rectangular or polygon region given as 0..1 ratios.
+Keep the plan achievable with those tools, and make each criterion something a Critic can check by looking.
+Reply with exactly one JSON value and nothing else.
+
+Plan JSON Schema:
+${JSON.stringify(PLAN_SCHEMA)}`;
+
+export function plannerPrompt(brief: string, canvas: Painting["canvas"]): string {
+  return `Brief: ${brief}
+Canvas: ${canvas.width}x${canvas.height} pixels.
+Return the plan JSON.`;
 }

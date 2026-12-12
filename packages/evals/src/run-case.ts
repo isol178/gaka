@@ -61,9 +61,18 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
     status: record.status,
     iterations: iters.length,
     finalScore: record.finalScore ?? null,
-    retries: iters.reduce((n, it) => n + it.painterAttempts - 1 + it.criticAttempts - 1, 0),
-    inputTokens: record.usage.painter.inputTokens + record.usage.critic.inputTokens,
-    outputTokens: record.usage.painter.outputTokens + record.usage.critic.outputTokens,
+    planned: record.plan !== undefined,
+    retries:
+      Math.max(0, record.plannerAttempts - 1) +
+      iters.reduce((n, it) => n + it.painterAttempts - 1 + it.criticAttempts - 1, 0),
+    inputTokens:
+      record.usage.planner.inputTokens +
+      record.usage.painter.inputTokens +
+      record.usage.critic.inputTokens,
+    outputTokens:
+      record.usage.planner.outputTokens +
+      record.usage.painter.outputTokens +
+      record.usage.critic.outputTokens,
     imageTokens: record.usage.critic.imageTokens,
   };
 }
@@ -115,6 +124,7 @@ async function runOne(
     }
     case "replay-session": {
       const cassette = JSON.parse(readFileSync(repoPath(c.cassette), "utf8")) as {
+        planner?: ScriptedTurn[];
         painter: ScriptedTurn[];
         critic: ScriptedTurn[];
       };
@@ -123,6 +133,9 @@ async function runOne(
         canvas: c.canvas ?? { width: 256, height: 192, seed: 42 },
         painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
+        ...(cassette.planner
+          ? { planner: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.planner) }
+          : {}),
         maxIterations: c.maxIterations ?? 5,
         maxRetries: c.maxRetries ?? 2,
         observation: c.condition,
@@ -135,6 +148,11 @@ async function runOne(
         if (!ok) errors.push(msg);
       };
       if (e.status) check(record.status === e.status, `status ${record.status} != ${e.status}`);
+      if (e.planned !== undefined)
+        check(
+          (record.plan !== undefined) === e.planned,
+          `planned ${record.plan !== undefined} != ${e.planned}`,
+        );
       if (e.iterations !== undefined)
         check(
           metrics.iterations === e.iterations,
@@ -177,7 +195,7 @@ async function runOne(
       for (const pair of c.pairs) {
         for (const condition of c.conditions) {
           for (let rep = 1; rep <= (c.repeats ?? 1); rep++) {
-            const variant = `${pair.painter}/${pair.critic}/${condition}#${rep}`;
+            const variant = `${pair.planner ? `${pair.planner}>` : ""}${pair.painter}/${pair.critic}/${condition}#${rep}`;
             if (ctx.spentUsd >= ctx.maxCostUsd) {
               out.push({
                 variant,
@@ -190,7 +208,8 @@ async function runOne(
             }
             const pp = profileOf(ctx, pair.painter);
             const cp = profileOf(ctx, pair.critic);
-            const missing = missingEnv(ctx, pp, cp);
+            const lp = pair.planner ? profileOf(ctx, pair.planner) : undefined;
+            const missing = missingEnv(ctx, pp, cp, ...(lp ? [lp] : []));
             if (missing.length > 0) {
               out.push({
                 variant,
@@ -209,6 +228,7 @@ async function runOne(
                 canvas: c.canvas ?? { width: 1024, height: 768, seed: 42 },
                 painter: createAdapter(pp, ctx.env),
                 critic: createAdapter(cp, ctx.env),
+                ...(lp ? { planner: createAdapter(lp, ctx.env) } : {}),
                 maxIterations: c.maxIterations ?? 5,
                 maxRetries: c.maxRetries ?? 2,
                 observation: condition,
@@ -224,7 +244,10 @@ async function runOne(
               errors.push(err.message);
             }
             const metrics = sessionMetrics(record);
-            const cost = costUsd(pp, record.usage.painter) + costUsd(cp, record.usage.critic);
+            const cost =
+              (lp ? costUsd(lp, record.usage.planner) : 0) +
+              costUsd(pp, record.usage.painter) +
+              costUsd(cp, record.usage.critic);
             metrics.costUsd = Number(cost.toFixed(4));
             ctx.spentUsd += cost;
             const ok =

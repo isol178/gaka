@@ -1,0 +1,30 @@
+{
+  "description": "Planner first omits doneWhen (exercises the planner retry), then returns a plan with layers sky/mountains/water. Painter first uses unplanned layer ids (rejected against the plan), then follows the plan, then replaces the mountains layer. Critic asks for one fix and then approves.",
+  "planner": [
+    {
+      "text": "{\"composition\": \"Low horizon at about y=0.62. A warm pale sky fills the top, two overlapping blue ridges sit across the middle with the darker one in front, and still water below mirrors the sky.\", \"palette\": [\"#f2d8b8\", \"#9db7d5\", \"#6b7d96\", \"#3b4a60\", \"#c9d8e8\"], \"layers\": [{\"id\": \"sky\", \"intent\": \"Vertical gradient from pale peach at the horizon to soft blue at the top, with faint horizontal strokes.\"}, {\"id\": \"mountains\", \"intent\": \"Two ridge polygons, the far one lighter and hazier, the near one darker with diagonal strokes.\"}, {\"id\": \"water\", \"intent\": \"Below the horizon: a glaze mirroring the sky colors with short horizontal strokes for ripples.\"}]}"
+    },
+    {
+      "text": "```json\n{\"composition\": \"Low horizon at about y=0.62. A warm pale sky fills the top, two overlapping blue ridges sit across the middle with the darker one in front, and still water below mirrors the sky.\", \"palette\": [\"#f2d8b8\", \"#9db7d5\", \"#6b7d96\", \"#3b4a60\", \"#c9d8e8\"], \"layers\": [{\"id\": \"sky\", \"intent\": \"Vertical gradient from pale peach at the horizon to soft blue at the top, with faint horizontal strokes.\"}, {\"id\": \"mountains\", \"intent\": \"Two ridge polygons, the far one lighter and hazier, the near one darker with diagonal strokes.\"}, {\"id\": \"water\", \"intent\": \"Below the horizon: a glaze mirroring the sky colors with short horizontal strokes for ripples.\"}], \"doneWhen\": [\"The horizon sits in the lower half, not at the center\", \"The near ridge is clearly darker than the far ridge\", \"The water reflects the sky colors\"]}\n```"
+    }
+  ],
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"background\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"midground\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"subject\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layer\": {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}, {\"op\": \"stroke\", \"region\": \"nearRidge\", \"dir\": \"diagonal\", \"length\": \"long\", \"width\": \"broad\", \"density\": \"high\", \"palette\": [\"#2f3b4d\", \"#4a5a72\"], \"opacity\": 0.7}]}}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 6, \"done\": false, \"fixes\": [{\"layer\": \"mountains\", \"instruction\": \"The near ridge needs long diagonal strokes so it reads as rock, not a flat shape.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

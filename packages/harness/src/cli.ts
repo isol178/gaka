@@ -13,6 +13,7 @@ const { values, positionals } = parseArgs({
     brief: { type: "string" },
     painter: { type: "string" },
     critic: { type: "string" },
+    planner: { type: "string" },
     condition: { type: "string", default: "B" },
     iterations: { type: "string", default: "5" },
     retries: { type: "string", default: "2" },
@@ -27,7 +28,7 @@ const { values, positionals } = parseArgs({
 if (positionals[0] !== "paint" || !values.brief || !values.painter || !values.critic) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
-      "[--condition A|B|C] [--iterations N] [--out dir]\n" +
+      "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
   );
   process.exit(2);
@@ -41,6 +42,7 @@ const get = (id: string) => {
 };
 const painterProfile = get(values.painter);
 const criticProfile = get(values.critic);
+const plannerProfile = values.planner ? get(values.planner) : undefined;
 const outDir =
   values.out ?? join(REPO_ROOT, "runs", new Date().toISOString().replace(/[:.]/g, "-"));
 
@@ -48,6 +50,7 @@ const outDir =
 // configuration errors (which name env vars) never reach the session error printed below.
 const painter = createAdapter(painterProfile);
 const critic = createAdapter(criticProfile);
+const planner = plannerProfile ? createAdapter(plannerProfile) : undefined;
 
 let record: SessionRecord;
 let error: string | undefined;
@@ -61,6 +64,7 @@ try {
     },
     painter,
     critic,
+    ...(planner ? { planner } : {}),
     maxIterations: Number(values.iterations),
     maxRetries: Number(values.retries),
     observation: values.condition as ObservationCondition,
@@ -75,7 +79,9 @@ try {
 }
 
 const cost =
-  costUsd(painterProfile, record.usage.painter) + costUsd(criticProfile, record.usage.critic);
+  (plannerProfile ? costUsd(plannerProfile, record.usage.planner) : 0) +
+  costUsd(painterProfile, record.usage.painter) +
+  costUsd(criticProfile, record.usage.critic);
 console.log(
   JSON.stringify(
     {

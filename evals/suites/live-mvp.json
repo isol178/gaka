@@ -31,6 +31,19 @@
       "conditions": ["A", "B", "C"],
       "canvas": { "width": 1024, "height": 768, "seed": 7 },
       "maxIterations": 5
+    },
+    {
+      "id": "lake-dawn-planned",
+      "kind": "live-session",
+      "brief": "A quiet mountain lake at dawn: pale sky, layered blue mountains, still water with soft reflections.",
+      "pairs": [
+        { "planner": "claude-opus-5-5", "painter": "claude-opus-5-5", "critic": "claude-opus-5-5" },
+        { "planner": "claude-opus-5-5", "painter": "claude-haiku-5-5", "critic": "claude-opus-5-5" }
+      ],
+      "judge": "claude-opus-5-5",
+      "conditions": ["B", "C"],
+      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "maxIterations": 5
     }
   ]
 }

@@ -80,7 +80,10 @@
         "id": { "type": "string" },
         "kind": { "const": "replay-session" },
         "brief": { "type": "string" },
-        "cassette": { "type": "string" },
+        "cassette": {
+          "type": "string",
+          "description": "Recorded replies. A cassette with a `planner` list also runs the Planner."
+        },
         "condition": { "enum": ["A", "B", "C"] },
         "critic": { "type": "string", "default": "scripted" },
         "canvas": { "$ref": "#/$defs/Canvas" },
@@ -92,6 +95,10 @@
           "additionalProperties": false,
           "properties": {
             "status": { "enum": ["done", "max_iterations", "invalid_output", "refused", "error"] },
+            "planned": {
+              "type": "boolean",
+              "description": "Whether the session ended up with a valid plan (cassettes with planner turns)."
+            },
             "iterations": { "type": "integer" },
             "maxRetries": { "type": "integer" },
             "minFinalScore": { "type": "number" },
@@ -117,7 +124,14 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["painter", "critic"],
-            "properties": { "painter": { "type": "string" }, "critic": { "type": "string" } }
+            "properties": {
+              "planner": {
+                "type": "string",
+                "description": "Optional Planner profile. Without it the Painter plans its own layers."
+              },
+              "painter": { "type": "string" },
+              "critic": { "type": "string" }
+            }
           }
         },
         "judge": {
