@@ -2,7 +2,7 @@
   "$schema": "../schema/suite.schema.json",
   "id": "replay",
   "tier": "replay",
-  "description": "Full Painter-Critic loop against recorded model replies. Checks retry handling, layer replacement and image-token budgeting per observation condition.",
+  "description": "Full Planner-Painter-Critic loop against recorded model replies. Checks retry handling, layer replacement, the plan's layer contract and image-token budgeting per observation condition.",
   "cases": [
     {
       "id": "retry-then-done-A",
@@ -54,6 +54,30 @@
       "condition": "C",
       "critic": "scripted-blind",
       "expect": { "status": "done", "maxImageTokens": 0, "imagesShownLast": [] }
+    },
+    {
+      "id": "planned-retry-then-done-B",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 2,
+        "minFinalScore": 8,
+        "imagesShownLast": ["thumbnail"]
+      }
+    },
+    {
+      "id": "planner-gives-up",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": { "status": "invalid_output", "planned": false, "iterations": 0 }
     }
   ]
 }

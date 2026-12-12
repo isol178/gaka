@@ -11,12 +11,15 @@ import {
   ZERO_USAGE,
 } from "./model/types.ts";
 import { type ObservationCondition, observe } from "./observe.ts";
+import { type Plan, parsePlan } from "./plan.ts";
 import {
   CRITIC_SYSTEM,
   criticPrompt,
   PAINTER_SYSTEM,
+  PLANNER_SYSTEM,
   painterFirstPrompt,
   painterRevisePrompt,
+  plannerPrompt,
   retryPrompt,
 } from "./prompts.ts";
 
@@ -25,6 +28,11 @@ export interface SessionConfig {
   canvas: Painting["canvas"];
   painter: ModelAdapter;
   critic: ModelAdapter;
+  /**
+   * Optional Planner (concept section 8). When set, it is called once before painting; its plan
+   * fixes the layer ids, guides the Painter's palette and gives the Critic its completion criteria.
+   */
+  planner?: ModelAdapter;
   maxIterations: number;
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
@@ -54,8 +62,12 @@ export interface SessionRecord {
   brief: string;
   observation: ObservationCondition;
   status: SessionStatus;
+  /** The Planner's output, when a planner was configured and it produced a valid plan. */
+  plan?: Plan;
+  /** Calls the Planner needed (1 = first reply was valid). 0 when no planner is configured. */
+  plannerAttempts: number;
   iterations: IterationRecord[];
-  usage: { painter: Usage; critic: Usage };
+  usage: { planner: Usage; painter: Usage; critic: Usage };
   finalPainting?: Painting;
   finalScore?: number;
 }
@@ -107,12 +119,24 @@ async function callWithRetry<T>(
   return { attempts: maxRetries + 1, rejected };
 }
 
-function parseFullPainting(canvas: Painting["canvas"]) {
+function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
     const r = validatePainting(json.value);
     if (!r.ok) return { ok: false, errors: r.errors };
+    if (plan !== undefined) {
+      const want = plan.layers.map((l) => l.id);
+      const got = r.painting.layers.map((l) => l.id);
+      if (JSON.stringify(want) !== JSON.stringify(got)) {
+        return {
+          ok: false,
+          errors: [
+            `/layers: layer ids ${JSON.stringify(got)} must be ${JSON.stringify(want)}, as planned`,
+          ],
+        };
+      }
+    }
     // The harness owns the canvas (size + seed) so runs stay reproducible and comparable.
     return { ok: true, value: { ...r.painting, canvas } };
   };
@@ -127,7 +151,7 @@ export function replaceLayer(painting: Painting, layer: Layer): Painting {
   return { ...painting, layers: layers as Painting["layers"] };
 }
 
-function parseLayerReplacement(current: Painting) {
+function parseLayerReplacement(current: Painting, plan?: Plan) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
@@ -135,9 +159,24 @@ function parseLayerReplacement(current: Painting) {
     if (typeof layer !== "object" || layer === null) {
       return { ok: false, errors: ['(root): expected {"layer": {...}}'] };
     }
+    const id = (layer as { id?: unknown }).id;
+    if (plan !== undefined && !plan.layers.some((l) => l.id === id)) {
+      const ids = plan.layers.map((l) => l.id);
+      return {
+        ok: false,
+        errors: [
+          `/layer/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(ids)}`,
+        ],
+      };
+    }
     const r = validatePainting(replaceLayer(current, layer as Layer));
     return r.ok ? { ok: true, value: r.painting } : { ok: false, errors: r.errors };
   };
+}
+
+function parsePlanResult(text: string): Parsed<Plan> {
+  const r = parsePlan(text);
+  return r.ok ? { ok: true, value: r.plan } : r;
 }
 
 function parseCritiqueResult(text: string): Parsed<Critique> {
@@ -150,8 +189,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",
     status: "max_iterations",
+    plannerAttempts: 0,
     iterations: [],
-    usage: { painter: ZERO_USAGE, critic: ZERO_USAGE },
+    usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
   };
   if (cfg.outDir) mkdirSync(cfg.outDir, { recursive: true });
 
@@ -160,19 +200,44 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   let lastCritique: Critique | undefined;
 
   let failure: unknown;
+  let plan: Plan | undefined;
   try {
-    for (let i = 1; i <= cfg.maxIterations; i++) {
+    if (cfg.planner !== undefined) {
+      const planned = await callWithRetry(
+        cfg.planner,
+        { system: PLANNER_SYSTEM, prompt: plannerPrompt(cfg.brief, cfg.canvas) },
+        parsePlanResult,
+        cfg.maxRetries,
+        (u) => {
+          record.usage.planner = addUsage(record.usage.planner, u);
+        },
+      );
+      record.plannerAttempts = planned.attempts;
+      if (planned.refused) record.status = "refused";
+      else if (planned.value === undefined) record.status = "invalid_output";
+      else {
+        plan = planned.value;
+        record.plan = plan;
+        if (cfg.outDir)
+          writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
+      }
+    }
+    // A planner that refused or never produced a valid plan ends the session before any painting.
+    const iterations = cfg.planner !== undefined && plan === undefined ? 0 : cfg.maxIterations;
+    for (let i = 1; i <= iterations; i++) {
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt:
           painting === undefined || lastCritique === undefined
-            ? painterFirstPrompt(cfg.brief, cfg.canvas)
-            : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes),
+            ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
+            : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes, plan),
       };
       const painted = await callWithRetry(
         cfg.painter,
         painterReq,
-        painting === undefined ? parseFullPainting(cfg.canvas) : parseLayerReplacement(painting),
+        painting === undefined
+          ? parseFullPainting(cfg.canvas, plan)
+          : parseLayerReplacement(painting, plan),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);
@@ -207,6 +272,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           imageLabels: obs.images.map((im) => im.label),
           iteration: i,
           maxIterations: cfg.maxIterations,
+          plan,
         }),
         images: obs.images,
       };

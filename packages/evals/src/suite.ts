@@ -25,6 +25,7 @@ export type Case =
       imageTokenBudget?: number;
       expect: {
         status?: "done" | "max_iterations" | "invalid_output" | "refused" | "error";
+        planned?: boolean;
         iterations?: number;
         maxRetries?: number;
         minFinalScore?: number;
@@ -36,7 +37,7 @@ export type Case =
       id: string;
       kind: "live-session";
       brief: string;
-      pairs: { painter: string; critic: string }[];
+      pairs: { planner?: string; painter: string; critic: string }[];
       judge?: string;
       conditions: Condition[];
       repeats?: number;
