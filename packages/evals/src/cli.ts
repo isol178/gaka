@@ -57,6 +57,7 @@ for (const suite of selected) {
     env: process.env,
     spentUsd,
     maxCostUsd: Number(values["max-cost-usd"]),
+    cassetteDir: join(outDir, "cassettes"),
   };
   for (const c of suite.cases) {
     if (values.case?.length && !values.case.includes(c.id)) continue;

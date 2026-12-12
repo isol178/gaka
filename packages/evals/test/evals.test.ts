@@ -1,6 +1,16 @@
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProfiles, MODEL_PROFILES_DIR } from "@gaka/harness";
+import {
+  type Cassette,
+  loadProfiles,
+  MODEL_PROFILES_DIR,
+  REPO_ROOT,
+  runSession,
+  ScriptedAdapter,
+} from "@gaka/harness";
 import { describe, expect, it } from "vitest";
 import {
   type Case,
@@ -94,6 +104,93 @@ describe("runCase", () => {
       c,
     );
     expect(rs[0]?.skipped).toMatch(/cost guard/);
+  });
+});
+
+describe("live runs save replay cassettes", () => {
+  it("records every role's replies from an OpenAI-compatible server and the cassette replays", async () => {
+    const source = JSON.parse(
+      readFileSync(join(REPO_ROOT, "evals/cassettes/landscape-planned.json"), "utf8"),
+    ) as Cassette;
+    const queues: Record<string, string[]> = {
+      Planner: (source.planner ?? []).map((t) => t.text),
+      Painter: source.painter.map((t) => t.text),
+      Critic: source.critic.map((t) => t.text),
+    };
+    // A stand-in for a local model server (e.g. Ollama): answers by role, in cassette order.
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => {
+        body += d;
+      });
+      req.on("end", () => {
+        const system: string = JSON.parse(body).messages[0].content;
+        const role = /You are the (\w+)/.exec(system)?.[1] ?? "";
+        const text = queues[role]?.shift() ?? "";
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: text }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 100, completion_tokens: 20 },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    const cassetteDir = mkdtempSync(join(tmpdir(), "gaka-cassettes-"));
+    try {
+      const c = ctx();
+      const local = c.profiles.get("local-ollama");
+      if (!local) throw new Error("missing local-ollama profile");
+      c.profiles.set("mock-local", {
+        ...local,
+        id: "mock-local",
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+      });
+      c.cassetteDir = cassetteDir;
+      const [r] = await runCase(
+        {
+          id: "lake",
+          kind: "live-session",
+          brief: "A quiet mountain lake at dawn",
+          pairs: [{ planner: "mock-local", painter: "mock-local", critic: "mock-local" }],
+          conditions: ["B"],
+          canvas: { width: 256, height: 192, seed: 42 },
+        },
+        c,
+      );
+      expect(r?.pass).toBe(true);
+      expect(r?.variant).toBe("mock-local>mock-local/mock-local/B#1");
+      expect(r?.metrics.planned).toBe(true);
+
+      const files = readdirSync(join(cassetteDir, "test", "lake"));
+      expect(files).toEqual(["mock-local_mock-local_mock-local_B_1.json"]);
+      const saved = JSON.parse(
+        readFileSync(join(cassetteDir, "test", "lake", files[0] ?? ""), "utf8"),
+      ) as Cassette;
+      expect(saved.planner).toHaveLength(2);
+      expect(saved.painter[0]?.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
+
+      const scripted = c.profiles.get("scripted");
+      if (!scripted) throw new Error("missing scripted profile");
+      const replayed = await runSession({
+        brief: "A quiet mountain lake at dawn",
+        canvas: { width: 256, height: 192, seed: 42 },
+        planner: new ScriptedAdapter(scripted, saved.planner ?? []),
+        painter: new ScriptedAdapter(scripted, saved.painter),
+        critic: new ScriptedAdapter(scripted, saved.critic),
+        maxIterations: 5,
+        maxRetries: 2,
+        observation: "B",
+        imageTokenBudget: 4000,
+      });
+      expect(replayed.status).toBe("done");
+      expect(replayed.iterations).toHaveLength(2);
+    } finally {
+      server.close();
+      rmSync(cassetteDir, { recursive: true, force: true });
+    }
   });
 });
 
