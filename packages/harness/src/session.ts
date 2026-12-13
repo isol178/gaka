@@ -15,6 +15,13 @@ import type { PersonNote } from "./notes.ts";
 import { type ObservationCondition, observe } from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
+  cleanVerdict,
+  MAX_PLAN_REVISIONS,
+  type PlanReview,
+  type PlanReviewRound,
+  type PlanVerdict,
+} from "./plan-review.ts";
+import {
   CRITIC_SYSTEM,
   criticPrompt,
   PAINTER_SYSTEM,
@@ -22,6 +29,7 @@ import {
   painterFirstPrompt,
   painterRevisePrompt,
   plannerPrompt,
+  plannerRevisePrompt,
   retryPrompt,
 } from "./prompts.ts";
 import { partialPainting } from "./stream.ts";
@@ -76,6 +84,14 @@ export interface SessionConfig {
   notes?: () => PersonNote[];
   /** The person's style memo (roadmap item 6). The Planner and the Painter get it with every request. */
   style?: StyleMemo;
+  /**
+   * Shows the Planner's plan to a person before any painting (roadmap item 7, 計画の承認). They
+   * approve it, turn it down (status "plan_rejected"), or ask for a change, which goes back to the
+   * Planner for a new plan that is shown again. Only used with a planner and without `from`.
+   */
+  reviewPlan?: (plan: Plan, round: PlanReviewRound) => Promise<PlanVerdict>;
+  /** Revisions allowed before the plan must be approved or turned down. Default MAX_PLAN_REVISIONS. */
+  maxPlanRevisions?: number;
 }
 
 /** Where a branched run starts. */
@@ -132,6 +148,8 @@ export type SessionEvent =
     }
   | { type: "planning" }
   | { type: "planned"; plan: Plan }
+  /** A person approved, turned down or asked to change the plan. */
+  | { type: "plan_review"; review: PlanReview }
   /** The Painter has been asked for iteration `iteration`. */
   | { type: "painting"; iteration: number }
   /**
@@ -160,6 +178,8 @@ export type SessionStatus =
   | "budget"
   /** A person turned down a large composition change. */
   | "declined"
+  /** A person turned down the plan before any painting. */
+  | "plan_rejected"
   | "invalid_output"
   | "refused"
   | "error";
@@ -185,8 +205,13 @@ export interface SessionRecord {
   status: SessionStatus;
   /** The Planner's output, when a planner was configured and it produced a valid plan. */
   plan?: Plan;
-  /** Calls the Planner needed (1 = first reply was valid). 0 when no planner is configured. */
+  /**
+   * Calls the Planner needed for its first plan (1 = first reply was valid). 0 when no planner is
+   * configured. Revisions a person asked for are in planReviews, not here.
+   */
   plannerAttempts: number;
+  /** The plans a person saw before painting and their answers, in order. Absent without a review. */
+  planReviews?: PlanReview[];
   iterations: IterationRecord[];
   usage: { planner: Usage; painter: Usage; critic: Usage };
   finalPainting?: Painting;
@@ -354,6 +379,64 @@ function parsePlanResult(text: string): Parsed<Plan> {
   return r.ok ? { ok: true, value: r.plan } : r;
 }
 
+/**
+ * Shows the plan to a person until they approve it (roadmap item 7). Returns the approved plan, or
+ * undefined when they turned it down or the Planner failed on a revision; the record's status then
+ * says why. Each revision is the Planner's full plan again, checked like the first one.
+ */
+async function reviewPlan(
+  cfg: SessionConfig,
+  planner: ModelAdapter,
+  first: Plan,
+  record: SessionRecord,
+  emit: (event: SessionEvent) => void,
+): Promise<Plan | undefined> {
+  const review = cfg.reviewPlan;
+  if (review === undefined) return first;
+  const maxRevisions = cfg.maxPlanRevisions ?? MAX_PLAN_REVISIONS;
+  let plan = first;
+  for (let round = 1; ; round++) {
+    const revisionsLeft = Math.max(0, maxRevisions - (round - 1));
+    const answer = cleanVerdict(await review(plan, { round, revisionsLeft }));
+    const entry: PlanReview = {
+      round,
+      verdict: answer.verdict,
+      ...(answer.verdict === "revise" ? { note: answer.note } : {}),
+    };
+    record.planReviews = [...(record.planReviews ?? []), entry];
+    emit({ type: "plan_review", review: entry });
+    if (answer.verdict === "approve") return plan;
+    // A revision past the limit ends the run like a rejection, so a person is never kept asking.
+    if (answer.verdict === "reject" || revisionsLeft === 0) {
+      record.status = "plan_rejected";
+      return undefined;
+    }
+    emit({ type: "planning" });
+    const revised = await callWithRetry(
+      planner,
+      {
+        system: PLANNER_SYSTEM,
+        prompt: withStyle(plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note), cfg.style),
+      },
+      parsePlanResult,
+      cfg.maxRetries,
+      (u) => {
+        record.usage.planner = addUsage(record.usage.planner, u);
+      },
+    );
+    if (revised.refused) record.status = "refused";
+    if (revised.value === undefined) {
+      if (!revised.refused) record.status = "invalid_output";
+      return undefined;
+    }
+    plan = revised.value;
+    record.plan = plan;
+    emit({ type: "planned", plan });
+    if (cfg.outDir)
+      writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
+  }
+}
+
 function parseCritiqueResult(text: string): Parsed<Critique> {
   const r = parseCritique(text);
   return r.ok ? { ok: true, value: r.critique } : r;
@@ -429,8 +512,12 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         if (cfg.outDir)
           writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
       }
+      if (plan !== undefined && cfg.reviewPlan !== undefined) {
+        plan = await reviewPlan(cfg, cfg.planner, plan, record, emit);
+      }
     }
-    // A planner that refused or never produced a valid plan ends the session before any painting.
+    // A planner that refused or never produced a valid plan, or a plan the person turned down,
+    // ends the session before any painting.
     const iterations =
       cfg.planner !== undefined && from === undefined && plan === undefined ? 0 : cfg.maxIterations;
     let costliestIteration = 0;

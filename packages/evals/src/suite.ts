@@ -28,10 +28,12 @@ export type Case =
       note?: string;
       notes?: string[];
       style?: string;
+      planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
       expect: {
         status?: SessionStatus;
         planned?: boolean;
         iterations?: number;
+        planRounds?: number;
         maxRetries?: number;
         minFinalScore?: number;
         maxImageTokens?: number;

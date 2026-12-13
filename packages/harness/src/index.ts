@@ -10,6 +10,7 @@ export * from "./notes.ts";
 export * from "./observe.ts";
 export * from "./paths.ts";
 export * from "./plan.ts";
+export * from "./plan-review.ts";
 export * from "./progress.ts";
 export * from "./recap.ts";
 export * from "./session.ts";
