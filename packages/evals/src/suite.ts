@@ -24,6 +24,8 @@ export type Case =
       maxRetries?: number;
       imageTokenBudget?: number;
       targetScore?: number;
+      from?: string;
+      note?: string;
       expect: {
         status?: SessionStatus;
         planned?: boolean;

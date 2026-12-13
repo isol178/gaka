@@ -112,6 +112,21 @@
         "iterations": 1,
         "minFinalScore": 6
       }
+    },
+    {
+      "id": "branch-from-iteration-with-note",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-branch.json",
+      "condition": "B",
+      "from": "evals/starts/landscape-planned-iter-01.json",
+      "note": "Lower the far ridge so the lake gets more room.",
+      "expect": {
+        "status": "done",
+        "planned": false,
+        "iterations": 1,
+        "minFinalScore": 8
+      }
     }
   ]
 }
