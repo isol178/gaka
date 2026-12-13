@@ -41,7 +41,27 @@ export interface SessionConfig {
   imageTokenBudget: number;
   /** When set, every iteration's DSL, render and critique is written here for rewind/inspection. */
   outDir?: string;
+  /**
+   * Called as the session moves along, so a terminal line, progress files or a live page can show
+   * the painting while it is being made (roadmap item 2). A listener that throws is reported as a
+   * process warning and ignored: a display bug must never end a run that is already being billed.
+   */
+  onEvent?: (event: SessionEvent) => void;
 }
+
+/** What a session reports while it runs, in order: start, planning?, planned?, then per iteration painting, painted, iteration; end last. */
+export type SessionEvent =
+  | { type: "start"; brief: string; maxIterations: number; observation: ObservationCondition }
+  | { type: "planning" }
+  | { type: "planned"; plan: Plan }
+  /** The Painter has been asked for iteration `iteration`. */
+  | { type: "painting"; iteration: number }
+  /** The Painter's reply is valid and rendered; the Critic is being asked next. */
+  | { type: "painted"; iteration: number; painting: Painting; png: Buffer; changed: string[] }
+  /** The iteration is finished and critiqued. */
+  | { type: "iteration"; iteration: IterationRecord; png: Buffer; changed: string[] }
+  /** The session is over; session.json is already written when an outDir is set. */
+  | { type: "end"; record: SessionRecord; error?: string };
 
 export type SessionStatus = "done" | "max_iterations" | "invalid_output" | "refused" | "error";
 
@@ -143,6 +163,13 @@ function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
 }
 
 /** Layer-level full replacement (concept 7.1): more robust across models than diff patches. */
+/** Ids of the layers that differ between two paintings (every layer when there is no previous one). */
+export function changedLayers(prev: Painting | undefined, next: Painting): string[] {
+  if (prev === undefined) return next.layers.map((l) => l.id);
+  const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
+  return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+}
+
 export function replaceLayer(painting: Painting, layer: Layer): Painting {
   const idx = painting.layers.findIndex((l) => l.id === layer.id);
   const layers = [...painting.layers];
@@ -194,6 +221,20 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
   };
   if (cfg.outDir) mkdirSync(cfg.outDir, { recursive: true });
+  const emit = (event: SessionEvent) => {
+    if (cfg.onEvent === undefined) return;
+    try {
+      cfg.onEvent(event);
+    } catch (err) {
+      process.emitWarning(`gaka: session event listener failed: ${String(err)}`);
+    }
+  };
+  emit({
+    type: "start",
+    brief: cfg.brief,
+    maxIterations: cfg.maxIterations,
+    observation: record.observation,
+  });
 
   let painting: Painting | undefined;
   let previousPng: Buffer | undefined;
@@ -203,6 +244,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   let plan: Plan | undefined;
   try {
     if (cfg.planner !== undefined) {
+      emit({ type: "planning" });
       const planned = await callWithRetry(
         cfg.planner,
         { system: PLANNER_SYSTEM, prompt: plannerPrompt(cfg.brief, cfg.canvas) },
@@ -218,6 +260,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       else {
         plan = planned.value;
         record.plan = plan;
+        emit({ type: "planned", plan });
         if (cfg.outDir)
           writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
       }
@@ -232,6 +275,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
             : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes, plan),
       };
+      emit({ type: "painting", iteration: i });
       const painted = await callWithRetry(
         cfg.painter,
         painterReq,
@@ -251,9 +295,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = "invalid_output";
         break;
       }
+      const changed = changedLayers(painting, painted.value);
       painting = painted.value;
 
       const rendered = renderPainting(painting);
+      emit({ type: "painted", iteration: i, painting, png: rendered.png, changed });
       const obs = observe({
         png: rendered.png,
         previousPng,
@@ -312,6 +358,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         writeFileSync(`${stem}.png`, rendered.png);
         writeFileSync(`${stem}.json`, `${JSON.stringify(iteration, null, 2)}\n`);
       }
+      emit({ type: "iteration", iteration, png: rendered.png, changed });
 
       previousPng = rendered.png;
       lastCritique = critiqued.value;
@@ -330,8 +377,14 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   if (last) record.finalScore = last.critique.score;
   if (cfg.outDir)
     writeFileSync(join(cfg.outDir, "session.json"), `${JSON.stringify(record, null, 2)}\n`);
-  if (failure !== undefined) {
-    const msg = failure instanceof Error ? failure.message : String(failure);
+  const msg =
+    failure === undefined
+      ? undefined
+      : failure instanceof Error
+        ? failure.message
+        : String(failure);
+  emit({ type: "end", record, ...(msg !== undefined ? { error: msg } : {}) });
+  if (msg !== undefined) {
     throw new SessionError(msg, record, { cause: failure });
   }
   return record;

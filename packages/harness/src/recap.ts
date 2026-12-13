@@ -1,7 +1,12 @@
 // Recap: a short, human-readable account of one run, built only from its SessionRecord.
 // No model is called, so a recap costs nothing and the same record always gives the same text.
 import type { Painting } from "@gaka/dsl";
-import type { IterationRecord, SessionRecord, SessionStatus } from "./session.ts";
+import {
+  changedLayers,
+  type IterationRecord,
+  type SessionRecord,
+  type SessionStatus,
+} from "./session.ts";
 
 export interface RecapOptions {
   /** Profile ids per role, when known (gaka paint knows them; an old session.json does not). */
@@ -19,13 +24,6 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
-
-/** Layer ids whose content differs between two paintings (all layers when there is no previous). */
-export function changedLayers(prev: Painting | undefined, next: Painting): string[] {
-  if (!prev) return next.layers.map((l) => l.id);
-  const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
-  return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
-}
 
 /** Image file written by runSession for an iteration. */
 export function iterationImage(index: number): string {
