@@ -65,8 +65,8 @@ describe("painterRevisePrompt", () => {
   });
 
   it("puts the person's note in place of the fixes", () => {
-    const text = painterRevisePrompt(BRIEF, painting, [], undefined, "Make it dusk");
-    expect(text).toContain("The person asks for this change:\nMake it dusk");
+    const text = painterRevisePrompt(BRIEF, painting, [], undefined, ["Make it dusk"]);
+    expect(text).toContain("The person asks for this change (they come first):\n1. Make it dusk");
     expect(text).not.toContain("Critic's requested fixes");
   });
 });

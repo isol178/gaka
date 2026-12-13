@@ -23,6 +23,8 @@ export interface Progress {
   lastIterationImage?: string;
   /** Set once the session ended with an error. */
   error?: string;
+  /** Notes from a person that have gone to the Painter, with the iteration that used them. */
+  notesUsed?: { iteration: number; text: string; at: string }[];
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -90,6 +92,12 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
           `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting } satisfies LatestRender)}\n`,
         );
         break;
+      case "notes":
+        state.notesUsed = [
+          ...(state.notesUsed ?? []),
+          ...event.notes.map((n) => ({ iteration: event.iteration, ...n })),
+        ];
+        break;
       case "iteration":
         state.scores = [...state.scores, event.iteration.critique.score];
         state.lastIterationImage = iterationImage(event.iteration.index);
@@ -152,6 +160,11 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
         120,
       );
     }
+    case "notes":
+      return shorten(
+        `${step(event.iteration)}: 指示を受けました: ${event.notes.map((n) => n.text).join(" / ")}`,
+        120,
+      );
     case "decision": {
       const d = event.decision;
       const what = d.approved ? (d.by === "auto" ? "自動で続行" : "続行") : "見送り";

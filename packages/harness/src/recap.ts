@@ -104,6 +104,15 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("");
   }
 
+  const noted = iterations.filter((it) => it.notes && it.notes.length > 0);
+  if (noted.length > 0) {
+    out.push("## 途中で入った指示", "");
+    for (const it of noted) {
+      for (const n of it.notes ?? []) out.push(`- 反復 ${it.index}: ${cell(n.text)}`);
+    }
+    out.push("");
+  }
+
   if (record.plan) {
     const p = record.plan;
     out.push("## 計画", "");

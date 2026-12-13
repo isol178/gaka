@@ -127,6 +127,20 @@
         "iterations": 1,
         "minFinalScore": 8
       }
+    },
+    {
+      "id": "note-reaches-next-revision",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "notes": ["Make the sky a little darker."],
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
     }
   ]
 }

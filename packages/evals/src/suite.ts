@@ -26,6 +26,7 @@ export type Case =
       targetScore?: number;
       from?: string;
       note?: string;
+      notes?: string[];
       expect: {
         status?: SessionStatus;
         planned?: boolean;

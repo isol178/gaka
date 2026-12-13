@@ -1,8 +1,9 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
+//        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -10,9 +11,10 @@ import { type LoadedStart, lineage, loadStart } from "./branch.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { costUsd } from "./model/types.ts";
+import { appendNote, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
-import { formatProgressLine, progressWriter } from "./progress.ts";
+import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
 import {
   type LargeChange,
@@ -21,7 +23,7 @@ import {
   type SessionEvent,
   type SessionRecord,
 } from "./session.ts";
-import { startWatchServer } from "./watch/server.ts";
+import { newestRun, startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -57,6 +59,33 @@ if (positionals[0] === "recap") {
   const recapPath = join(runDir, "recap.md");
   writeFileSync(recapPath, renderRecap(saved, { lineage: lineage(saved, REPO_ROOT) }));
   console.log(recapPath);
+  process.exit(0);
+}
+
+if (positionals[0] === "note") {
+  // gaka note [runDir] "<text>": the run directory is optional; without it, the newest run.
+  const [runArg, textArg] =
+    positionals.length >= 3 ? [positionals[1], positionals[2]] : [undefined, positionals[1]];
+  const runDir = runArg ?? newestRun(join(REPO_ROOT, "runs"));
+  if (runDir === undefined || textArg === undefined) {
+    console.error('usage: gaka note [runDir] "<instruction for the next revision>"');
+    process.exit(2);
+  }
+  const progressFile = join(runDir, "progress.json");
+  const phase = existsSync(progressFile)
+    ? (JSON.parse(readFileSync(progressFile, "utf8")) as Progress).phase
+    : undefined;
+  if (phase === undefined || !["starting", "planning", "painting", "critiquing"].includes(phase)) {
+    console.error(`${runDir} は実行中ではないので、指示を入れられません`);
+    process.exit(1);
+  }
+  try {
+    appendNote(runDir, textArg);
+  } catch (err) {
+    console.error(`gaka note: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+  console.error(`${runDir} に指示を入れました。次の描き直しで使います`);
   process.exit(0);
 }
 
@@ -102,6 +131,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       gaka recap <runDir>\n" +
+      '       gaka note [runDir] "<instruction>"\n' +
       "       gaka watch [runDir] [--port N]\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
   );
@@ -176,6 +206,9 @@ const onEvent = (event: SessionEvent) => {
 };
 
 console.error(`途中の絵は別のターミナルで pnpm gaka watch ${outDir} を開くと見られます`);
+console.error(
+  `次の描き直しへの指示は、そのページか pnpm gaka note ${outDir} "<指示>" で入れられます`,
+);
 
 let record: SessionRecord;
 let error: string | undefined;
@@ -201,6 +234,7 @@ try {
     ...(Object.keys(limits).length > 0 ? { limits } : {}),
     ...(approve ? { approve } : {}),
     ...(start ? { from: start.from } : {}),
+    notes: noteInbox(outDir),
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.
