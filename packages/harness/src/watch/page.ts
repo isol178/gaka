@@ -1,0 +1,118 @@
+// The watch page (gaka watch): follows a run's progress.json and replays each new render op by op,
+// like streamed text, with the same renderer the harness uses. Runs in the browser; no Node imports.
+import type { Painting } from "@gaka/dsl";
+import { type BrushStep, brushSteps, type Ctx2D, renderReplayFrame } from "@gaka/renderer";
+import type { LatestRender, Progress } from "../progress.ts";
+
+/** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
+const FRAME_MS = 300;
+const POLL_MS = 700;
+
+const PHASE_LABEL: Record<Progress["phase"], string> = {
+  starting: "準備しています",
+  planning: "計画を立てています",
+  painting: "描いています",
+  critiquing: "Critic が見ています",
+  done: "完成",
+  max_iterations: "反復の上限で終了",
+  invalid_output: "規定を満たす出力が得られず終了",
+  refused: "モデルが応答を拒否して終了",
+  error: "エラーで中断",
+};
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("canvas");
+const ctx = canvas.getContext("2d", { willReadFrequently: true }) as unknown as Ctx2D | null;
+
+interface Replay {
+  key: string;
+  painting: Painting;
+  steps: BrushStep[];
+  frame: number;
+}
+let replay: Replay | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let lastProgress = "";
+let lastLatest = "";
+
+function draw(r: Replay): void {
+  if (!ctx) return;
+  if (canvas.width !== r.painting.canvas.width) canvas.width = r.painting.canvas.width;
+  if (canvas.height !== r.painting.canvas.height) canvas.height = r.painting.canvas.height;
+  renderReplayFrame(ctx, r.painting, r.steps, r.frame);
+  const step = r.steps[r.frame - 1];
+  $("stroke").textContent =
+    r.steps.length === 0
+      ? ""
+      : `${step ? `${step.layer} の ${step.op + 1} 筆目` : "下地"}（${r.frame}/${r.steps.length}）`;
+}
+
+function tick(): void {
+  timer = undefined;
+  if (!replay || replay.frame >= replay.steps.length) return;
+  replay.frame += 1;
+  draw(replay);
+  timer = setTimeout(tick, FRAME_MS);
+}
+
+function startReplay(latest: LatestRender, key: string): void {
+  if (timer !== undefined) clearTimeout(timer);
+  // A new render arriving mid-replay starts at once; the old one is not finished first.
+  replay = {
+    key,
+    painting: latest.painting,
+    steps: brushSteps(latest.painting, latest.changed),
+    frame: 0,
+  };
+  draw(replay);
+  timer = setTimeout(tick, FRAME_MS);
+}
+
+function showProgress(p: Progress): void {
+  $("brief").textContent = p.brief;
+  const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";
+  $("phase").textContent = `${step}${PHASE_LABEL[p.phase]}${p.error ? `: ${p.error}` : ""}`;
+  $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}` : "";
+  const strip = $("iterations");
+  while (strip.children.length < p.scores.length) {
+    const n = strip.children.length + 1;
+    const img = document.createElement("img");
+    img.src = `run/iter-${String(n).padStart(2, "0")}.png`;
+    img.alt = `反復 ${n}（${p.scores[n - 1]} 点）`;
+    img.title = img.alt;
+    strip.append(img);
+  }
+  document.title = `Gaka: ${PHASE_LABEL[p.phase]}`;
+}
+
+async function fetchText(path: string): Promise<string | undefined> {
+  const res = await fetch(path, { cache: "no-store" });
+  return res.ok ? res.text() : undefined;
+}
+
+async function poll(): Promise<void> {
+  try {
+    const progress = await fetchText("run/progress.json");
+    if (progress === undefined) {
+      $("phase").textContent = "実行が始まるのを待っています";
+    } else if (progress !== lastProgress) {
+      const p = JSON.parse(progress) as Progress;
+      // A different run (gaka watch follows the newest one) starts with a clean strip.
+      if (lastProgress !== "" && (JSON.parse(lastProgress) as Progress).brief !== p.brief) {
+        $("iterations").replaceChildren();
+      }
+      lastProgress = progress;
+      showProgress(p);
+    }
+    const latest = await fetchText("run/latest.json");
+    if (latest !== undefined && latest !== lastLatest) {
+      lastLatest = latest;
+      startReplay(JSON.parse(latest) as LatestRender, latest);
+    }
+  } catch {
+    $("phase").textContent = "gaka watch に接続できません";
+  }
+  setTimeout(poll, POLL_MS);
+}
+
+void poll();

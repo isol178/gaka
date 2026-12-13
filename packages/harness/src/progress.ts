@@ -2,6 +2,7 @@
 // latest.png + progress.json in the run directory for anything that wants to watch the painting.
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Painting } from "@gaka/dsl";
 import { iterationImage } from "./recap.ts";
 import type { SessionEvent, SessionStatus } from "./session.ts";
 
@@ -24,6 +25,14 @@ export interface Progress {
   error?: string;
 }
 
+/** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
+export interface LatestRender {
+  iteration: number;
+  /** Layers this render changed; a brush replay draws only these. */
+  changed: string[];
+  painting: Painting;
+}
+
 /** Replaces a file in one step, so a watcher never reads half of it. */
 function writeAtomic(path: string, data: string | Buffer): void {
   const tmp = `${path}.tmp`;
@@ -33,8 +42,9 @@ function writeAtomic(path: string, data: string | Buffer): void {
 
 /**
  * Returns a session listener that keeps outDir/progress.json and outDir/latest.png current.
- * latest.png is the newest render, written as soon as the Painter's reply is drawn, before the
- * Critic has looked at it, so a watcher sees each step as early as possible.
+ * latest.png (and latest.json, its DSL) is the newest render, written as soon as the Painter's
+ * reply is drawn, before the Critic has looked at it, so a watcher sees each step as early as
+ * possible.
  */
 export function progressWriter(outDir: string): (event: SessionEvent) => void {
   const state: Progress = {
@@ -66,6 +76,10 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         state.phase = "critiquing";
         state.changed = event.changed;
         writeAtomic(join(outDir, "latest.png"), event.png);
+        writeAtomic(
+          join(outDir, "latest.json"),
+          `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting } satisfies LatestRender)}\n`,
+        );
         break;
       case "iteration":
         state.scores = [...state.scores, event.iteration.critique.score];
