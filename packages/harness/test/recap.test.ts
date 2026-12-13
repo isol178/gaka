@@ -97,9 +97,10 @@ describe("renderRecap", () => {
       iterations: [],
       usage: { planner: zero, painter: zero, critic: zero },
     };
-    const md = renderRecap(record, { error: "bad | output\nagain" });
+    const md = renderRecap(record, { error: "bad | output\nagain C:\\tmp\\" });
     expect(md).toContain("- 状態: 規定を満たす出力が得られず終了");
-    expect(md).toContain("- エラー: bad \\| output again");
+    // A trailing backslash must not swallow the escape of a pipe or the end of the cell.
+    expect(md).toContain("- エラー: bad \\| output again C:\\\\tmp\\\\");
     expect(md).toContain("- 最終スコア: —");
     expect(md).not.toContain("## 反復ごと");
     expect(md).not.toContain("<img");

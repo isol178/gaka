@@ -32,8 +32,9 @@ export function iterationImage(index: number): string {
   return `iter-${String(index).padStart(2, "0")}.png`;
 }
 
+/** Makes text safe for one Markdown table cell: backslashes first, so `\|` stays a literal pipe. */
 function cell(text: string): string {
-  return text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim() || "—";
+  return text.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim() || "—";
 }
 
 function nextStep(it: IterationRecord): string {
