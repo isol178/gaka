@@ -42,7 +42,7 @@ pnpm bootstrap
 | ワークフロー | 起動 | 内容 |
 |---|---|---|
 | `ci.yml` | PR、main への push、merge queue | TypeScript（型の鮮度、Biome、tsc、カバレッジ付きテスト、ブラウザ用バンドル）、Python、オフライン評価（結果をジョブサマリーに出す）、リポジトリ衛生（actionlint、shellcheck、フックのテスト、ADR、コミットメッセージ） |
-| `evals-live.yml` | 手動、毎週月曜 | 実モデルでのライブ評価。`live-evals` 環境の秘密情報を使い、結果を成果物として 90 日保存する |
+| `evals-live.yml` | 手動、毎週月曜 | 実モデルでのライブ評価。`live-evals` 環境の秘密情報を使い、結果を成果物として 90 日保存する。手動実行では入力 `suite` と `case` で対象を絞れる |
 | `codeql.yml` | PR、main、毎週 | JS/TS、Python、Actions の静的解析 |
 | `release.yml` | main への push | release-please がリリース PR を作り、マージでタグと CHANGELOG を作る |
 | `pages.yml` | main への push | ブラウザ用ギャラリーを GitHub Pages に公開する（オプトイン） |
@@ -71,4 +71,4 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
    - 画像のトークン単価は `imageTokensPerMegapixel` に書く。小さい画像を一律の料金で数える提供元（Gemini は 1枚 258 トークン）は `imageTokensMinPerImage` も書く
    - 画像を読めないモデルは `vision: false`。Critic に使うと数値だけの観察に切り替わる
 2. `pnpm test` でプロファイルの検証が通ることを確かめる
-3. `evals/suites/live-mvp.json` の `pairs` に足す
+3. `evals/suites/live-mvp.json` の `pairs` に足す（安価なモデルなら `live-haiku.json` のような安価なベンチマーク用スイートを作ってもよい）

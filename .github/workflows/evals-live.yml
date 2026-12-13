@@ -7,6 +7,9 @@ on:
       max_cost_usd:
         description: Stop starting new runs once this much has been spent (USD)
         default: "5"
+      suite:
+        description: Only run this live suite, by id (optional, e.g. live-haiku)
+        default: ""
       case:
         description: Only run this case id (optional)
         default: ""
@@ -37,9 +40,11 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MAX_COST: ${{ inputs.max_cost_usd || '5' }}
+          SUITE: ${{ inputs.suite }}
           CASE: ${{ inputs.case }}
         run: |
           args=(--max-cost-usd "$MAX_COST" --out evals/results/live)
+          if [ -n "$SUITE" ]; then args+=(--suite "evals/suites/$SUITE.json"); fi
           if [ -n "$CASE" ]; then args+=(--case "$CASE"); fi
           pnpm eval:live "${args[@]}"
       - name: Job summary

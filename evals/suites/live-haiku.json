@@ -1,0 +1,44 @@
+{
+  "$schema": "../schema/suite.schema.json",
+  "id": "live-haiku",
+  "tier": "live",
+  "description": "Low-cost benchmark: every role in the loop is Claude Haiku 5.5, with and without the Planner, under observation conditions A/B/C. Repeated three times per cell to see the spread. The judge stays Claude Opus 5.5 so judgeScore is comparable with live-mvp. Costs money (roughly $1 per full run by estimate from config/models pricing); run manually.",
+  "cases": [
+    {
+      "id": "lake-dawn-haiku",
+      "kind": "live-session",
+      "brief": "A quiet mountain lake at dawn: pale sky, layered blue mountains, still water with soft reflections.",
+      "pairs": [
+        { "painter": "claude-haiku-5-5", "critic": "claude-haiku-5-5" },
+        {
+          "planner": "claude-haiku-5-5",
+          "painter": "claude-haiku-5-5",
+          "critic": "claude-haiku-5-5"
+        }
+      ],
+      "judge": "claude-opus-5-5",
+      "conditions": ["A", "B", "C"],
+      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "maxIterations": 5,
+      "repeats": 3
+    },
+    {
+      "id": "sea-dusk-haiku",
+      "kind": "live-session",
+      "brief": "A wide sea at dusk under a heavy orange sky, a single distant headland, waves catching the light.",
+      "pairs": [
+        { "painter": "claude-haiku-5-5", "critic": "claude-haiku-5-5" },
+        {
+          "planner": "claude-haiku-5-5",
+          "painter": "claude-haiku-5-5",
+          "critic": "claude-haiku-5-5"
+        }
+      ],
+      "judge": "claude-opus-5-5",
+      "conditions": ["A", "B", "C"],
+      "canvas": { "width": 1024, "height": 768, "seed": 7 },
+      "maxIterations": 5,
+      "repeats": 3
+    }
+  ]
+}

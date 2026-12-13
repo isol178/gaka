@@ -56,6 +56,19 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ## ライブ評価
 
+ライブのスイートは2つある。
+
+| スイート | 中身 |
+|---|---|
+| `live-mvp` | コンセプトの MVP 比較。大小のモデルの組み合わせ（Opus / Haiku / Gemini）× 観察条件 A/B/C |
+| `live-haiku` | 安価なベンチマーク。全役を Claude Haiku 5.5 にし、Planner あり・なし × 観察条件 A/B/C を各3回。採点役は `live-mvp` と比べられるよう Claude Opus 5.5 のまま。1回まるごとで約 1 ドル（`config/models` の単価からの見積もり） |
+
+```bash
+pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2   # 安価なベンチマークだけ回す
+```
+
+GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `suite` にスイートの id（例: `live-haiku`）を書くとそのスイートだけ回る。
+
 - `pairs` の各組に `planner` を書くと、その組は Planner 付きで回る。変種名は `planner>painter/critic/条件#回` になる
 - 各セル（描き手 / 批評役 / 観察条件）で、ループの最終スコアとは別に、`judge` に指定したモデルが最終画像を同じ基準で採点する（`judgeScore`）。ループ内の Critic に自分の結果を採点させると甘くなるため
 - 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン、費用（`config/models` の単価から計算）
