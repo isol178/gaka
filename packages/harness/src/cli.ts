@@ -1,10 +1,12 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
+//        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import { type LoadedStart, lineage, loadStart } from "./branch.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { costUsd } from "./model/types.ts";
@@ -40,6 +42,8 @@ const { values, positionals } = parseArgs({
     auto: { type: "boolean", default: false },
     "budget-usd": { type: "string" },
     "target-score": { type: "string" },
+    from: { type: "string" },
+    note: { type: "string" },
   },
 });
 
@@ -51,7 +55,7 @@ if (positionals[0] === "recap") {
   }
   const saved = JSON.parse(readFileSync(join(runDir, "session.json"), "utf8")) as SessionRecord;
   const recapPath = join(runDir, "recap.md");
-  writeFileSync(recapPath, renderRecap(saved));
+  writeFileSync(recapPath, renderRecap(saved, { lineage: lineage(saved, REPO_ROOT) }));
   console.log(recapPath);
   process.exit(0);
 }
@@ -69,11 +73,34 @@ if (positionals[0] === "watch") {
   await new Promise(() => {});
 }
 
-if (positionals[0] !== "paint" || !values.brief || !values.painter || !values.critic) {
+// 巻き戻しと分岐 (roadmap item 4): --from starts from an earlier run's iteration.
+let start: LoadedStart | undefined;
+if (positionals[0] === "paint" && values.from !== undefined) {
+  if (values.planner !== undefined) {
+    console.error("gaka paint --from keeps the earlier run's plan, so it takes no --planner");
+    process.exit(2);
+  }
+  try {
+    start = loadStart(values.from, {
+      base: REPO_ROOT,
+      ...(values.note !== undefined ? { note: values.note } : {}),
+    });
+  } catch (err) {
+    console.error(`gaka paint --from: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+} else if (values.note !== undefined) {
+  console.error("--note is the instruction for a branch, so it needs --from");
+  process.exit(2);
+}
+const brief = values.brief ?? start?.brief;
+
+if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
+      '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       gaka recap <runDir>\n" +
       "       gaka watch [runDir] [--port N]\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
@@ -154,8 +181,10 @@ let record: SessionRecord;
 let error: string | undefined;
 try {
   record = await runSession({
-    brief: values.brief,
-    canvas: {
+    brief,
+    // A branch keeps the starting painting's canvas, seed included, so the same version renders
+    // the same picture.
+    canvas: start?.from.painting.canvas ?? {
       width: Number(values.width),
       height: Number(values.height),
       seed: Number(values.seed),
@@ -171,6 +200,7 @@ try {
     onEvent,
     ...(Object.keys(limits).length > 0 ? { limits } : {}),
     ...(approve ? { approve } : {}),
+    ...(start ? { from: start.from } : {}),
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.
@@ -180,7 +210,7 @@ try {
 }
 
 const cassette = toCassette(
-  `Recorded by gaka paint: brief ${JSON.stringify(values.brief)}, ` +
+  `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
     `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
     `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}.`,
   { ...(planner ? { planner } : {}), painter, critic },
@@ -202,6 +232,7 @@ writeFileSync(
     },
     costUsd: Number(cost.toFixed(4)),
     ...(error ? { error } : {}),
+    lineage: lineage(record, REPO_ROOT),
   }),
 );
 

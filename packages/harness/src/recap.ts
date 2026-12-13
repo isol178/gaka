@@ -1,6 +1,7 @@
 // Recap: a short, human-readable account of one run, built only from its SessionRecord.
 // No model is called, so a recap costs nothing and the same record always gives the same text.
 import type { Painting } from "@gaka/dsl";
+import type { LineageStep } from "./branch.ts";
 import {
   changedLayers,
   type IterationRecord,
@@ -15,6 +16,11 @@ export interface RecapOptions {
   costUsd?: number;
   /** The error message when the session aborted. */
   error?: string;
+  /**
+   * The runs this one branched from, nearest first (see lineage()). Without it, only the record's
+   * own parent is shown.
+   */
+  lineage?: LineageStep[];
 }
 
 const STATUS_LABEL: Record<SessionStatus, string> = {
@@ -72,6 +78,18 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   }
   if (limits?.targetScore !== undefined) out.push(`- 目標点: ${limits.targetScore}`);
   out.push("");
+
+  const line: LineageStep[] = opts.lineage ?? (record.parent ? [record.parent] : []);
+  if (line.length > 0) {
+    out.push("## 系統", "");
+    line.forEach((step, n) => {
+      const label = n === 0 ? "出発点" : `${n + 1} つ前`;
+      const score = step.score !== undefined ? `（${step.score} 点）` : "";
+      const note = step.note !== undefined ? `。指示: ${cell(step.note)}` : "";
+      out.push(`- ${label}: \`${step.run}\` の反復 ${step.iteration}${score}${note}`);
+    });
+    out.push("");
+  }
 
   if (record.decisions && record.decisions.length > 0) {
     out.push("## 構図の大きな変更", "");

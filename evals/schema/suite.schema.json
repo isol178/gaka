@@ -90,6 +90,14 @@
         "maxIterations": { "type": "integer", "minimum": 1, "default": 5 },
         "maxRetries": { "type": "integer", "minimum": 0, "default": 2 },
         "imageTokenBudget": { "type": "integer", "minimum": 0, "default": 4000 },
+        "from": {
+          "type": "string",
+          "description": "An iteration file (iter-NN.json) to start from instead of a blank canvas, like gaka paint --from."
+        },
+        "note": {
+          "type": "string",
+          "description": "The person's instruction for the first revision of a branch (needs from)."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."

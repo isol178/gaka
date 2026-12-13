@@ -128,6 +128,11 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
   const step = (i: number) => `反復 ${i}/${maxIterations}`;
   switch (event.type) {
     case "start":
+      return event.parent === undefined
+        ? undefined
+        : `${event.parent.run} の反復 ${event.parent.iteration} から描き直します${
+            event.parent.note === undefined ? "" : `（指示: ${event.parent.note}）`
+          }`;
     case "stroke":
     case "painted":
       return undefined;

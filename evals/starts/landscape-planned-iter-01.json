@@ -1,0 +1,149 @@
+{
+  "index": 1,
+  "painting": {
+    "version": "0.1",
+    "canvas": {
+      "width": 256,
+      "height": 192,
+      "seed": 42
+    },
+    "regions": {
+      "skyArea": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 0.62
+      },
+      "farRidge": {
+        "points": [
+          {
+            "x": 0,
+            "y": 0.5
+          },
+          {
+            "x": 0.25,
+            "y": 0.36
+          },
+          {
+            "x": 0.5,
+            "y": 0.46
+          },
+          {
+            "x": 0.78,
+            "y": 0.33
+          },
+          {
+            "x": 1,
+            "y": 0.44
+          },
+          {
+            "x": 1,
+            "y": 0.62
+          },
+          {
+            "x": 0,
+            "y": 0.62
+          }
+        ]
+      },
+      "nearRidge": {
+        "points": [
+          {
+            "x": 0,
+            "y": 0.58
+          },
+          {
+            "x": 0.3,
+            "y": 0.47
+          },
+          {
+            "x": 0.62,
+            "y": 0.56
+          },
+          {
+            "x": 1,
+            "y": 0.5
+          },
+          {
+            "x": 1,
+            "y": 0.62
+          },
+          {
+            "x": 0,
+            "y": 0.62
+          }
+        ]
+      },
+      "lake": {
+        "x": 0,
+        "y": 0.62,
+        "w": 1,
+        "h": 0.38
+      }
+    },
+    "layers": [
+      {
+        "id": "sky",
+        "ops": [
+          {
+            "op": "fill",
+            "color": "#9db7d5",
+            "colorTo": "#f2d8b8"
+          },
+          {
+            "op": "stroke",
+            "region": "skyArea",
+            "dir": "horizontal",
+            "length": "short",
+            "palette": ["#c9d8e8"],
+            "opacity": 0.4
+          }
+        ]
+      },
+      {
+        "id": "mountains",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "farRidge",
+            "color": "#6b7d96"
+          },
+          {
+            "op": "fill",
+            "region": "nearRidge",
+            "color": "#3b4a60"
+          }
+        ]
+      },
+      {
+        "id": "water",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "lake",
+            "color": "#c9d8e8",
+            "colorTo": "#9db7d5"
+          },
+          {
+            "op": "stroke",
+            "region": "lake",
+            "dir": "horizontal",
+            "length": "short",
+            "palette": ["#f2d8b8", "#6b7d96"],
+            "opacity": 0.35
+          }
+        ]
+      }
+    ]
+  },
+  "critique": {
+    "score": 6,
+    "done": false,
+    "fixes": [
+      {
+        "layer": "mountains",
+        "instruction": "The near ridge needs long diagonal strokes so it reads as rock, not a flat shape."
+      }
+    ]
+  }
+}
