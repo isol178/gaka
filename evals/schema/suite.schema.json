@@ -90,11 +90,26 @@
         "maxIterations": { "type": "integer", "minimum": 1, "default": 5 },
         "maxRetries": { "type": "integer", "minimum": 0, "default": 2 },
         "imageTokenBudget": { "type": "integer", "minimum": 0, "default": 4000 },
+        "targetScore": {
+          "type": "number",
+          "description": "Stop once the Critic's score reaches this (auto mode's target score)."
+        },
         "expect": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "status": { "enum": ["done", "max_iterations", "invalid_output", "refused", "error"] },
+            "status": {
+              "enum": [
+                "done",
+                "max_iterations",
+                "target_score",
+                "budget",
+                "declined",
+                "invalid_output",
+                "refused",
+                "error"
+              ]
+            },
             "planned": {
               "type": "boolean",
               "description": "Whether the session ended up with a valid plan (cassettes with planner turns)."

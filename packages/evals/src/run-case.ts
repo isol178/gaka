@@ -144,6 +144,7 @@ async function runOne(
         maxRetries: c.maxRetries ?? 2,
         observation: c.condition,
         imageTokenBudget: c.imageTokenBudget ?? 4000,
+        ...(c.targetScore !== undefined ? { limits: { targetScore: c.targetScore } } : {}),
       });
       const metrics = sessionMetrics(record);
       const e = c.expect;

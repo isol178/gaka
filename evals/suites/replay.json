@@ -10,7 +10,11 @@
       "brief": "A quiet mountain lake at dawn",
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "A",
-      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 42
+      },
       "expect": {
         "status": "done",
         "iterations": 2,
@@ -25,7 +29,11 @@
       "brief": "A quiet mountain lake at dawn",
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "B",
-      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 42
+      },
       "expect": {
         "status": "done",
         "iterations": 2,
@@ -39,7 +47,11 @@
       "brief": "A quiet mountain lake at dawn",
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "C",
-      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 42
+      },
       "expect": {
         "status": "done",
         "iterations": 2,
@@ -53,7 +65,11 @@
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "C",
       "critic": "scripted-blind",
-      "expect": { "status": "done", "maxImageTokens": 0, "imagesShownLast": [] }
+      "expect": {
+        "status": "done",
+        "maxImageTokens": 0,
+        "imagesShownLast": []
+      }
     },
     {
       "id": "planned-retry-then-done-B",
@@ -77,7 +93,25 @@
       "cassette": "evals/cassettes/landscape-planned.json",
       "condition": "B",
       "maxRetries": 0,
-      "expect": { "status": "invalid_output", "planned": false, "iterations": 0 }
+      "expect": {
+        "status": "invalid_output",
+        "planned": false,
+        "iterations": 0
+      }
+    },
+    {
+      "id": "planned-stops-at-target-score",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "targetScore": 6,
+      "expect": {
+        "status": "target_score",
+        "planned": true,
+        "iterations": 1,
+        "minFinalScore": 6
+      }
     }
   ]
 }

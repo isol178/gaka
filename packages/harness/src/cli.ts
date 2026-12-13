@@ -3,6 +3,7 @@
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
@@ -11,7 +12,13 @@ import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
 import { formatProgressLine, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
-import { runSession, SessionError, type SessionEvent, type SessionRecord } from "./session.ts";
+import {
+  type LargeChange,
+  runSession,
+  SessionError,
+  type SessionEvent,
+  type SessionRecord,
+} from "./session.ts";
 import { startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
@@ -30,6 +37,9 @@ const { values, positionals } = parseArgs({
     seed: { type: "string", default: "42" },
     out: { type: "string" },
     port: { type: "string", default: "4173" },
+    auto: { type: "boolean", default: false },
+    "budget-usd": { type: "string" },
+    "target-score": { type: "string" },
   },
 });
 
@@ -63,12 +73,50 @@ if (positionals[0] !== "paint" || !values.brief || !values.painter || !values.cr
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
+      "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
       "       gaka recap <runDir>\n" +
       "       gaka watch [runDir] [--port N]\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
   );
   process.exit(2);
 }
+
+// おまかせモード (roadmap item 3): --auto runs to the end without asking, so it needs a budget.
+const budgetUsd = values["budget-usd"] === undefined ? undefined : Number(values["budget-usd"]);
+const targetScore =
+  values["target-score"] === undefined ? undefined : Number(values["target-score"]);
+if (values.auto && budgetUsd === undefined) {
+  console.error(
+    "gaka paint --auto needs --budget-usd <USD>, so an unattended run has a spending limit",
+  );
+  process.exit(2);
+}
+if (
+  (budgetUsd !== undefined && !(budgetUsd > 0)) ||
+  (targetScore !== undefined && !(targetScore >= 0 && targetScore <= 10))
+) {
+  console.error("--budget-usd must be above 0 and --target-score between 0 and 10");
+  process.exit(2);
+}
+const limits = {
+  ...(budgetUsd !== undefined ? { budgetUsd } : {}),
+  ...(targetScore !== undefined ? { targetScore } : {}),
+};
+
+/** Asks on the terminal before a large composition change; used only when someone is there. */
+async function askPerson(change: LargeChange): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const fixes = change.fixes.map((f) => `  - ${f.layer}: ${f.instruction}`).join("\n");
+    const answer = await rl.question(
+      `反復 ${change.iteration} で構図を大きく変えます（${change.reasons.join("、")}）。\n${fixes}\n続けますか？ [Y/n] `,
+    );
+    return !/^n/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
+}
+const approve = !values.auto && process.stdin.isTTY ? askPerson : undefined;
 
 const profiles = loadProfiles(MODEL_PROFILES_DIR);
 const get = (id: string) => {
@@ -121,6 +169,8 @@ try {
     imageTokenBudget: Number(values["image-budget"]),
     outDir,
     onEvent,
+    ...(Object.keys(limits).length > 0 ? { limits } : {}),
+    ...(approve ? { approve } : {}),
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.

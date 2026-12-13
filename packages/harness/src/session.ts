@@ -5,6 +5,7 @@ import { renderPainting } from "@gaka/renderer/node";
 import { type Critique, parseCritique } from "./critique.ts";
 import {
   addUsage,
+  costUsd,
   type ModelAdapter,
   type ModelRequest,
   type Usage,
@@ -48,6 +49,39 @@ export interface SessionConfig {
    * process warning and ignored: a display bug must never end a run that is already being billed.
    */
   onEvent?: (event: SessionEvent) => void;
+  /**
+   * Limits for running unattended (roadmap item 3, おまかせモード). The spend is added up from
+   * each adapter's profile pricing as the session runs.
+   */
+  limits?: SessionLimits;
+  /**
+   * Asked before the Painter carries out a large composition change (see isLargeChange). Resolve
+   * true to go on, false to stop with status "declined". Without it, large changes go ahead and
+   * are only recorded, which is how an unattended run behaves.
+   */
+  approve?: (change: LargeChange) => Promise<boolean>;
+}
+
+export interface SessionLimits {
+  /** Stop before starting an iteration that is expected to take the spend past this, in USD. */
+  budgetUsd?: number;
+  /** Stop once the Critic scores the painting at least this, even if it does not call it done. */
+  targetScore?: number;
+}
+
+/** A Critic's fixes that would change the composition a lot, so a person may want a say. */
+export interface LargeChange {
+  /** The iteration that would carry out the fixes. */
+  iteration: number;
+  fixes: Critique["fixes"];
+  /** Why the change counts as large, in words for the person. */
+  reasons: string[];
+}
+
+/** What happened at a large change, kept in the record and in the recap. */
+export interface Decision extends LargeChange {
+  approved: boolean;
+  by: "person" | "auto";
 }
 
 /** What a session reports while it runs, in order: start, planning?, planned?, then per iteration painting, painted, iteration; end last. */
@@ -67,10 +101,23 @@ export type SessionEvent =
   | { type: "painted"; iteration: number; painting: Painting; png: Buffer; changed: string[] }
   /** The iteration is finished and critiqued. */
   | { type: "iteration"; iteration: IterationRecord; png: Buffer; changed: string[] }
+  /** A large composition change was approved or declined, by a person or automatically. */
+  | { type: "decision"; decision: Decision }
   /** The session is over; session.json is already written when an outDir is set. */
   | { type: "end"; record: SessionRecord; error?: string };
 
-export type SessionStatus = "done" | "max_iterations" | "invalid_output" | "refused" | "error";
+export type SessionStatus =
+  | "done"
+  | "max_iterations"
+  /** The Critic's score reached limits.targetScore. */
+  | "target_score"
+  /** The next iteration would likely have gone past limits.budgetUsd. */
+  | "budget"
+  /** A person turned down a large composition change. */
+  | "declined"
+  | "invalid_output"
+  | "refused"
+  | "error";
 
 export interface IterationRecord {
   index: number;
@@ -97,6 +144,10 @@ export interface SessionRecord {
   usage: { planner: Usage; painter: Usage; critic: Usage };
   finalPainting?: Painting;
   finalScore?: number;
+  /** Set when limits were given: the limits, and what the run spent by the profile prices. */
+  limits?: SessionLimits & { spentUsd: number };
+  /** Large composition changes and whether they went ahead. Absent when there were none. */
+  decisions?: Decision[];
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: string[] };
@@ -189,6 +240,31 @@ export function changedLayers(prev: Painting | undefined, next: Painting): strin
   if (prev === undefined) return next.layers.map((l) => l.id);
   const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
   return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+}
+
+/**
+ * Whether the Critic's fixes would change the composition a lot: they touch two or more layers,
+ * or name a layer the painting does not have yet. Returns the reasons, empty when the change is
+ * small. Kept deliberately simple; the reasons are shown to the person who decides.
+ */
+export function isLargeChange(painting: Painting, fixes: Critique["fixes"]): string[] {
+  const reasons: string[] = [];
+  const layers = [...new Set(fixes.map((f) => f.layer))];
+  if (layers.length >= 2)
+    reasons.push(`${layers.length} 枚のレイヤーにまたがる修正（${layers.join(", ")}）`);
+  const have = new Set(painting.layers.map((l) => l.id));
+  const added = layers.filter((l) => !have.has(l));
+  if (added.length > 0) reasons.push(`新しいレイヤーを足す修正（${added.join(", ")}）`);
+  return reasons;
+}
+
+/** Spend so far in USD, from each role's profile pricing. */
+function spentUsd(cfg: SessionConfig, usage: SessionRecord["usage"]): number {
+  return (
+    (cfg.planner ? costUsd(cfg.planner.profile, usage.planner) : 0) +
+    costUsd(cfg.painter.profile, usage.painter) +
+    costUsd(cfg.critic.profile, usage.critic)
+  );
 }
 
 export function replaceLayer(painting: Painting, layer: Layer): Painting {
@@ -288,7 +364,16 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     }
     // A planner that refused or never produced a valid plan ends the session before any painting.
     const iterations = cfg.planner !== undefined && plan === undefined ? 0 : cfg.maxIterations;
+    let costliestIteration = 0;
+    const budget = cfg.limits?.budgetUsd;
     for (let i = 1; i <= iterations; i++) {
+      // Stop before an iteration that would likely go past the budget. The estimate is the
+      // costliest iteration so far (nothing is known before the first one).
+      const spentBefore = spentUsd(cfg, record.usage);
+      if (budget !== undefined && spentBefore + costliestIteration > budget) {
+        record.status = "budget";
+        break;
+      }
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt:
@@ -401,9 +486,33 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
 
       previousPng = rendered.png;
       lastCritique = critiqued.value;
+      costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);
       if (lastCritique.done) {
         record.status = "done";
         break;
+      }
+      const target = cfg.limits?.targetScore;
+      if (target !== undefined && lastCritique.score >= target) {
+        record.status = "target_score";
+        break;
+      }
+      if (i < iterations) {
+        const reasons = isLargeChange(painting, lastCritique.fixes);
+        if (reasons.length > 0) {
+          const change: LargeChange = { iteration: i + 1, fixes: lastCritique.fixes, reasons };
+          const approved = cfg.approve === undefined ? true : await cfg.approve(change);
+          const decision: Decision = {
+            ...change,
+            approved,
+            by: cfg.approve === undefined ? "auto" : "person",
+          };
+          record.decisions = [...(record.decisions ?? []), decision];
+          emit({ type: "decision", decision });
+          if (!approved) {
+            record.status = "declined";
+            break;
+          }
+        }
       }
     }
   } catch (err) {
@@ -411,6 +520,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     record.status = "error";
   }
 
+  if (cfg.limits !== undefined) {
+    record.limits = { ...cfg.limits, spentUsd: Number(spentUsd(cfg, record.usage).toFixed(6)) };
+  }
   if (painting !== undefined) record.finalPainting = painting;
   const last = record.iterations.at(-1);
   if (last) record.finalScore = last.critique.score;
