@@ -22,6 +22,7 @@ import {
   plannerPrompt,
   retryPrompt,
 } from "./prompts.ts";
+import { partialPainting } from "./stream.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -56,6 +57,12 @@ export type SessionEvent =
   | { type: "planned"; plan: Plan }
   /** The Painter has been asked for iteration `iteration`. */
   | { type: "painting"; iteration: number }
+  /**
+   * More whole ops have arrived from a Painter that streams. `painting` is what they paint so far
+   * (other layers as they were); it grows until the reply ends. Adapters that do not stream never
+   * send this, and a page replays the finished painting instead.
+   */
+  | { type: "stroke"; iteration: number; painting: Painting; changed: string[]; ops: number }
   /** The Painter's reply is valid and rendered; the Critic is being asked next. */
   | { type: "painted"; iteration: number; painting: Painting; png: Buffer; changed: string[] }
   /** The iteration is finished and critiqued. */
@@ -116,11 +123,25 @@ async function callWithRetry<T>(
   parse: (text: string) => Parsed<T>,
   maxRetries: number,
   onUsage: (u: Usage) => void,
+  /** Called with the reply so far while a streaming adapter sends it, and the attempt number. */
+  onPartial?: (soFar: string, attempt: number) => void,
 ): Promise<{ value?: T; refused?: true; attempts: number; rejected: string[][] }> {
   const rejected: string[][] = [];
   let prompt = req.prompt;
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-    const res = await model.complete({ ...req, prompt });
+    let soFar = "";
+    const res = await model.complete({
+      ...req,
+      prompt,
+      ...(onPartial !== undefined
+        ? {
+            onText: (delta: string) => {
+              soFar += delta;
+              onPartial(soFar, attempt);
+            },
+          }
+        : {}),
+    });
     onUsage(res.usage);
     if (res.stopReason === "refusal") return { refused: true, attempts: attempt, rejected };
     const parsed: Parsed<T> =
@@ -276,6 +297,23 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes, plan),
       };
       emit({ type: "painting", iteration: i });
+      // Streamed previews: only when someone listens, and only when more whole ops have arrived.
+      const before = painting;
+      let shownOps = 0;
+      let shownAttempt = 0;
+      const onPartial =
+        cfg.onEvent === undefined
+          ? undefined
+          : (soFar: string, attempt: number) => {
+              if (attempt !== shownAttempt) {
+                shownAttempt = attempt;
+                shownOps = 0;
+              }
+              const partial = partialPainting(soFar, cfg.canvas, before);
+              if (partial === undefined || partial.ops <= shownOps) return;
+              shownOps = partial.ops;
+              emit({ type: "stroke", iteration: i, ...partial });
+            };
       const painted = await callWithRetry(
         cfg.painter,
         painterReq,
@@ -286,6 +324,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);
         },
+        onPartial,
       );
       if (painted.refused) {
         record.status = "refused";

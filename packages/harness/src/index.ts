@@ -11,4 +11,5 @@ export * from "./plan.ts";
 export * from "./progress.ts";
 export * from "./recap.ts";
 export * from "./session.ts";
+export * from "./stream.ts";
 export * from "./watch/server.ts";

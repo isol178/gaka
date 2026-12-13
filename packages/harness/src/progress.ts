@@ -31,6 +31,8 @@ export interface LatestRender {
   /** Layers this render changed; a brush replay draws only these. */
   changed: string[];
   painting: Painting;
+  /** True while a streaming Painter is still sending this render; the painting will grow. */
+  partial?: true;
 }
 
 /** Replaces a file in one step, so a watcher never reads half of it. */
@@ -71,6 +73,13 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
       case "painting":
         state.phase = "painting";
         state.iteration = event.iteration;
+        break;
+      case "stroke":
+        state.changed = event.changed;
+        writeAtomic(
+          join(outDir, "latest.json"),
+          `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting, partial: true } satisfies LatestRender)}\n`,
+        );
         break;
       case "painted":
         state.phase = "critiquing";
@@ -116,6 +125,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
   const step = (i: number) => `反復 ${i}/${maxIterations}`;
   switch (event.type) {
     case "start":
+    case "stroke":
     case "painted":
       return undefined;
     case "planning":
