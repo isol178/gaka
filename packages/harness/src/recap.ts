@@ -29,6 +29,7 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   target_score: "目標点に届いて終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
+  plan_rejected: "計画を却下して終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -124,6 +125,24 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("- 完成条件:");
     for (const d of p.doneWhen) out.push(`  - ${cell(d)}`);
     if (record.plannerAttempts > 1) out.push(`- 計画の再試行: ${record.plannerAttempts - 1} 回`);
+    out.push("");
+  }
+
+  if (record.planReviews && record.planReviews.length > 0) {
+    out.push("## 計画の承認", "");
+    for (const r of record.planReviews) {
+      const what =
+        r.verdict === "approve"
+          ? "承認"
+          : r.verdict === "reject"
+            ? "却下"
+            : `修正を依頼: ${cell(r.note ?? "")}`;
+      out.push(`- ${r.round} 版目: ${what}`);
+    }
+    const last = record.planReviews.at(-1);
+    if (record.status === "plan_rejected" && last?.verdict === "revise") {
+      out.push("- 作り直しの上限に達したので、描かずに終えました");
+    }
     out.push("");
   }
 

@@ -107,6 +107,19 @@
           "type": "string",
           "description": "A style memo (the text of a GAKA.md) that goes to the Planner and the Painter, like gaka paint --style."
         },
+        "planReviews": {
+          "type": "array",
+          "description": "A person's answers to each plan shown before painting, in order, like gaka paint --approve-plan. Needs a cassette with planner turns.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["verdict"],
+            "properties": {
+              "verdict": { "enum": ["approve", "reject", "revise"] },
+              "note": { "type": "string", "description": "The change asked for (revise only)." }
+            }
+          }
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."
@@ -122,6 +135,7 @@
                 "target_score",
                 "budget",
                 "declined",
+                "plan_rejected",
                 "invalid_output",
                 "refused",
                 "error"
@@ -132,6 +146,10 @@
               "description": "Whether the session ended up with a valid plan (cassettes with planner turns)."
             },
             "iterations": { "type": "integer" },
+            "planRounds": {
+              "type": "integer",
+              "description": "How many plans the person was shown (planReviews)."
+            },
             "maxRetries": { "type": "integer" },
             "minFinalScore": { "type": "number" },
             "maxImageTokens": { "type": "integer" },

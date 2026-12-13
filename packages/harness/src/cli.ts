@@ -3,6 +3,7 @@
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
+//        pnpm gaka paint --planner <profile> --approve-plan ...   (approve the plan before painting)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -14,6 +15,14 @@ import { costUsd } from "./model/types.ts";
 import { appendNote, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
+import type { Plan } from "./plan.ts";
+import {
+  formatPlan,
+  type PlanReviewRound,
+  type PlanVerdict,
+  parsePlanAnswer,
+  planQuestion,
+} from "./plan-review.ts";
 import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
 import {
@@ -49,6 +58,7 @@ const { values, positionals } = parseArgs({
     note: { type: "string" },
     style: { type: "string" },
     "no-style": { type: "boolean", default: false },
+    "approve-plan": { type: "boolean", default: false },
   },
 });
 
@@ -134,6 +144,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
+      "       [--approve-plan]  (with --planner: show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
       "       gaka watch [runDir] [--port N]\n" +
@@ -178,6 +189,37 @@ async function askPerson(change: LargeChange): Promise<boolean> {
   }
 }
 const approve = !values.auto && process.stdin.isTTY ? askPerson : undefined;
+
+// 計画の承認 (roadmap item 7): show the Planner's plan and wait for a person before painting.
+if (values["approve-plan"]) {
+  if (values.planner === undefined) {
+    console.error("gaka paint --approve-plan shows the Planner's plan, so it needs --planner");
+    process.exit(2);
+  }
+  if (!process.stdin.isTTY) {
+    console.error("gaka paint --approve-plan waits for an answer, so it needs a terminal");
+    process.exit(2);
+  }
+}
+
+/** Shows the plan on the terminal and asks until the answer is clear. */
+async function reviewPlanOnTerminal(plan: Plan, round: PlanReviewRound): Promise<PlanVerdict> {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    console.error(formatPlan(plan, round));
+    for (;;) {
+      const answer = parsePlanAnswer(await rl.question(planQuestion(round)));
+      if (answer === undefined) continue;
+      if (answer.verdict === "revise" && round.revisionsLeft === 0) {
+        console.error("作り直しはもうできません。y か n で答えてください");
+        continue;
+      }
+      return answer;
+    }
+  } finally {
+    rl.close();
+  }
+}
 
 const profiles = loadProfiles(MODEL_PROFILES_DIR);
 const get = (id: string) => {
@@ -254,6 +296,7 @@ try {
     ...(start ? { from: start.from } : {}),
     notes: noteInbox(outDir),
     ...(style ? { style } : {}),
+    ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.
