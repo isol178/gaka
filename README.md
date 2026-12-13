@@ -5,6 +5,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 - コンセプト: [docs/gaka-concept.md](docs/gaka-concept.md)
 - 技術判断（ADR）: [docs/decisions/](docs/decisions/)
 - 開発ガイド: [docs/development.md](docs/development.md)
+- 開発プラン: [docs/roadmap.md](docs/roadmap.md)
 - Evals: [docs/evals.md](docs/evals.md)
 
 ## クイックスタート
