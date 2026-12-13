@@ -145,6 +145,7 @@ async function runOne(
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
         ...(start ? { from: start.from } : {}),
+        ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
@@ -308,6 +309,19 @@ async function runOne(
       return out;
     }
   }
+}
+
+/** An inbox that hands every note over at the first read, as if sent before the first revision. */
+function scriptedNotes(texts: string[]): () => { text: string; at: string }[] {
+  let given = false;
+  return () => {
+    if (given) return [];
+    given = true;
+    return texts.map((text, n) => ({
+      text,
+      at: `2026-01-01T00:00:${String(n).padStart(2, "0")}Z`,
+    }));
+  };
 }
 
 export async function runCase(c: Case, ctx: RunContext): Promise<CaseResult[]> {

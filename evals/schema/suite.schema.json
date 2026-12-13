@@ -98,6 +98,11 @@
           "type": "string",
           "description": "The person's instruction for the first revision of a branch (needs from)."
         },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Notes a person sends during the run; all of them reach the first revision, like gaka note."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."

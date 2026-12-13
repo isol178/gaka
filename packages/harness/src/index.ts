@@ -6,6 +6,7 @@ export * from "./model/recording.ts";
 export * from "./model/scripted.ts";
 export * from "./model/sdk.ts";
 export * from "./model/types.ts";
+export * from "./notes.ts";
 export * from "./observe.ts";
 export * from "./paths.ts";
 export * from "./plan.ts";

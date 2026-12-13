@@ -57,19 +57,26 @@ export function painterRevisePrompt(
   painting: Painting,
   fixes: { layer: string; instruction: string }[],
   plan?: Plan,
-  /** A person's instruction (roadmap item 4, branching). It takes the place of the Critic's fixes. */
-  note?: string,
+  /**
+   * Instructions from a person (a branch's --note, or notes sent while the run goes). They come
+   * before the Critic's fixes.
+   */
+  notes: string[] = [],
 ): string {
-  const ask =
-    note === undefined
-      ? `Critic's requested fixes:
+  const critic =
+    fixes.length === 0
+      ? ""
+      : `Critic's requested fixes${notes.length > 0 ? " (use them only where they agree with the person's request)" : ""}:
 ${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
 
-Rewrite ONE layer to address the most important fix.`
-      : `The person asks for this change:
-${note}
+`;
+  const ask =
+    notes.length === 0
+      ? `${critic}Rewrite ONE layer to address the most important fix.`
+      : `The person asks for ${notes.length === 1 ? "this change" : "these changes"} (they come first):
+${notes.map((n, i) => `${i + 1}. ${n}`).join("\n")}
 
-Rewrite ONE layer to carry out the request as well as one layer can.`;
+${critic}Rewrite ONE layer to carry out the person's request as well as one layer can.`;
   return `Brief: ${brief}
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}

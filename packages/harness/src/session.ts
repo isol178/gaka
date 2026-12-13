@@ -11,6 +11,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from "./model/types.ts";
+import type { PersonNote } from "./notes.ts";
 import { type ObservationCondition, observe } from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
@@ -66,6 +67,12 @@ export interface SessionConfig {
    * starting painting's canvas, so the same version always renders the same picture.
    */
   from?: StartFrom;
+  /**
+   * Notes a person sends while the run goes (roadmap item 5). Called before each revision; returns
+   * the notes that arrived since the last call (see noteInbox). The person's notes come before the
+   * Critic's fixes. Notes sent before the first painting wait for the first revision.
+   */
+  notes?: () => PersonNote[];
 }
 
 /** Where a branched run starts. */
@@ -136,6 +143,8 @@ export type SessionEvent =
   | { type: "iteration"; iteration: IterationRecord; png: Buffer; changed: string[] }
   /** A large composition change was approved or declined, by a person or automatically. */
   | { type: "decision"; decision: Decision }
+  /** Notes from a person are going to the Painter for iteration `iteration`. */
+  | { type: "notes"; iteration: number; notes: PersonNote[] }
   /** The session is over; session.json is already written when an outDir is set. */
   | { type: "end"; record: SessionRecord; error?: string };
 
@@ -163,6 +172,8 @@ export interface IterationRecord {
   imagesShown: string[];
   imagesDropped: string[];
   critique: Critique;
+  /** Notes from a person that the Painter got for this iteration. */
+  notes?: PersonNote[];
 }
 
 export interface SessionRecord {
@@ -423,20 +434,29 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = "budget";
         break;
       }
+      // Notes a person sent while the run goes; read only once there is a painting to revise.
+      const taken = painting === undefined ? [] : (cfg.notes?.() ?? []);
+      if (taken.length > 0) emit({ type: "notes", iteration: i, notes: taken });
+      const notes = [
+        ...(pendingNote !== undefined ? [pendingNote] : []),
+        ...taken.map((n) => n.text),
+      ];
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt:
-          painting === undefined || (lastCritique === undefined && pendingNote === undefined)
+          painting === undefined || (lastCritique === undefined && notes.length === 0)
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
             : painterRevisePrompt(
                 cfg.brief,
                 painting,
+                // A branch's --note replaces the Critic's fixes; notes sent mid-run come first
+                // but the fixes still go along.
                 pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
                 plan,
-                pendingNote,
+                notes,
               ),
       };
-      const noted = pendingNote !== undefined;
+      const noted = notes.length > 0;
       pendingNote = undefined;
       emit({ type: "painting", iteration: i });
       // Streamed previews: only when someone listens, and only when more whole ops have arrived.
@@ -533,6 +553,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
         critique: critiqued.value,
+        ...(taken.length > 0 ? { notes: taken } : {}),
       };
       record.iterations.push(iteration);
       if (cfg.outDir) {

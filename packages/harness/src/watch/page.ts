@@ -88,7 +88,49 @@ function startReplay(latest: LatestRender): void {
   timer = setTimeout(tick, FRAME_MS);
 }
 
+/** Notes sent from this page, shown until progress.json says which iteration used them. */
+const sent: { text: string; at: string }[] = [];
+
+function showNotes(p: Progress | undefined): void {
+  const used = p?.notesUsed ?? [];
+  const items = sent.map((n) => {
+    const hit = used.find((u) => u.at === n.at && u.text === n.text);
+    const li = document.createElement("li");
+    li.textContent = `${n.text}（${hit ? `反復 ${hit.iteration} で使いました` : "次の描き直しで使います"}）`;
+    return li;
+  });
+  $("notes").replaceChildren(...items);
+}
+
+$<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>("note-text");
+  const text = input.value.trim();
+  if (text === "") return;
+  void (async () => {
+    try {
+      const res = await fetch("notes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body = (await res.json()) as { text: string; at: string; error?: string };
+      if (!res.ok) {
+        $("note-status").textContent = `送れませんでした: ${body.error ?? res.status}`;
+        return;
+      }
+      sent.push({ text: body.text, at: body.at });
+      input.value = "";
+      $("note-status").textContent = "送りました";
+      showNotes(lastProgress === "" ? undefined : (JSON.parse(lastProgress) as Progress));
+    } catch {
+      $("note-status").textContent = "送れませんでした: gaka watch に接続できません";
+    }
+  })();
+});
+
 function showProgress(p: Progress): void {
+  showNotes(p);
   $("brief").textContent = p.brief;
   const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";
   $("phase").textContent = `${step}${PHASE_LABEL[p.phase]}${p.error ? `: ${p.error}` : ""}`;

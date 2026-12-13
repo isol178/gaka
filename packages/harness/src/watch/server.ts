@@ -4,6 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appendNote, MAX_NOTE_CHARS } from "../notes.ts";
+import type { Progress } from "../progress.ts";
 
 /** Files of a run directory the page may read. Anything else is refused. */
 const RUN_FILE = /^(progress\.json|latest\.json|latest\.png|recap\.md|iter-\d{2}\.(png|json))$/;
@@ -29,6 +31,10 @@ const PAGE_HTML = `<!doctype html>
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   #iterations { display: flex; flex-wrap: wrap; gap: .5rem; }
   #iterations img { width: 160px; height: auto; box-shadow: 0 1px 6px rgb(0 0 0 / 15%); }
+  #note-form { display: flex; gap: .5rem; margin: 1rem 0 .25rem; max-width: 1024px; }
+  #note-text { flex: 1; font: inherit; padding: .4rem .6rem; }
+  #note-status, #notes { color: #52606d; font-size: .9rem; }
+  #notes { padding-left: 1.2rem; }
 </style>
 </head>
 <body>
@@ -39,11 +45,39 @@ const PAGE_HTML = `<!doctype html>
 </header>
 <canvas id="canvas" width="1024" height="768"></canvas>
 <p id="stroke"></p>
+<form id="note-form">
+  <input id="note-text" maxlength="${MAX_NOTE_CHARS}" placeholder="次の描き直しへの指示（例: 空をもっと暗く）" autocomplete="off">
+  <button type="submit">送る</button>
+</form>
+<p id="note-status"></p>
+<ul id="notes"></ul>
 <div id="iterations"></div>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
 `;
+
+/** Phases of progress.json during which a run still reads notes. */
+const ACTIVE = new Set<Progress["phase"]>(["starting", "planning", "painting", "critiquing"]);
+
+/** Reads a small request body; rejects anything over `limit` bytes. */
+function readBody(req: import("node:http").IncomingMessage, limit: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error("too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
 
 /** Bundles the watch page script for the browser. */
 export async function buildWatchScript(): Promise<string> {
@@ -101,6 +135,40 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       res.end(body);
     };
+    if (path === "/notes" && req.method === "POST") {
+      // Only this page may send notes: a JSON body makes a browser ask before a cross-site post,
+      // which this server never allows, and an Origin header must name this server.
+      const origin = req.headers.origin;
+      if (
+        !(req.headers["content-type"] ?? "").startsWith("application/json") ||
+        (origin !== undefined && origin !== `http://${req.headers.host}`)
+      ) {
+        return send(403, "text/plain", "forbidden");
+      }
+      const dir = opts.runDir ?? newestRun(opts.runsDir);
+      const progressFile = dir === undefined ? undefined : join(dir, "progress.json");
+      if (dir === undefined || progressFile === undefined || !existsSync(progressFile)) {
+        return send(409, "application/json", JSON.stringify({ error: "実行が見つかりません" }));
+      }
+      const phase = (JSON.parse(readFileSync(progressFile, "utf8")) as Progress).phase;
+      if (!ACTIVE.has(phase)) {
+        return send(
+          409,
+          "application/json",
+          JSON.stringify({ error: "この実行はもう終わっています" }),
+        );
+      }
+      readBody(req, 4 * MAX_NOTE_CHARS + 256)
+        .then((body) => {
+          const note = appendNote(dir, (JSON.parse(body) as { text?: unknown }).text);
+          send(201, "application/json", JSON.stringify(note));
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          if (!res.headersSent) send(400, "application/json", JSON.stringify({ error: message }));
+        });
+      return;
+    }
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
     if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
     if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
