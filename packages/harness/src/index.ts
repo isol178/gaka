@@ -8,5 +8,6 @@ export * from "./model/types.ts";
 export * from "./observe.ts";
 export * from "./paths.ts";
 export * from "./plan.ts";
+export * from "./progress.ts";
 export * from "./recap.ts";
 export * from "./session.ts";

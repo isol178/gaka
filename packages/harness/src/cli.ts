@@ -1,6 +1,6 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
@@ -8,8 +8,9 @@ import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { costUsd } from "./model/types.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
+import { formatProgressLine, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
-import { runSession, SessionError, type SessionRecord } from "./session.ts";
+import { runSession, SessionError, type SessionEvent, type SessionRecord } from "./session.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -71,6 +72,17 @@ const painter = new RecordingAdapter(createAdapter(painterProfile));
 const critic = new RecordingAdapter(createAdapter(criticProfile));
 const planner = plannerProfile ? new RecordingAdapter(createAdapter(plannerProfile)) : undefined;
 
+// Progress goes to stderr (one line per step) and to latest.png + progress.json in outDir, so the
+// painting can be followed while it is made; stdout keeps only the final JSON.
+mkdirSync(outDir, { recursive: true });
+const maxIterations = Number(values.iterations);
+const writeProgress = progressWriter(outDir);
+const onEvent = (event: SessionEvent) => {
+  writeProgress(event);
+  const line = formatProgressLine(event, maxIterations);
+  if (line !== undefined) console.error(line);
+};
+
 let record: SessionRecord;
 let error: string | undefined;
 try {
@@ -84,11 +96,12 @@ try {
     painter,
     critic,
     ...(planner ? { planner } : {}),
-    maxIterations: Number(values.iterations),
+    maxIterations,
     maxRetries: Number(values.retries),
     observation: values.condition as ObservationCondition,
     imageTokenBudget: Number(values["image-budget"]),
     outDir,
+    onEvent,
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.
