@@ -1,5 +1,6 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
-import { writeFileSync } from "node:fs";
+//        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
@@ -7,6 +8,7 @@ import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { costUsd } from "./model/types.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
+import { renderRecap } from "./recap.ts";
 import { runSession, SessionError, type SessionRecord } from "./session.ts";
 
 const { values, positionals } = parseArgs({
@@ -27,10 +29,24 @@ const { values, positionals } = parseArgs({
   },
 });
 
+if (positionals[0] === "recap") {
+  const runDir = positionals[1];
+  if (!runDir) {
+    console.error("usage: gaka recap <runDir>");
+    process.exit(2);
+  }
+  const saved = JSON.parse(readFileSync(join(runDir, "session.json"), "utf8")) as SessionRecord;
+  const recapPath = join(runDir, "recap.md");
+  writeFileSync(recapPath, renderRecap(saved));
+  console.log(recapPath);
+  process.exit(0);
+}
+
 if (positionals[0] !== "paint" || !values.brief || !values.painter || !values.critic) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
+      "       gaka recap <runDir>\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
   );
   process.exit(2);
@@ -93,6 +109,20 @@ const cost =
   (plannerProfile ? costUsd(plannerProfile, record.usage.planner) : 0) +
   costUsd(painterProfile, record.usage.painter) +
   costUsd(criticProfile, record.usage.critic);
+const recapPath = join(outDir, "recap.md");
+writeFileSync(
+  recapPath,
+  renderRecap(record, {
+    models: {
+      ...(plannerProfile ? { planner: plannerProfile.id } : {}),
+      painter: painterProfile.id,
+      critic: criticProfile.id,
+    },
+    costUsd: Number(cost.toFixed(4)),
+    ...(error ? { error } : {}),
+  }),
+);
+
 console.log(
   JSON.stringify(
     {
@@ -103,6 +133,7 @@ console.log(
       usage: record.usage,
       costUsd: Number(cost.toFixed(4)),
       outDir,
+      recap: recapPath,
     },
     null,
     2,

@@ -1,0 +1,124 @@
+// Recap: a short, human-readable account of one run, built only from its SessionRecord.
+// No model is called, so a recap costs nothing and the same record always gives the same text.
+import type { Painting } from "@gaka/dsl";
+import type { IterationRecord, SessionRecord, SessionStatus } from "./session.ts";
+
+export interface RecapOptions {
+  /** Profile ids per role, when known (gaka paint knows them; an old session.json does not). */
+  models?: { planner?: string; painter: string; critic: string };
+  /** Total spend in USD, computed by the caller from the capability profiles. */
+  costUsd?: number;
+  /** The error message when the session aborted. */
+  error?: string;
+}
+
+const STATUS_LABEL: Record<SessionStatus, string> = {
+  done: "完成（Critic が完成と判断）",
+  max_iterations: "反復の上限に達して終了",
+  invalid_output: "規定を満たす出力が得られず終了",
+  refused: "モデルが応答を拒否して終了",
+  error: "エラーで中断",
+};
+
+/** Layer ids whose content differs between two paintings (all layers when there is no previous). */
+export function changedLayers(prev: Painting | undefined, next: Painting): string[] {
+  if (!prev) return next.layers.map((l) => l.id);
+  const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
+  return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+}
+
+/** Image file written by runSession for an iteration. */
+export function iterationImage(index: number): string {
+  return `iter-${String(index).padStart(2, "0")}.png`;
+}
+
+/** Makes text safe for one Markdown table cell: backslashes first, so `\|` stays a literal pipe. */
+function cell(text: string): string {
+  return text.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim() || "—";
+}
+
+function nextStep(it: IterationRecord): string {
+  if (it.critique.done) return "完成";
+  if (it.critique.fixes.length === 0) return "—";
+  return it.critique.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ");
+}
+
+export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): string {
+  const out: string[] = [];
+  const iterations = record.iterations;
+  out.push("# 振り返り", "");
+  out.push(`お題: ${record.brief}`, "");
+
+  out.push("## 結果", "");
+  out.push(`- 状態: ${STATUS_LABEL[record.status]}`);
+  if (opts.error) out.push(`- エラー: ${cell(opts.error)}`);
+  out.push(
+    `- 最終スコア: ${record.finalScore ?? "—"}`,
+    `- 反復: ${iterations.length} 回`,
+    `- 観察条件: ${record.observation}`,
+  );
+  if (opts.models) {
+    const m = opts.models;
+    out.push(
+      `- モデル: ${m.planner ? `Planner ${m.planner} / ` : ""}Painter ${m.painter} / Critic ${m.critic}`,
+    );
+  }
+  const scores = iterations.map((it) => it.critique.score);
+  if (scores.length > 1) out.push(`- 点数の推移: ${scores.join(" → ")}`);
+  out.push("");
+
+  if (record.plan) {
+    const p = record.plan;
+    out.push("## 計画", "");
+    out.push(`- 構図: ${cell(p.composition)}`);
+    out.push(`- パレット: ${p.palette.map((c) => `\`${c}\``).join(" ")}`);
+    out.push("- レイヤー:");
+    for (const l of p.layers) out.push(`  - \`${l.id}\`: ${cell(l.intent)}`);
+    out.push("- 完成条件:");
+    for (const d of p.doneWhen) out.push(`  - ${cell(d)}`);
+    if (record.plannerAttempts > 1) out.push(`- 計画の再試行: ${record.plannerAttempts - 1} 回`);
+    out.push("");
+  }
+
+  if (iterations.length > 0) {
+    out.push("## 反復ごと", "");
+    out.push("| 反復 | 点数 | 描いたレイヤー | 再試行 | 見せた画像 | 次への指示 |");
+    out.push("|---|---|---|---|---|---|");
+    let prev: Painting | undefined;
+    for (const it of iterations) {
+      const layers = changedLayers(prev, it.painting);
+      const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
+      out.push(
+        `| ${it.index} | ${it.critique.score} | ${cell(layers.join(", "))} | ${retries} | ${cell(
+          it.imagesShown.join(", "),
+        )} | ${cell(nextStep(it))} |`,
+      );
+      prev = it.painting;
+    }
+    out.push("");
+
+    out.push("## 描き進め", "");
+    for (const it of iterations) {
+      const img = iterationImage(it.index);
+      out.push(`<img src="${img}" width="240" alt="反復 ${it.index}（${it.critique.score} 点）">`);
+    }
+    out.push("");
+  }
+
+  out.push("## トークンと費用", "");
+  out.push("| 役 | 入力 | 出力 | 画像（見積もり） |");
+  out.push("|---|---|---|---|");
+  const roles: [string, keyof SessionRecord["usage"]][] = [
+    ["Planner", "planner"],
+    ["Painter", "painter"],
+    ["Critic", "critic"],
+  ];
+  for (const [label, key] of roles) {
+    const u = record.usage[key];
+    if (key === "planner" && record.plannerAttempts === 0) continue;
+    out.push(`| ${label} | ${u.inputTokens} | ${u.outputTokens} | ${u.imageTokens} |`);
+  }
+  out.push("");
+  if (opts.costUsd !== undefined) out.push(`費用: $${opts.costUsd.toFixed(4)}`, "");
+  return out.join("\n");
+}
