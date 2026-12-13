@@ -20,6 +20,9 @@ export interface RecapOptions {
 const STATUS_LABEL: Record<SessionStatus, string> = {
   done: "完成（Critic が完成と判断）",
   max_iterations: "反復の上限に達して終了",
+  target_score: "目標点に届いて終了",
+  budget: "予算に達する前に終了",
+  declined: "構図の大きな変更を見送って終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -63,7 +66,25 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   }
   const scores = iterations.map((it) => it.critique.score);
   if (scores.length > 1) out.push(`- 点数の推移: ${scores.join(" → ")}`);
+  const limits = record.limits;
+  if (limits?.budgetUsd !== undefined) {
+    out.push(`- 予算: $${limits.budgetUsd} のうち $${limits.spentUsd.toFixed(4)} を使用`);
+  }
+  if (limits?.targetScore !== undefined) out.push(`- 目標点: ${limits.targetScore}`);
   out.push("");
+
+  if (record.decisions && record.decisions.length > 0) {
+    out.push("## 構図の大きな変更", "");
+    for (const d of record.decisions) {
+      const who =
+        d.by === "auto" ? "自動で続行" : d.approved ? "続行（人が判断）" : "見送り（人が判断）";
+      const fixes = d.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ");
+      out.push(
+        `- 反復 ${d.iteration} の前: ${who}。${cell(d.reasons.join("、"))}。指示: ${cell(fixes)}`,
+      );
+    }
+    out.push("");
+  }
 
   if (record.plan) {
     const p = record.plan;

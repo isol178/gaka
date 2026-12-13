@@ -112,6 +112,9 @@ function shorten(text: string, max: number): string {
 const END_LABEL: Record<SessionStatus, string> = {
   done: "完成",
   max_iterations: "反復の上限で終了",
+  target_score: "目標点に届いて終了",
+  budget: "予算に達する前に終了",
+  declined: "構図の大きな変更を見送って終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -143,6 +146,11 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
         `${step(event.iteration.index)}: ${c.score} 点 / 描いた: ${event.changed.join(", ")} / 次: ${next}`,
         120,
       );
+    }
+    case "decision": {
+      const d = event.decision;
+      const what = d.approved ? (d.by === "auto" ? "自動で続行" : "続行") : "見送り";
+      return shorten(`反復 ${d.iteration} の前: ${d.reasons.join("、")} → ${what}`, 120);
     }
     case "end": {
       const r = event.record;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { REPO_ROOT } from "@gaka/harness";
+import { REPO_ROOT, type SessionStatus } from "@gaka/harness";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../../../evals/schema/suite.schema.json" with { type: "json" };
 
@@ -23,8 +23,9 @@ export type Case =
       maxIterations?: number;
       maxRetries?: number;
       imageTokenBudget?: number;
+      targetScore?: number;
       expect: {
-        status?: "done" | "max_iterations" | "invalid_output" | "refused" | "error";
+        status?: SessionStatus;
         planned?: boolean;
         iterations?: number;
         maxRetries?: number;
