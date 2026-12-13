@@ -64,6 +64,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     `- 反復: ${iterations.length} 回`,
     `- 観察条件: ${record.observation}`,
   );
+  if (record.style) out.push(`- 画風メモ: \`${record.style.source}\``);
   if (opts.models) {
     const m = opts.models;
     out.push(

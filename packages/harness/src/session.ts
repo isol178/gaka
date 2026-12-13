@@ -25,6 +25,7 @@ import {
   retryPrompt,
 } from "./prompts.ts";
 import { partialPainting } from "./stream.ts";
+import { type StyleMemo, withStyle } from "./style.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -73,6 +74,8 @@ export interface SessionConfig {
    * Critic's fixes. Notes sent before the first painting wait for the first revision.
    */
   notes?: () => PersonNote[];
+  /** The person's style memo (roadmap item 6). The Planner and the Painter get it with every request. */
+  style?: StyleMemo;
 }
 
 /** Where a branched run starts. */
@@ -194,6 +197,8 @@ export interface SessionRecord {
   decisions?: Decision[];
   /** Set when the run started from an earlier run's iteration (gaka paint --from). */
   parent?: ParentRef;
+  /** The style memo the run used, when there was one. */
+  style?: StyleMemo;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: string[] };
@@ -367,6 +372,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     iterations: [],
     usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
   };
+  if (cfg.style !== undefined) record.style = cfg.style;
   if (from?.parent !== undefined) {
     record.parent = { ...from.parent, ...(from.note !== undefined ? { note: from.note } : {}) };
   }
@@ -403,7 +409,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       emit({ type: "planning" });
       const planned = await callWithRetry(
         cfg.planner,
-        { system: PLANNER_SYSTEM, prompt: plannerPrompt(cfg.brief, cfg.canvas) },
+        {
+          system: PLANNER_SYSTEM,
+          prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas), cfg.style),
+        },
         parsePlanResult,
         cfg.maxRetries,
         (u) => {
@@ -443,7 +452,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       ];
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
-        prompt:
+        prompt: withStyle(
           painting === undefined || (lastCritique === undefined && notes.length === 0)
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
             : painterRevisePrompt(
@@ -455,6 +464,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 plan,
                 notes,
               ),
+          cfg.style,
+        ),
       };
       const noted = notes.length > 0;
       pendingNote = undefined;

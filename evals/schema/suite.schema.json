@@ -103,6 +103,10 @@
           "items": { "type": "string" },
           "description": "Notes a person sends during the run; all of them reach the first revision, like gaka note."
         },
+        "style": {
+          "type": "string",
+          "description": "A style memo (the text of a GAKA.md) that goes to the Planner and the Painter, like gaka paint --style."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."

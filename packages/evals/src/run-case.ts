@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
   type CapabilityProfile,
+  checkStyle,
   costUsd,
   createAdapter,
   loadStart,
@@ -141,11 +142,16 @@ async function runOne(
               base: REPO_ROOT,
               ...(c.note !== undefined ? { note: c.note } : {}),
             });
+      const style =
+        c.style === undefined
+          ? undefined
+          : checkStyle({ source: `${c.id} (suite)`, text: c.style });
       const record = await runSession({
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
         ...(start ? { from: start.from } : {}),
         ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
+        ...(style ? { style } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
@@ -164,6 +170,7 @@ async function runOne(
         if (!ok) errors.push(msg);
       };
       if (e.status) check(record.status === e.status, `status ${record.status} != ${e.status}`);
+      if (style) check(record.style?.text === style.text, "the style memo was not recorded");
       if (e.planned !== undefined)
         check(
           (record.plan !== undefined) === e.planned,
