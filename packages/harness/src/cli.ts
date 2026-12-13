@@ -23,6 +23,7 @@ import {
   type SessionEvent,
   type SessionRecord,
 } from "./session.ts";
+import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { newestRun, startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
@@ -46,6 +47,8 @@ const { values, positionals } = parseArgs({
     "target-score": { type: "string" },
     from: { type: "string" },
     note: { type: "string" },
+    style: { type: "string" },
+    "no-style": { type: "boolean", default: false },
   },
 });
 
@@ -130,6 +133,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
+      "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
       "       gaka watch [runDir] [--port N]\n" +
@@ -187,6 +191,20 @@ const plannerProfile = values.planner ? get(values.planner) : undefined;
 const outDir =
   values.out ?? join(REPO_ROOT, "runs", new Date().toISOString().replace(/[:.]/g, "-"));
 
+// 画風メモ (roadmap item 6): --style, else the nearest GAKA.md above the run folder.
+let style: StyleMemo | undefined;
+try {
+  if (values.style !== undefined && values["no-style"]) {
+    throw new Error("--style and --no-style cannot be used together");
+  }
+  const styleFile = values["no-style"] ? undefined : (values.style ?? findStyleFile(outDir));
+  style = styleFile === undefined ? undefined : loadStyle(styleFile);
+} catch (err) {
+  console.error(`gaka paint: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(2);
+}
+if (style) console.error(`画風メモ: ${style.source}`);
+
 // Adapters are built first: a missing key or baseUrl fails here, before any call is billed, and
 // configuration errors (which name env vars) never reach the session error printed below.
 // Every reply is kept so the run can be replayed offline (cassette.json); this costs nothing extra.
@@ -235,6 +253,7 @@ try {
     ...(approve ? { approve } : {}),
     ...(start ? { from: start.from } : {}),
     notes: noteInbox(outDir),
+    ...(style ? { style } : {}),
   });
 } catch (err) {
   // runSession has already written session.json; still report what was spent before failing.

@@ -27,6 +27,7 @@ export type Case =
       from?: string;
       note?: string;
       notes?: string[];
+      style?: string;
       expect: {
         status?: SessionStatus;
         planned?: boolean;
