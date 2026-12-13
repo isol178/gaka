@@ -1,5 +1,6 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
+//        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -11,6 +12,7 @@ import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
 import { formatProgressLine, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
 import { runSession, SessionError, type SessionEvent, type SessionRecord } from "./session.ts";
+import { startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -27,6 +29,7 @@ const { values, positionals } = parseArgs({
     height: { type: "string", default: "768" },
     seed: { type: "string", default: "42" },
     out: { type: "string" },
+    port: { type: "string", default: "4173" },
   },
 });
 
@@ -43,11 +46,25 @@ if (positionals[0] === "recap") {
   process.exit(0);
 }
 
+if (positionals[0] === "watch") {
+  const runsDir = join(REPO_ROOT, "runs");
+  const watch = await startWatchServer({
+    ...(positionals[1] ? { runDir: positionals[1] } : {}),
+    runsDir,
+    port: Number(values.port),
+  });
+  console.error(
+    `${watch.url} で${positionals[1] ? ` ${positionals[1]} ` : "最新の実行"}を表示しています（Ctrl+C で終了）`,
+  );
+  await new Promise(() => {});
+}
+
 if (positionals[0] !== "paint" || !values.brief || !values.painter || !values.critic) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       "       gaka recap <runDir>\n" +
+      "       gaka watch [runDir] [--port N]\n" +
       `profiles: ${[...loadProfiles(MODEL_PROFILES_DIR).keys()].join(", ")}`,
   );
   process.exit(2);
@@ -82,6 +99,8 @@ const onEvent = (event: SessionEvent) => {
   const line = formatProgressLine(event, maxIterations);
   if (line !== undefined) console.error(line);
 };
+
+console.error(`途中の絵は別のターミナルで pnpm gaka watch ${outDir} を開くと見られます`);
 
 let record: SessionRecord;
 let error: string | undefined;

@@ -12,6 +12,7 @@
     "@gaka/renderer": "workspace:*",
     "@google/genai": "^3.3.0",
     "ajv": "^8.20.0",
+    "esbuild": "^0.28.2",
     "openai": "^7.57.0"
   }
 }

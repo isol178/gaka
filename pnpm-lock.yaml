@@ -87,6 +87,9 @@ importers:
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       openai:
         specifier: ^7.57.0
         version: 7.57.0(google-auth-library@10.9.1)(ws@8.23.0)

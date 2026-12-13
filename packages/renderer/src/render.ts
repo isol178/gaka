@@ -227,6 +227,25 @@ function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
  * (seed, layer id, op index), so editing one layer never changes the strokes of another.
  */
 export function render(ctx: Ctx2D, p: Painting): void {
+  renderPartial(ctx, p, () => true);
+}
+
+/** One op of a painting, named by its layer id and its index in that layer. */
+export interface BrushStep {
+  layer: string;
+  op: number;
+}
+
+/**
+ * Renders only the ops for which `shown` is true, in painting order. Because each op keeps the
+ * RNG stream of its (layer id, op index), a partial render draws exactly what the full render
+ * draws for those ops: showing ops one by one ends on the same picture as render().
+ */
+export function renderPartial(
+  ctx: Ctx2D,
+  p: Painting,
+  shown: (layer: string, op: number) => boolean,
+): void {
   ctx.save();
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#ffffff";
@@ -234,7 +253,32 @@ export function render(ctx: Ctx2D, p: Painting): void {
   ctx.restore();
   for (const layer of p.layers) {
     layer.ops.forEach((op, i) => {
-      applyOp(ctx, p, op, createRng(deriveSeed(p.canvas.seed, layer.id, i)));
+      if (shown(layer.id, i))
+        applyOp(ctx, p, op, createRng(deriveSeed(p.canvas.seed, layer.id, i)));
     });
   }
+}
+
+/** The ops of the given layers in painting order: the steps a brush replay draws one at a time. */
+export function brushSteps(p: Painting, layers: readonly string[]): BrushStep[] {
+  const wanted = new Set(layers);
+  return p.layers
+    .filter((l) => wanted.has(l.id))
+    .flatMap((l) => l.ops.map((_, op) => ({ layer: l.id, op })));
+}
+
+/**
+ * Renders frame `count` of a brush replay: every op of the layers not being replayed, plus the
+ * first `count` replay steps. Frame 0 shows the replayed layers empty; frame steps.length is the
+ * finished painting.
+ */
+export function renderReplayFrame(
+  ctx: Ctx2D,
+  p: Painting,
+  steps: readonly BrushStep[],
+  count: number,
+): void {
+  const replayed = new Set(steps.map((s) => s.layer));
+  const done = new Set(steps.slice(0, count).map((s) => `${s.layer}\u0000${s.op}`));
+  renderPartial(ctx, p, (layer, op) => !replayed.has(layer) || done.has(`${layer}\u0000${op}`));
 }
