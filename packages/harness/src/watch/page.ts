@@ -1,5 +1,6 @@
 // The watch page (gaka watch): follows a run's progress.json and replays each new render op by op,
-// like streamed text, with the same renderer the harness uses. Runs in the browser; no Node imports.
+// like streamed text, with the same renderer the harness uses. When the Painter streams, the
+// render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, renderReplayFrame } from "@gaka/renderer";
 import type { LatestRender, Progress } from "../progress.ts";
@@ -25,7 +26,7 @@ const canvas = $<HTMLCanvasElement>("canvas");
 const ctx = canvas.getContext("2d", { willReadFrequently: true }) as unknown as Ctx2D | null;
 
 interface Replay {
-  key: string;
+  iteration: number;
   painting: Painting;
   steps: BrushStep[];
   frame: number;
@@ -34,6 +35,15 @@ let replay: Replay | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = "";
 let lastLatest = "";
+
+/** True when `next` starts with the first `count` steps of `prev`. */
+function continues(prev: BrushStep[], next: BrushStep[], count: number): boolean {
+  if (next.length < count) return false;
+  for (let i = 0; i < count; i++) {
+    if (prev[i]?.layer !== next[i]?.layer || prev[i]?.op !== next[i]?.op) return false;
+  }
+  return true;
+}
 
 function draw(r: Replay): void {
   if (!ctx) return;
@@ -55,15 +65,22 @@ function tick(): void {
   timer = setTimeout(tick, FRAME_MS);
 }
 
-function startReplay(latest: LatestRender, key: string): void {
+function startReplay(latest: LatestRender): void {
+  const steps = brushSteps(latest.painting, latest.changed);
+  // A streaming Painter sends the same render again with more ops: carry on from the frame
+  // already shown. Anything else (a new iteration, a retried reply) starts over at once.
+  if (
+    replay &&
+    replay.iteration === latest.iteration &&
+    continues(replay.steps, steps, replay.frame)
+  ) {
+    replay.painting = latest.painting;
+    replay.steps = steps;
+    if (timer === undefined) tick();
+    return;
+  }
   if (timer !== undefined) clearTimeout(timer);
-  // A new render arriving mid-replay starts at once; the old one is not finished first.
-  replay = {
-    key,
-    painting: latest.painting,
-    steps: brushSteps(latest.painting, latest.changed),
-    frame: 0,
-  };
+  replay = { iteration: latest.iteration, painting: latest.painting, steps, frame: 0 };
   draw(replay);
   timer = setTimeout(tick, FRAME_MS);
 }
@@ -107,7 +124,7 @@ async function poll(): Promise<void> {
     const latest = await fetchText("run/latest.json");
     if (latest !== undefined && latest !== lastLatest) {
       lastLatest = latest;
-      startReplay(JSON.parse(latest) as LatestRender, latest);
+      startReplay(JSON.parse(latest) as LatestRender);
     }
   } catch {
     $("phase").textContent = "gaka watch に接続できません";

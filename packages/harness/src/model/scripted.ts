@@ -24,6 +24,8 @@ export class ScriptedAdapter implements ModelAdapter {
   constructor(
     readonly profile: CapabilityProfile,
     private readonly turns: ScriptedTurn[],
+    /** When set, replies are also streamed to `onText` in pieces of this many characters. */
+    private readonly opts: { streamChunkChars?: number } = {},
   ) {}
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
@@ -31,6 +33,10 @@ export class ScriptedAdapter implements ModelAdapter {
     const turn = this.turns[this.cursor++];
     if (turn === undefined) {
       throw new Error(`scripted adapter '${this.profile.id}' ran out of turns at #${this.cursor}`);
+    }
+    const chunk = this.opts.streamChunkChars;
+    if (chunk !== undefined && chunk > 0 && req.onText !== undefined) {
+      for (let i = 0; i < turn.text.length; i += chunk) req.onText(turn.text.slice(i, i + chunk));
     }
     const imageTokens = requestImageTokens(this.profile, req);
     return {

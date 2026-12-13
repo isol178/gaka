@@ -46,7 +46,7 @@ export class AnthropicAdapter implements ModelAdapter {
   async complete(req: ModelRequest): Promise<ModelResponse> {
     // No server-side refusal fallback: in a benchmark harness a silent switch to another model
     // would mislabel results. A refusal is surfaced as stopReason "refusal" instead.
-    const res = await this.client.messages.create({
+    const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: this.profile.model,
       max_tokens: req.maxOutputTokens ?? 16_000,
       system: req.system,
@@ -66,7 +66,18 @@ export class AnthropicAdapter implements ModelAdapter {
           ],
         },
       ],
-    });
+    };
+    // With onText, the same request is streamed and the final message is read at the end, so the
+    // response is the same either way; only the pieces of text arrive earlier.
+    let res: Anthropic.Message;
+    if (req.onText !== undefined) {
+      const onText = req.onText;
+      const stream = this.client.messages.stream(params);
+      stream.on("text", (delta) => onText(delta));
+      res = await stream.finalMessage();
+    } else {
+      res = await this.client.messages.create(params);
+    }
     const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
     const stop = res.stop_reason;
     return {

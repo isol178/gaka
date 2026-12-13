@@ -13,6 +13,12 @@ export interface ModelRequest {
   prompt: string;
   images?: ImageInput[];
   maxOutputTokens?: number;
+  /**
+   * Optional streaming. An adapter that can stream calls this with each piece of text as it
+   * arrives, then returns the same complete response it would return without it. Adapters that
+   * cannot stream ignore it, and the harness shows the finished reply instead (brush replay).
+   */
+  onText?: (delta: string) => void;
 }
 
 export interface Usage {
