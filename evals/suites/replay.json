@@ -141,6 +141,20 @@
         "iterations": 2,
         "minFinalScore": 8
       }
+    },
+    {
+      "id": "style-memo-with-plan",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "style": "- Muted, cool palette; no pure black\n- Soft glazes over hard edges",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
     }
   ]
 }
