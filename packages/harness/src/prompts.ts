@@ -57,15 +57,24 @@ export function painterRevisePrompt(
   painting: Painting,
   fixes: { layer: string; instruction: string }[],
   plan?: Plan,
+  /** A person's instruction (roadmap item 4, branching). It takes the place of the Critic's fixes. */
+  note?: string,
 ): string {
+  const ask =
+    note === undefined
+      ? `Critic's requested fixes:
+${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
+
+Rewrite ONE layer to address the most important fix.`
+      : `The person asks for this change:
+${note}
+
+Rewrite ONE layer to carry out the request as well as one layer can.`;
   return `Brief: ${brief}
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
 
-Critic's requested fixes:
-${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
-
-Rewrite ONE layer to address the most important fix. Reply with {"layer": <the complete new layer object>}.
+${ask} Reply with {"layer": <the complete new layer object>}.
 The layer replaces the existing layer with the same id. Region names must exist in the painting.`;
 }
 

@@ -60,6 +60,32 @@ export interface SessionConfig {
    * are only recorded, which is how an unattended run behaves.
    */
   approve?: (change: LargeChange) => Promise<boolean>;
+  /**
+   * Start from an iteration of an earlier run instead of a blank canvas (roadmap item 4). The
+   * Planner is not asked: the earlier plan, if any, still fixes the layers. `canvas` should be the
+   * starting painting's canvas, so the same version always renders the same picture.
+   */
+  from?: StartFrom;
+}
+
+/** Where a branched run starts. */
+export interface StartFrom {
+  painting: Painting;
+  /** That iteration's critique. Its fixes guide the first revision when there is no note. */
+  critique?: Critique;
+  /** A person's instruction for the first revision, used instead of the Critic's fixes. */
+  note?: string;
+  /** The earlier run's plan, so the planned layers still hold. */
+  plan?: Plan;
+  /** The run and iteration this starts from, kept in the record so a recap can trace the line. */
+  parent?: { run: string; iteration: number };
+}
+
+/** The run and iteration a branched run started from, with the person's note if there was one. */
+export interface ParentRef {
+  run: string;
+  iteration: number;
+  note?: string;
 }
 
 export interface SessionLimits {
@@ -86,7 +112,14 @@ export interface Decision extends LargeChange {
 
 /** What a session reports while it runs, in order: start, planning?, planned?, then per iteration painting, painted, iteration; end last. */
 export type SessionEvent =
-  | { type: "start"; brief: string; maxIterations: number; observation: ObservationCondition }
+  | {
+      type: "start";
+      brief: string;
+      maxIterations: number;
+      observation: ObservationCondition;
+      /** Set when the run branches from an earlier run's iteration. */
+      parent?: ParentRef;
+    }
   | { type: "planning" }
   | { type: "planned"; plan: Plan }
   /** The Painter has been asked for iteration `iteration`. */
@@ -148,6 +181,8 @@ export interface SessionRecord {
   limits?: SessionLimits & { spentUsd: number };
   /** Large composition changes and whether they went ahead. Absent when there were none. */
   decisions?: Decision[];
+  /** Set when the run started from an earlier run's iteration (gaka paint --from). */
+  parent?: ParentRef;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: string[] };
@@ -309,6 +344,10 @@ function parseCritiqueResult(text: string): Parsed<Critique> {
 }
 
 export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
+  const from = cfg.from;
+  if (from !== undefined && from.critique === undefined && from.note === undefined) {
+    throw new Error("runSession: from needs a critique or a note to say what to change first");
+  }
   const record: SessionRecord = {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",
@@ -317,6 +356,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     iterations: [],
     usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
   };
+  if (from?.parent !== undefined) {
+    record.parent = { ...from.parent, ...(from.note !== undefined ? { note: from.note } : {}) };
+  }
   if (cfg.outDir) mkdirSync(cfg.outDir, { recursive: true });
   const emit = (event: SessionEvent) => {
     if (cfg.onEvent === undefined) return;
@@ -331,16 +373,22 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     brief: cfg.brief,
     maxIterations: cfg.maxIterations,
     observation: record.observation,
+    ...(record.parent !== undefined ? { parent: record.parent } : {}),
   });
 
-  let painting: Painting | undefined;
+  let painting: Painting | undefined = from?.painting;
   let previousPng: Buffer | undefined;
-  let lastCritique: Critique | undefined;
+  let lastCritique: Critique | undefined = from?.critique;
+  /** The person's note for the first revision of a branched run; cleared once it is used. */
+  let pendingNote = from?.note;
 
   let failure: unknown;
-  let plan: Plan | undefined;
+  let plan: Plan | undefined = from?.plan;
+  if (plan !== undefined) record.plan = plan;
   try {
-    if (cfg.planner !== undefined) {
+    // A branched run shows the Critic its starting point as the "before" image.
+    if (painting !== undefined) previousPng = renderPainting(painting).png;
+    if (cfg.planner !== undefined && from === undefined) {
       emit({ type: "planning" });
       const planned = await callWithRetry(
         cfg.planner,
@@ -363,7 +411,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       }
     }
     // A planner that refused or never produced a valid plan ends the session before any painting.
-    const iterations = cfg.planner !== undefined && plan === undefined ? 0 : cfg.maxIterations;
+    const iterations =
+      cfg.planner !== undefined && from === undefined && plan === undefined ? 0 : cfg.maxIterations;
     let costliestIteration = 0;
     const budget = cfg.limits?.budgetUsd;
     for (let i = 1; i <= iterations; i++) {
@@ -377,10 +426,18 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt:
-          painting === undefined || lastCritique === undefined
+          painting === undefined || (lastCritique === undefined && pendingNote === undefined)
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
-            : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes, plan),
+            : painterRevisePrompt(
+                cfg.brief,
+                painting,
+                pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
+                plan,
+                pendingNote,
+              ),
       };
+      const noted = pendingNote !== undefined;
+      pendingNote = undefined;
       emit({ type: "painting", iteration: i });
       // Streamed previews: only when someone listens, and only when more whole ops have arrived.
       const before = painting;
@@ -427,7 +484,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const obs = observe({
         png: rendered.png,
         previousPng,
-        focus: lastCritique?.focus,
+        // The Critic's focus was for its own fixes; a person's note may be about another place.
+        focus: noted ? undefined : lastCritique?.focus,
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,

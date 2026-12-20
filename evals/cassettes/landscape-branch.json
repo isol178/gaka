@@ -1,0 +1,13 @@
+{
+  "description": "A branch from evals/starts/landscape-planned-iter-01.json (iteration 1 of landscape-planned, score 6). Painter replaces the mountains layer once; Critic approves.",
+  "painter": [
+    {
+      "text": "{\"layer\": {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}, {\"op\": \"stroke\", \"region\": \"nearRidge\", \"dir\": \"diagonal\", \"length\": \"long\", \"width\": \"broad\", \"density\": \"high\", \"palette\": [\"#2f3b4d\", \"#4a5a72\"], \"opacity\": 0.7}]}}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

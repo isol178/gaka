@@ -5,8 +5,10 @@ import {
   type CapabilityProfile,
   costUsd,
   createAdapter,
+  loadStart,
   type ModelAdapter,
   observe,
+  REPO_ROOT,
   RecordingAdapter,
   runSession,
   ScriptedAdapter,
@@ -132,9 +134,17 @@ async function runOne(
         painter: ScriptedTurn[];
         critic: ScriptedTurn[];
       };
+      const start =
+        c.from === undefined
+          ? undefined
+          : loadStart(repoPath(c.from), {
+              base: REPO_ROOT,
+              ...(c.note !== undefined ? { note: c.note } : {}),
+            });
       const record = await runSession({
         brief: c.brief,
-        canvas: c.canvas ?? { width: 256, height: 192, seed: 42 },
+        canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
+        ...(start ? { from: start.from } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
