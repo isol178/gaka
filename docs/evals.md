@@ -31,7 +31,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 | `schema` | deterministic | ディレクトリ内の DSL がすべて有効（または無効）か |
 | `render-determinism` | deterministic | 同じ DSL を2回描いてピクセルが一致するか |
 | `metrics` | deterministic | 観察指標（明度・彩度・エッジ密度など）が範囲内か |
-| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`from`（と `note`）で途中の版からの分岐も試せる |
+| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示も試せる |
 | `live-session` | live | 描き手と批評役の組 × 観察条件 × 繰り返しの行列を回す |
 
 ### カセット（replay）
