@@ -9,6 +9,7 @@ import {
   loadStart,
   type ModelAdapter,
   observe,
+  type PlanVerdict,
   REPO_ROOT,
   RecordingAdapter,
   runSession,
@@ -152,6 +153,7 @@ async function runOne(
         ...(start ? { from: start.from } : {}),
         ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
         ...(style ? { style } : {}),
+        ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
@@ -175,6 +177,11 @@ async function runOne(
         check(
           (record.plan !== undefined) === e.planned,
           `planned ${record.plan !== undefined} != ${e.planned}`,
+        );
+      if (e.planRounds !== undefined)
+        check(
+          (record.planReviews?.length ?? 0) === e.planRounds,
+          `planRounds ${record.planReviews?.length ?? 0} != ${e.planRounds}`,
         );
       if (e.iterations !== undefined)
         check(
@@ -316,6 +323,20 @@ async function runOne(
       return out;
     }
   }
+}
+
+/** A person who answers each plan with the next scripted verdict. Running out is a suite error. */
+function scriptedPlanReviews(
+  answers: { verdict: "approve" | "reject" | "revise"; note?: string }[],
+): () => Promise<PlanVerdict> {
+  let next = 0;
+  return async () => {
+    const a = answers[next++];
+    if (a === undefined) throw new Error("planReviews ran out before the plan was approved");
+    return a.verdict === "revise"
+      ? { verdict: "revise", note: a.note ?? "" }
+      : { verdict: a.verdict };
+  };
 }
 
 /** An inbox that hands every note over at the first read, as if sent before the first revision. */

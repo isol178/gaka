@@ -140,3 +140,20 @@ export function plannerPrompt(brief: string, canvas: Painting["canvas"]): string
 Canvas: ${canvas.width}x${canvas.height} pixels.
 Return the plan JSON.`;
 }
+
+/** Asks the Planner to rework its plan after the person asked for a change (roadmap item 7). */
+export function plannerRevisePrompt(
+  brief: string,
+  canvas: Painting["canvas"],
+  plan: Plan,
+  note: string,
+): string {
+  return `Brief: ${brief}
+Canvas: ${canvas.width}x${canvas.height} pixels.
+Your plan:
+${JSON.stringify(plan)}
+The person read this plan before any painting and asks for this change:
+${note}
+Rework the plan to follow the person's request, keeping what they did not ask to change.
+Return the full plan JSON.`;
+}

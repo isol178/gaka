@@ -155,6 +155,38 @@
         "iterations": 2,
         "minFinalScore": 8
       }
+    },
+    {
+      "id": "plan-revised-then-approved",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-plan-revised.json",
+      "condition": "B",
+      "planReviews": [
+        { "verdict": "revise", "note": "Make the sky darker at the top." },
+        { "verdict": "approve" }
+      ],
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "planRounds": 2,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "plan-rejected-before-painting",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "planReviews": [{ "verdict": "reject" }],
+      "expect": {
+        "status": "plan_rejected",
+        "planned": true,
+        "planRounds": 1,
+        "iterations": 0
+      }
     }
   ]
 }
