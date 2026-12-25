@@ -395,6 +395,97 @@
         "iterations": 1,
         "finalLayers": ["sky", "ground", "tree"]
       }
+    },
+    {
+      "id": "person-goes-back-to-an-earlier-version",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-rewind.json",
+      "condition": "B",
+      "compare": true,
+      "chosenVersions": [1],
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "changedLayersLast": ["water"],
+        "comparisonLast": "better"
+      }
+    },
+    {
+      "id": "note-goes-back-with-an-instruction",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-rewind.json",
+      "condition": "B",
+      "compare": true,
+      "notes": [
+        {
+          "base": 1,
+          "text": "Keep the sky as it was.",
+          "before": 3
+        }
+      ],
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "changedLayersLast": ["water"],
+        "notesLast": ["Keep the sky as it was."]
+      }
+    },
+    {
+      "id": "missing-version-is-ignored",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-rewind.json",
+      "condition": "B",
+      "compare": true,
+      "notes": [
+        {
+          "base": 7,
+          "before": 3
+        }
+      ],
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, null],
+        "changedLayersLast": ["water"]
+      }
+    },
+    {
+      "id": "worse-version-is-kept-without-a-person",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-rewind.json",
+      "condition": "B",
+      "compare": true,
+      "maxIterations": 2,
+      "expect": {
+        "status": "max_iterations",
+        "iterations": 2,
+        "comparisonLast": "worse",
+        "finalIteration": null,
+        "bases": [null, null]
+      }
+    },
+    {
+      "id": "person-picks-the-finished-version",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-rewind.json",
+      "condition": "B",
+      "compare": true,
+      "maxIterations": 2,
+      "chosenVersions": [1],
+      "expect": {
+        "status": "max_iterations",
+        "iterations": 2,
+        "comparisonLast": "worse",
+        "finalIteration": 1,
+        "minFinalScore": 6
+      }
     }
   ]
 }

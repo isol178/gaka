@@ -4,8 +4,10 @@ import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Painting } from "@gaka/dsl";
 import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
+import type { PersonNote } from "./notes.ts";
 import { iterationImage } from "./recap.ts";
-import type { SessionEvent, SessionStatus } from "./session.ts";
+import { isRewound, versionName } from "./rewind.ts";
+import type { ParentRef, SessionEvent, SessionStatus } from "./session.ts";
 
 export type ProgressPhase = "starting" | "planning" | "painting" | "critiquing" | SessionStatus;
 
@@ -18,8 +20,14 @@ export interface Progress {
   maxIterations: number;
   /** Critic scores of the finished iterations, in order. */
   scores: number[];
-  /** For each finished iteration, how it compares with the version before it; null if not compared. Absent until one is. */
+  /** For each finished iteration, how it compares with the version it was painted from; null if not compared. Absent until one is. */
   comparisons?: (Comparison["verdict"] | null)[];
+  /** For each finished iteration, the version it went back to; null for the one before it. Absent until one goes back. */
+  bases?: (number | null)[];
+  /** Set when the run branched from an earlier run, so version 0 exists. */
+  parent?: ParentRef;
+  /** The version a person picked as finished, when they were asked. */
+  finalIteration?: number;
   /** Layers the newest render changed. */
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
@@ -27,7 +35,7 @@ export interface Progress {
   /** Set once the session ended with an error. */
   error?: string;
   /** Notes from a person that have gone to the Painter, with the iteration that used them. */
-  notesUsed?: { iteration: number; text: string; at: string }[];
+  notesUsed?: ({ iteration: number } & PersonNote)[];
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -69,6 +77,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
       case "start":
         state.brief = event.brief;
         state.maxIterations = event.maxIterations;
+        if (event.parent !== undefined) state.parent = event.parent;
         break;
       case "planning":
         state.phase = "planning";
@@ -108,11 +117,20 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
           const earlier = state.comparisons ?? state.scores.slice(1).map(() => null);
           state.comparisons = [...earlier, event.iteration.comparison?.verdict ?? null];
         }
+        if (state.bases !== undefined || isRewound(event.iteration)) {
+          const earlier = state.bases ?? state.scores.slice(1).map(() => null);
+          state.bases = [
+            ...earlier,
+            isRewound(event.iteration) ? (event.iteration.base ?? null) : null,
+          ];
+        }
         state.lastIterationImage = iterationImage(event.iteration.index);
         break;
       case "end":
         state.phase = event.record.status;
         state.iteration = event.record.iterations.length;
+        if (event.record.finalIteration !== undefined)
+          state.finalIteration = event.record.finalIteration;
         if (event.error !== undefined) state.error = event.error;
         break;
     }
@@ -136,6 +154,13 @@ const END_LABEL: Record<SessionStatus, string> = {
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
+
+/** What an iteration's comparison is called, naming the version when it is not the one before. */
+function comparisonName(it: { index: number; base?: number }): string {
+  return isRewound(it) && it.base !== undefined
+    ? versionName(it.base, "との比較")
+    : "前の版との比較";
+}
 
 /**
  * Formats one terminal line for an event, or undefined when the event needs none. gaka paint
@@ -169,7 +194,9 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       const c = event.iteration.critique;
       const vs = event.iteration.comparison;
       const compared =
-        vs === undefined ? "" : `（前の版との比較: ${COMPARISON_LABEL[vs.verdict]}）`;
+        vs === undefined
+          ? ""
+          : `（${comparisonName(event.iteration)}: ${COMPARISON_LABEL[vs.verdict]}）`;
       const next = c.done
         ? "完成"
         : c.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ") || "—";
@@ -178,11 +205,17 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
         120,
       );
     }
-    case "notes":
-      return shorten(
-        `${step(event.iteration)}: 指示を受けました: ${event.notes.map((n) => n.text).join(" / ")}`,
-        120,
-      );
+    case "notes": {
+      const texts = event.notes.flatMap((n) => (n.text === undefined ? [] : [n.text]));
+      if (texts.length === 0) return undefined;
+      return shorten(`${step(event.iteration)}: 指示を受けました: ${texts.join(" / ")}`, 120);
+    }
+    case "base":
+      return event.base === event.iteration - 1
+        ? undefined
+        : `${step(event.iteration)}: ${versionName(event.base, "に戻して描き直します")}`;
+    case "base_missing":
+      return `${step(event.iteration)}: ${versionName(event.base, "はないので、その指定は使いません")}`;
     case "decision": {
       const d = event.decision;
       const what = d.approved ? (d.by === "auto" ? "自動で続行" : "続行") : "見送り";
@@ -192,7 +225,9 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       const r = event.record;
       const score = r.finalScore === undefined ? "" : `、${r.finalScore} 点`;
       const error = event.error === undefined ? "" : `: ${shorten(event.error, 80)}`;
-      return `${END_LABEL[r.status]}（${r.iterations.length} 反復${score}）${error}`;
+      const final =
+        r.finalIteration === undefined ? "" : `、完成とした版: ${versionName(r.finalIteration)}`;
+      return `${END_LABEL[r.status]}（${r.iterations.length} 反復${score}${final}）${error}`;
     }
   }
 }

@@ -28,7 +28,8 @@ export type Case =
       budgetUsd?: number;
       from?: string;
       note?: string;
-      notes?: string[];
+      notes?: (string | { text?: string; base?: number; before?: number })[];
+      chosenVersions?: number[];
       style?: string;
       maxLayers?: number;
       maxOps?: number;
@@ -47,6 +48,9 @@ export type Case =
         finalLayers?: string[];
         painterImagesLast?: string[];
         comparisonLast?: string;
+        bases?: (number | null)[];
+        finalIteration?: number | null;
+        notesLast?: string[];
       };
     }
   | {

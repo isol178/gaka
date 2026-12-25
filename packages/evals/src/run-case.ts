@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
+  baseOf,
   type CapabilityProfile,
   changedLayers,
   checkStyle,
@@ -10,6 +11,7 @@ import {
   loadStart,
   type ModelAdapter,
   observe,
+  type PersonNote,
   type PlanVerdict,
   REPO_ROOT,
   RecordingAdapter,
@@ -18,6 +20,7 @@ import {
   ScriptedAdapter,
   type ScriptedTurn,
   SessionError,
+  type SessionEvent,
   type SessionRecord,
   toCassette,
 } from "@gaka/harness";
@@ -156,13 +159,24 @@ async function runOne(
         ...(c.maxLayers !== undefined ? { maxLayers: c.maxLayers } : {}),
         ...(c.maxOps !== undefined ? { maxOps: c.maxOps } : {}),
       };
+      const notes = c.notes === undefined ? undefined : scriptedNotes(c.notes);
+      const answers = [...(c.chosenVersions ?? [])];
       const record = await runSession({
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
         ...(start ? { from: start.from } : {}),
-        ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
+        ...(notes !== undefined ? { notes: notes.read, onEvent: notes.onEvent } : {}),
         ...(style ? { style } : {}),
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
+        ...(c.chosenVersions !== undefined
+          ? {
+              chooseVersion: async () => {
+                const next = answers.shift();
+                if (next === undefined) throw new Error("chosenVersions ran out");
+                return next;
+              },
+            }
+          : {}),
         ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
@@ -217,6 +231,26 @@ async function runOne(
         const verdict = record.iterations.at(-1)?.comparison?.verdict ?? "none";
         check(verdict === e.comparisonLast, `comparison ${verdict} != ${e.comparisonLast}`);
       }
+      check(answers.length === 0, `${answers.length} chosenVersions were never asked for`);
+      if (e.bases) {
+        const bases = record.iterations.map((it) => it.base ?? null);
+        check(
+          JSON.stringify(bases) === JSON.stringify(e.bases),
+          `bases ${JSON.stringify(bases)} != ${JSON.stringify(e.bases)}`,
+        );
+      }
+      if (e.finalIteration !== undefined)
+        check(
+          (record.finalIteration ?? null) === e.finalIteration,
+          `finalIteration ${record.finalIteration ?? null} != ${e.finalIteration}`,
+        );
+      if (e.notesLast) {
+        const texts = (record.iterations.at(-1)?.notes ?? []).flatMap((n) => n.text ?? []);
+        check(
+          JSON.stringify(texts) === JSON.stringify(e.notesLast),
+          `notes ${JSON.stringify(texts)} != ${JSON.stringify(e.notesLast)}`,
+        );
+      }
       if (e.painterImagesLast) {
         const shown = record.iterations.at(-1)?.painterImages ?? [];
         check(
@@ -232,9 +266,11 @@ async function runOne(
         );
       }
       if (e.changedLayersLast) {
-        const last = record.iterations.at(-1)?.painting;
-        const before = record.iterations.at(-2)?.painting ?? start?.from.painting;
-        const changed = last === undefined ? [] : changedLayers(before, last);
+        const last = record.iterations.at(-1);
+        const base = last === undefined ? undefined : baseOf(last);
+        const before =
+          record.iterations.find((it) => it.index === base)?.painting ?? start?.from.painting;
+        const changed = last === undefined ? [] : changedLayers(before, last.painting);
         check(
           JSON.stringify(changed) === JSON.stringify(e.changedLayersLast),
           `changedLayers ${JSON.stringify(changed)} != ${JSON.stringify(e.changedLayersLast)}`,
@@ -376,16 +412,28 @@ function scriptedPlanReviews(
   };
 }
 
-/** An inbox that hands every note over at the first read, as if sent before the first revision. */
-function scriptedNotes(texts: string[]): () => { text: string; at: string }[] {
-  let given = false;
-  return () => {
-    if (given) return [];
-    given = true;
-    return texts.map((text, n) => ({
-      text,
-      at: `2026-01-01T00:00:${String(n).padStart(2, "0")}Z`,
-    }));
+/**
+ * An inbox that hands each note over once, at the first read before the iteration it is meant for.
+ * It follows the session's events to know which iteration comes next.
+ */
+function scriptedNotes(notes: (string | { text?: string; base?: number; before?: number })[]): {
+  read: () => PersonNote[];
+  onEvent: (event: SessionEvent) => void;
+} {
+  let next = 1;
+  let waiting = notes.map((n, i) => {
+    const { before = 0, ...note } = typeof n === "string" ? { text: n } : n;
+    return { before, note: { ...note, at: `2026-01-01T00:00:${String(i).padStart(2, "0")}Z` } };
+  });
+  return {
+    read: () => {
+      const due = waiting.filter((w) => w.before <= next);
+      waiting = waiting.filter((w) => w.before > next);
+      return due.map((w) => w.note);
+    },
+    onEvent: (e) => {
+      if (e.type === "iteration") next = e.iteration.index + 1;
+    },
   };
 }
 

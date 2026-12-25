@@ -38,6 +38,7 @@ import {
   plannerRevisePrompt,
   retryPrompt,
 } from "./prompts.ts";
+import { baseOf, fixesOf, pickedBase, type Version, type VersionQuestion } from "./rewind.ts";
 import { partialPainting } from "./stream.ts";
 import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
 
@@ -89,10 +90,18 @@ export interface SessionConfig {
    */
   notes?: () => PersonNote[];
   /**
-   * Ask the Critic whether each revision is better than the version before it (two extra calls per
-   * revision, see compare.ts). Needs a Critic that sees images. The answer is only recorded.
+   * Ask the Critic whether each revision is better than the version it was painted from (two extra
+   * calls per revision, see compare.ts). Needs a Critic that sees images. The answer never changes
+   * the painting by itself; it only decides whether chooseVersion is asked.
    */
   compare?: boolean;
+  /**
+   * Asked when a revision came out worse than the version it was painted from: which version to
+   * paint from next or, after the last one, which version is the finished painting. Resolve an
+   * iteration number, or undefined to go on with the newest version. Not asked when a note already
+   * picked a version. Without it, as in an unattended run, the newest version is always used.
+   */
+  chooseVersion?: (question: VersionQuestion) => Promise<number | undefined>;
   /** The person's style memo (roadmap item 6). Every model gets it with every request. */
   style?: StyleMemo;
   /**
@@ -188,6 +197,10 @@ export type SessionEvent =
   | { type: "decision"; decision: Decision }
   /** Notes from a person are going to the Painter for iteration `iteration`. */
   | { type: "notes"; iteration: number; notes: PersonNote[] }
+  /** A person picked the version iteration `iteration` is painted from. */
+  | { type: "base"; iteration: number; base: number; by: "person" }
+  /** A person asked for a version that does not exist; the request is ignored. */
+  | { type: "base_missing"; iteration: number; base: number }
   /** The session is over; session.json is already written when an outDir is set. */
   | { type: "end"; record: SessionRecord; error?: string };
 
@@ -217,7 +230,11 @@ export interface IterationRecord {
   imagesShown: string[];
   imagesDropped: string[];
   critique: Critique;
-  /** How this version compares with the one before it. Absent when they were not compared. */
+  /** The version this one was painted from, when someone picked it. Absent: the one before it. */
+  base?: number;
+  /** Who picked `base`. */
+  baseBy?: "person";
+  /** How this version compares with the one it was painted from. Absent when not compared. */
   comparison?: Comparison;
   /** Images the Painter was shown for this iteration. Absent when there were none. */
   painterImages?: string[];
@@ -244,6 +261,8 @@ export interface SessionRecord {
   usage: { planner: Usage; painter: Usage; critic: Usage };
   finalPainting?: Painting;
   finalScore?: number;
+  /** The version a person picked as finished, when they were asked. Absent: the last one. */
+  finalIteration?: number;
   /** Set when limits were given: the limits, and what the run spent by the profile prices. */
   limits?: SessionLimits & { spentUsd: number };
   /** Large composition changes and whether they went ahead. Absent when there were none. */
@@ -761,36 +780,63 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     ...(record.parent !== undefined ? { parent: record.parent } : {}),
   });
 
+  /** The newest painting, also when the Critic has not judged it yet. */
   let painting: Painting | undefined = from?.painting;
-  let previousPng: Buffer | undefined;
-  /** The previous version as the Critic saw it, for the comparison. */
-  let previousView: ImageInput | undefined;
-  let previousHash: string | undefined;
-  /** Everything a person asked for so far in this run, so the Critic does not judge against it. */
-  const requests: string[] = [];
-  let lastCritique: Critique | undefined = from?.critique;
-  /** The person's note for the first revision of a branched run; cleared once it is used. */
-  let pendingNote = from?.note;
+  /** Every version a revision can start from, by iteration number. */
+  const versions = new Map<number, Version>();
+  /** Notes read but not used yet; they go to the next revision. */
+  let inbox: PersonNote[] = [];
+  const readNotes = () => {
+    inbox.push(...(cfg.notes?.() ?? []));
+  };
+  /** The version a person picked on the terminal for the next revision. */
+  let answered: number | undefined;
+  /** Asks a person about a revision that came out worse; undefined when there is no usable answer. */
+  const askVersion = async (
+    purpose: VersionQuestion["purpose"],
+    worse: IterationRecord,
+  ): Promise<number | undefined> => {
+    const answer = await cfg.chooseVersion?.({
+      purpose,
+      iteration: worse.index,
+      base: baseOf(worse),
+      reasons: worse.comparison?.votes.map((v) => v.reason) ?? [],
+      versions: [...versions.values()].map((v) => ({
+        index: v.index,
+        ...(v.critique !== undefined ? { score: v.critique.score } : {}),
+      })),
+    });
+    return answer !== undefined && versions.has(answer) ? answer : undefined;
+  };
 
   let failure: unknown;
   let plan: Plan | undefined = from?.plan;
   if (plan !== undefined) record.plan = plan;
   try {
     // A branched run shows the Critic its starting point as the "before" image.
-    if (painting !== undefined) {
-      const start = renderPainting(painting);
-      previousPng = start.png;
-      previousHash = start.pixelHash;
-      if (cfg.compare && cfg.critic.profile.vision) {
-        previousView = overview(
-          observe({
-            png: previousPng,
-            condition: record.observation,
-            criticProfile: cfg.critic.profile,
-            imageTokenBudget: cfg.imageTokenBudget,
-          }),
-        );
-      }
+    if (from !== undefined) {
+      const { png, pixelHash } = renderPainting(from.painting);
+      const view =
+        cfg.compare && cfg.critic.profile.vision
+          ? overview(
+              observe({
+                png,
+                condition: record.observation,
+                criticProfile: cfg.critic.profile,
+                imageTokenBudget: cfg.imageTokenBudget,
+              }),
+            )
+          : undefined;
+      versions.set(0, {
+        index: 0,
+        painting: from.painting,
+        png,
+        pixelHash,
+        view,
+        critique: from.critique,
+        note: from.note,
+        requests: [],
+      });
     }
     if (cfg.planner !== undefined && from === undefined) {
       emit({ type: "planning" });
@@ -827,52 +873,60 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       cfg.planner !== undefined && from === undefined && plan === undefined ? 0 : cfg.maxIterations;
     let costliestIteration = 0;
     const budget = cfg.limits?.budgetUsd;
+    // Stop before an iteration that would likely go past the budget. The estimate is the
+    // costliest iteration so far (nothing is known before the first one).
+    const overBudget = () =>
+      budget !== undefined && spentUsd(cfg, record.usage) + costliestIteration > budget;
     for (let i = 1; i <= iterations; i++) {
-      // Stop before an iteration that would likely go past the budget. The estimate is the
-      // costliest iteration so far (nothing is known before the first one).
       const spentBefore = spentUsd(cfg, record.usage);
-      if (budget !== undefined && spentBefore + costliestIteration > budget) {
+      if (overBudget()) {
         record.status = "budget";
         break;
       }
       // Notes a person sent while the run goes; read only once there is a painting to revise.
-      const taken = painting === undefined ? [] : (cfg.notes?.() ?? []);
+      // Before later revisions they were read at the end of the last iteration.
+      if (i === 1 && versions.size > 0) readNotes();
+      const taken = inbox;
+      inbox = [];
       if (taken.length > 0) emit({ type: "notes", iteration: i, notes: taken });
+      // The version this iteration starts from. A note can arrive while a question is open on the
+      // terminal, so it is the later word of the two.
+      const wanted = pickedBase(taken, (n) => versions.has(n));
+      if (wanted.missing !== undefined)
+        emit({ type: "base_missing", iteration: i, base: wanted.missing });
+      const picked = wanted.base ?? answered;
+      answered = undefined;
+      if (picked !== undefined) emit({ type: "base", iteration: i, base: picked, by: "person" });
+      const base = versions.get(picked ?? i - 1);
       const notes = [
-        ...(pendingNote !== undefined ? [pendingNote] : []),
-        ...taken.map((n) => n.text),
+        ...(base?.note !== undefined ? [base.note] : []),
+        ...taken.flatMap((n) => (n.text === undefined ? [] : [n.text])),
       ];
-      requests.push(...notes);
-      const revising = painting !== undefined && (lastCritique !== undefined || notes.length > 0);
+      const requests = [...(base?.requests ?? []), ...notes];
       const view =
-        revising && previousPng !== undefined
-          ? painterView(previousPng, cfg.painter.profile, cfg.imageTokenBudget)
-          : [];
+        base !== undefined ? painterView(base.png, cfg.painter.profile, cfg.imageTokenBudget) : [];
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt: withStyle(
-          painting === undefined || !revising
+          base === undefined
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan, cfg.limits)
             : painterRevisePrompt(
                 cfg.brief,
-                painting,
+                base.painting,
                 // A branch's --note replaces the Critic's fixes; notes sent mid-run come first
                 // but the fixes still go along.
-                pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
+                fixesOf(base),
                 plan,
                 notes,
-                limitsInForce(cfg.limits, painting),
+                limitsInForce(cfg.limits, base.painting),
                 view.length > 0,
               ),
           cfg.style,
         ),
         ...(view.length > 0 ? { images: view } : {}),
       };
-      const noted = notes.length > 0;
-      pendingNote = undefined;
       emit({ type: "painting", iteration: i });
       // Streamed previews: only when someone listens, and only when more whole ops have arrived.
-      const before = painting;
       let shownOps = 0;
       let shownAttempt = 0;
       const onPartial =
@@ -883,7 +937,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 shownAttempt = attempt;
                 shownOps = 0;
               }
-              const partial = partialPainting(soFar, cfg.canvas, before);
+              const partial = partialPainting(soFar, cfg.canvas, base?.painting);
               if (partial === undefined || partial.ops <= shownOps) return;
               shownOps = partial.ops;
               emit({ type: "stroke", iteration: i, ...partial });
@@ -891,9 +945,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const painted = await callWithRetry(
         cfg.painter,
         painterReq,
-        painting === undefined
+        base === undefined
           ? parseFullPainting(cfg.canvas, plan, cfg.limits)
-          : parseRevision(painting, plan, cfg.limits),
+          : parseRevision(base.painting, plan, cfg.limits),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);
@@ -905,16 +959,16 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = painted.failed ?? "invalid_output";
         break;
       }
-      const changed = changedLayers(painting, painted.value);
+      const changed = changedLayers(base?.painting, painted.value);
       painting = painted.value;
 
       const rendered = renderPainting(painting);
       emit({ type: "painted", iteration: i, painting, png: rendered.png, changed });
       const obs = observe({
         png: rendered.png,
-        previousPng,
+        previousPng: base?.png,
         // The Critic's focus was for its own fixes; a person's note may be about another place.
-        focus: noted ? undefined : lastCritique?.focus,
+        focus: notes.length > 0 ? undefined : base?.critique?.focus,
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
@@ -958,10 +1012,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
 
       const currentView = overview(obs);
       const comparison: Comparison | undefined =
-        cfg.compare && previousView !== undefined && currentView !== undefined
-          ? rendered.pixelHash === previousHash
+        cfg.compare && base?.view !== undefined && currentView !== undefined
+          ? rendered.pixelHash === base.pixelHash
             ? { verdict: "tie", votes: [] }
-            : await compareVersions(cfg, record, previousView, currentView, requests)
+            : await compareVersions(cfg, record, base.view, currentView, requests)
           : undefined;
 
       const iteration: IterationRecord = {
@@ -975,9 +1029,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
         critique: critiqued.value,
+        ...(picked !== undefined ? { base: picked, baseBy: "person" as const } : {}),
         ...(comparison !== undefined ? { comparison } : {}),
         ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
-        ...(revising && view.length === 0 && cfg.painter.profile.vision
+        ...(base !== undefined && view.length === 0 && cfg.painter.profile.vision
           ? { painterImagesDropped: ["current"] }
           : {}),
         ...(taken.length > 0 ? { notes: taken } : {}),
@@ -990,25 +1045,49 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       }
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
-      previousPng = rendered.png;
-      previousHash = rendered.pixelHash;
-      previousView = currentView;
-      lastCritique = critiqued.value;
+      const critique = critiqued.value;
+      versions.set(i, {
+        index: i,
+        painting,
+        png: rendered.png,
+        pixelHash: rendered.pixelHash,
+        view: currentView,
+        critique,
+        requests,
+      });
       costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);
-      if (lastCritique.done) {
+      if (critique.done) {
         record.status = "done";
         break;
       }
       const target = cfg.limits?.targetScore;
-      if (target !== undefined && lastCritique.score >= target) {
+      if (target !== undefined && critique.score >= target) {
         record.status = "target_score";
         break;
       }
       if (i < iterations) {
-        const reasons = isLargeChange(painting, lastCritique.fixes);
+        // Settle the version to go on from before asking about its fixes, so a person is never
+        // asked about fixes that will not be carried out.
+        readNotes();
+        let next = pickedBase(inbox, (n) => versions.has(n)).base;
+        let asked = false;
+        if (
+          next === undefined &&
+          comparison?.verdict === "worse" &&
+          cfg.chooseVersion !== undefined &&
+          !overBudget()
+        ) {
+          answered = await askVersion("revise", iteration);
+          next = answered;
+          asked = true;
+        }
+        const start = versions.get(next ?? i);
+        const fixes = start === undefined ? [] : fixesOf(start);
+        const reasons = start === undefined ? [] : isLargeChange(start.painting, fixes);
         if (reasons.length > 0) {
-          const change: LargeChange = { iteration: i + 1, fixes: lastCritique.fixes, reasons };
+          const change: LargeChange = { iteration: i + 1, fixes, reasons };
           const approved = cfg.approve === undefined ? true : await cfg.approve(change);
+          asked ||= cfg.approve !== undefined;
           const decision: Decision = {
             ...change,
             approved,
@@ -1021,6 +1100,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             break;
           }
         }
+        // More notes may have come in while a question was open.
+        if (asked) readNotes();
       }
     }
   } catch (err) {
@@ -1034,8 +1115,32 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   if (painting !== undefined) record.finalPainting = painting;
   const last = record.iterations.at(-1);
   if (last) record.finalScore = last.critique.score;
-  if (cfg.outDir)
-    writeFileSync(join(cfg.outDir, "session.json"), `${JSON.stringify(record, null, 2)}\n`);
+  const save = () => {
+    if (cfg.outDir)
+      writeFileSync(join(cfg.outDir, "session.json"), `${JSON.stringify(record, null, 2)}\n`);
+  };
+  // Saved before the question too: a person may close the terminal instead of answering.
+  save();
+  if (
+    last?.comparison?.verdict === "worse" &&
+    last.painting === painting &&
+    failure === undefined &&
+    cfg.chooseVersion !== undefined
+  ) {
+    try {
+      const final = versions.get((await askVersion("final", last)) ?? -1);
+      if (final !== undefined) {
+        record.finalIteration = final.index;
+        record.finalPainting = final.painting;
+        if (final.critique !== undefined) record.finalScore = final.critique.score;
+        else delete record.finalScore;
+        save();
+      }
+    } catch (err) {
+      // The painting is finished and paid for: without an answer the last version stands.
+      process.emitWarning(`gaka: no answer about the finished version: ${String(err)}`);
+    }
+  }
   const msg =
     failure === undefined
       ? undefined
