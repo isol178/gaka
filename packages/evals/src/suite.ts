@@ -31,6 +31,7 @@ export type Case =
       notes?: (string | { text?: string; base?: number; before?: number })[];
       chosenVersions?: number[];
       requirements?: boolean;
+      composition?: boolean;
       style?: string;
       maxLayers?: number;
       maxOps?: number;
@@ -52,6 +53,8 @@ export type Case =
         bases?: (number | null)[];
         requirements?: (string[] | "none" | "failed")[];
         openFindingsLast?: string[];
+        aspectsLast?: (string | null)[];
+        gaze?: (string[] | null)[];
         finalIteration?: number | null;
         notesLast?: string[];
       };

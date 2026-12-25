@@ -1,0 +1,22 @@
+{
+  "description": "The Critic keeps giving a place outside the picture and an aspect that does not exist. The rest of the critique is used.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}, {\"op\": \"glaze\", \"region\": \"lake\", \"color\": \"#3b4a60\", \"opacity\": 0.15}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"composition\": {\"path\": [{\"what\": \"the bright strokes on the water\", \"x\": 1.4, \"y\": 0.8}, {\"what\": \"the near ridge\", \"x\": 0.3, \"y\": 0.56}, {\"what\": \"the pale horizon\", \"x\": 0.5, \"y\": 0.45}], \"rest\": \"nowhere; the strokes keep pulling the eye back\", \"problems\": [\"The strokes on the water stand out more than the lake and the ridges\"]}, \"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"aspect\": \"gradient\", \"problem\": \"The gradient shows bands\", \"instruction\": \"Blend the sky.\"}, {\"layer\": \"water\", \"aspect\": \"focus\", \"where\": {\"x\": 0.55, \"y\": 0.65, \"w\": 0.4, \"h\": 0.3}, \"problem\": \"Hard bright strokes are the first thing seen\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"composition\": {\"path\": [{\"what\": \"the bright strokes on the water\", \"x\": 1.4, \"y\": 0.8}, {\"what\": \"the near ridge\", \"x\": 0.3, \"y\": 0.56}, {\"what\": \"the pale horizon\", \"x\": 0.5, \"y\": 0.45}], \"rest\": \"nowhere; the strokes keep pulling the eye back\", \"problems\": [\"The strokes on the water stand out more than the lake and the ridges\"]}, \"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"aspect\": \"gradient\", \"problem\": \"The gradient shows bands\", \"instruction\": \"Blend the sky.\"}, {\"layer\": \"water\", \"aspect\": \"focus\", \"where\": {\"x\": 0.55, \"y\": 0.65, \"w\": 0.4, \"h\": 0.3}, \"problem\": \"Hard bright strokes are the first thing seen\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"composition\": {\"path\": [{\"what\": \"the ridges\", \"x\": 0.5, \"y\": 0.5}]}, \"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

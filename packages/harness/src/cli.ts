@@ -71,6 +71,7 @@ const { values, positionals } = parseArgs({
     "no-style": { type: "boolean", default: false },
     "no-compare": { type: "boolean", default: false },
     "no-planner": { type: "boolean", default: false },
+    "no-composition": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
   },
 });
@@ -189,6 +190,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
+      "       [--no-composition]  (skip asking the Critic how the eye moves over the picture)\n" +
       "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -364,6 +366,7 @@ function saveCassette(status: string): void {
       `critic ${criticProfile.id}, condition ${values.condition}, status ${status}` +
       // A replay without the comparisons would read their replies as critiques.
       `${values["no-compare"] ? "" : "; replay with compare: true"}` +
+      `${values["no-composition"] ? "" : "; replay with composition: true"}` +
       `${plannerProfile ? "; replay with requirements: true" : ""}.`,
     { ...(planner ? { planner } : {}), painter, critic },
   );
@@ -415,6 +418,7 @@ try {
     notes: noteInbox(outDir),
     ...(style ? { style } : {}),
     compare: !values["no-compare"],
+    composition: !values["no-composition"],
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {

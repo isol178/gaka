@@ -1,4 +1,6 @@
 import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
+import type { Composition, Fix } from "./critique.ts";
+import type { Box } from "./observe.ts";
 import { PLAN_SCHEMA, type Plan } from "./plan.ts";
 import {
   type Definition,
@@ -88,10 +90,26 @@ function planBlock(plan: Plan): string {
 ${JSON.stringify(plan)}`;
 }
 
+/** Where a problem is, in the ratios the DSL uses too. */
+function area({ x, y, w, h }: Box): string {
+  const span = (from: number, size: number) =>
+    `${from.toFixed(2)}-${Math.min(1, from + size).toFixed(2)}`;
+  return `x ${span(x, w)}, y ${span(y, h)}`;
+}
+
+/** What is wrong and where, when the Critic said so. */
+function problemNote({ problem, where }: Pick<Finding, "problem" | "where">): string {
+  const parts = [
+    ...(problem === undefined ? [] : [`problem: ${problem}`]),
+    ...(where === undefined ? [] : [`area: ${area(where)}`]),
+  ];
+  return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
+}
+
 export function painterRevisePrompt(
   brief: string,
   painting: Painting,
-  fixes: { layer: string; instruction: string }[],
+  fixes: Fix[],
   plan?: Plan,
   /**
    * Instructions from a person (a branch's --note, or notes sent while the run goes). They come
@@ -108,7 +126,7 @@ export function painterRevisePrompt(
     fixes.length === 0
       ? ""
       : `Critic's requested fixes${notes.length > 0 ? " (use them only where they agree with the person's request)" : ""}:
-${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
+${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}${problemNote(f)}`).join("\n")}
 
 `;
   const named = [...new Set(fixes.map((f) => f.layer))].join(", ");
@@ -166,7 +184,7 @@ ${d.keep.length === 0 ? "" : `Keep these as good as they are now:\n${d.keep.map(
   adopted.length === 0
     ? ""
     : `The Critic's suggestions behind them (one possible way each, not orders):
-${adopted.map((f) => `- [${f.layer}] ${f.text}`).join("\n")}
+${adopted.map((f) => `- [${f.layer}] ${f.text}${problemNote(f)}`).join("\n")}
 `
 }
 Decide yourself how to paint it. Meet every requirement in this one reply: rewrite all the layers that takes.`;
@@ -183,11 +201,38 @@ Fix these problems and reply with JSON only.`;
 const TASTE = `Brush texture, roughness and smoothness are style choices: do not mark them down or ask to change them
 unless they conflict with the brief or the person's style memo.`;
 
-export const CRITIC_SYSTEM = `You are the Critic in a painting harness. Judge how well the painting fulfils the brief.
+const CRITIC_ROLE = `You are the Critic in a painting harness. Judge how well the painting fulfils the brief.
 Be strict: a score of 7 or more means a viewer would call it a finished, pleasing painting.
-${TASTE}
+${TASTE}`;
+
+export const CRITIC_SYSTEM = `${CRITIC_ROLE}
 Reply with exactly one JSON object:
 {"score": 0-10, "done": boolean, "fixes": [{"layer": "<layer id, or a new id for something that needs its own layer>", "instruction": "<concrete change>"}] (at most 3, most important first),
+ "focus": {"x","y","w","h"} (optional: a region you want to inspect at high resolution next time)}`;
+
+/**
+ * The Critic's instructions when it is also asked about composition. It says how the picture reads
+ * before it scores or asks for anything, so the fixes follow from what it saw.
+ */
+export const CRITIC_COMPOSITION_SYSTEM = `${CRITIC_ROLE}
+Before you score, look at the picture as a viewer would and say how it reads: where the eye goes, in order, where it
+comes to rest, and what is wrong with that, if anything. Consider these where they apply:
+- focus: does the eye land on the subject of the brief first, or does something else stand out more?
+- flow: do lines, light and placement lead to the subject, without running out of the picture or getting stuck?
+- balance: does size, darkness or detail weigh too much on one side?
+- values: seen small, do the big light and dark shapes still show the subject?
+- spacing: does the subject have room, and do things avoid barely touching each other or an edge?
+- depth: can the foreground, the middle and the background be told apart?
+Rules such as thirds or symmetry are not goals: never ask for a change only because one is broken. What the brief or the
+plan intends comes first, and a flat or abstract picture need not have depth. No problems is a fine answer.
+In the first half of the iterations, fix composition before finish: moving the subject later wastes the detail on it.
+Reply with exactly one JSON object, its keys in this order:
+{"composition": {"path": [{"what": "<what is there>", "x": 0-1, "y": 0-1}] (1 to 6, in the order the eye takes), "rest": "<where it comes to rest>", "problems": ["<problem>"]},
+ "score": 0-10, "done": boolean,
+ "fixes": [{"layer": "<layer id, or a new id for something that needs its own layer>",
+   "aspect": "focus" | "flow" | "balance" | "values" | "spacing" | "depth" | "brief" | "form" | "color" | "finish" | "text",
+   "where": {"x","y","w","h"} (the area, as 0-1 ratios), "problem": "<what is wrong there, not just that it could be better>",
+   "instruction": "<concrete change>"}] (at most 3 in all, most important first),
  "focus": {"x","y","w","h"} (optional: a region you want to inspect at high resolution next time)}`;
 
 export const COMPARE_SYSTEM = `You are the Critic in a painting harness. You are shown two versions of a painting of the same brief.
@@ -328,7 +373,14 @@ export interface PlannerVersion {
   /** Layers that differ from the version it was painted from. */
   changed?: string[] | undefined;
   metrics?: Record<string, unknown> | undefined;
+  /** How it reads, as the Critic estimated. */
+  composition?: Composition | undefined;
   findings: Finding[];
+}
+
+function gazeBlock({ path, rest, problems = [] }: Composition): string {
+  return `How the eye moves, as the Critic estimates: ${path.map((p) => p.what).join(" -> ")}${rest === undefined ? "" : `; it rests at: ${rest}`}
+${problems.length === 0 ? "" : `Composition problems it saw: ${problems.join(" / ")}\n`}`;
 }
 
 export function requirementsPrompt(input: {
@@ -360,13 +412,13 @@ export function requirementsPrompt(input: {
                 ? `open requirement${f.by === "person" ? " from the person" : ""}`
                 : f.by === "person"
                   ? "the person"
-                  : `the Critic${f.layer === undefined ? "" : `, layer ${f.layer}`}`;
-              return `- ${f.id} (${who}): ${f.text}`;
+                  : `the Critic${f.layer === undefined ? "" : `, layer ${f.layer}`}${f.aspect === undefined ? "" : `, ${f.aspect}`}`;
+              return `- ${f.id} (${who}): ${f.text}${problemNote(f)}`;
             })
             .join("\n")}`;
     return `Version "${v.key}"${v.score === undefined ? "" : `, scored ${v.score}`}:
 Layers, back to front: ${v.layers.join(", ")}${v.changed === undefined ? "" : ` (changed last: ${v.changed.join(", ") || "none"})`}
-${v.metrics === undefined ? "" : `Metrics: ${JSON.stringify(v.metrics)}\n`}Findings to decide on${two ? ` if you pick "${v.key}"` : ""}: ${findings}`;
+${v.metrics === undefined ? "" : `Metrics: ${JSON.stringify(v.metrics)}\n`}${v.composition === undefined ? "" : gazeBlock(v.composition)}Findings to decide on${two ? ` if you pick "${v.key}"` : ""}: ${findings}`;
   });
   const compared =
     input.comparison === undefined

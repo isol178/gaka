@@ -767,6 +767,54 @@
         "requirements": ["none", "failed"],
         "changedLayersLast": ["water"]
       }
+    },
+    {
+      "id": "composition-finding-becomes-a-requirement",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-finding.json",
+      "condition": "B",
+      "requirements": true,
+      "composition": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 0,
+        "requirements": ["none", ["r1"]],
+        "aspectsLast": ["finish", "focus"],
+        "gaze": [["the bright strokes on the water", "the near ridge", "the pale horizon"], null],
+        "changedLayersLast": ["water"]
+      }
+    },
+    {
+      "id": "faulty-composition-notes-keep-the-painting",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-faulty.json",
+      "condition": "B",
+      "maxRetries": 1,
+      "composition": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "gaze": [null, ["the ridges"]]
+      }
+    },
+    {
+      "id": "composition-is-not-asked-of-a-blind-critic",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-finding.json",
+      "condition": "B",
+      "critic": "scripted-blind",
+      "requirements": true,
+      "composition": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1"]],
+        "gaze": [null, null]
+      }
     }
   ]
 }

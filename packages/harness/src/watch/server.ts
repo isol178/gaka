@@ -30,8 +30,15 @@ const PAGE_HTML = `<!doctype html>
   header p { margin: .25rem 0; }
   #phase { font-weight: 600; }
   #stroke, #scores { color: #52606d; font-size: .9rem; }
-  canvas { display: block; max-width: 100%; height: auto; margin: 1rem 0; background: #fff;
+  #picture { position: relative; width: fit-content; max-width: 100%; margin: 1rem 0; }
+  canvas { display: block; max-width: 100%; height: auto; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
+  #gaze-marks span { position: absolute; transform: translate(-50%, -50%); width: 1.5rem; height: 1.5rem;
+    box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #1f2a37; color: #fff;
+    font-size: .8rem; font-weight: 600; line-height: 1.25rem; text-align: center; }
+  #gaze { max-width: 1024px; }
+  #gaze h2 { font-size: 1rem; }
+  #gaze p { color: #52606d; font-size: .9rem; margin: .25rem 0; }
   #iterations { display: flex; flex-wrap: wrap; gap: .5rem; }
   #iterations figure { margin: 0; width: 160px; }
   #iterations figcaption { color: #52606d; font-size: .85rem; margin: .25rem 0; }
@@ -53,7 +60,7 @@ const PAGE_HTML = `<!doctype html>
   <p id="phase">接続しています</p>
   <p id="scores"></p>
 </header>
-<canvas id="canvas" width="1024" height="768"></canvas>
+<div id="picture"><canvas id="canvas" width="1024" height="768"></canvas><div id="gaze-marks" aria-hidden="true"></div></div>
 <p id="stroke"></p>
 <form id="note-form">
   <input id="note-text" maxlength="${MAX_NOTE_CHARS}" placeholder="次の描き直しへの指示（例: 空をもっと暗く）" autocomplete="off">
@@ -62,6 +69,13 @@ const PAGE_HTML = `<!doctype html>
 <p id="note-status"></p>
 <ul id="notes"></ul>
 <div id="iterations"></div>
+<section id="gaze" hidden>
+  <h2 id="gaze-title"></h2>
+  <label><input type="checkbox" id="gaze-toggle"> 絵の上に番号を重ねる</label>
+  <ol id="gaze-path"></ol>
+  <p id="gaze-notes"></p>
+  <p>Critic の推定です。人の視線を測ったものではありません。</p>
+</section>
 <section id="requirements" hidden></section>
 <script type="module" src="./main.js"></script>
 </body>

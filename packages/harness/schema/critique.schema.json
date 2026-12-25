@@ -13,14 +13,71 @@
         "additionalProperties": false,
         "required": ["id", "result", "evidence"],
         "properties": {
-          "id": { "type": "string" },
-          "result": { "enum": ["met", "partly", "unmet"] },
-          "evidence": { "type": "string" }
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "enum": ["met", "partly", "unmet"]
+          },
+          "evidence": {
+            "type": "string"
+          }
         }
       }
     },
-    "score": { "type": "number", "minimum": 0, "maximum": 10 },
-    "done": { "type": "boolean" },
+    "composition": {
+      "description": "How the picture reads, as the Critic estimates it. Optional, and only kept when the Critic saw the whole picture.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "Where the eye goes, in order; the first is where it lands first. x and y are 0..1 ratios.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["what", "x", "y"],
+            "properties": {
+              "what": {
+                "type": "string",
+                "minLength": 1
+              },
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "rest": {
+          "description": "Where the eye comes to rest.",
+          "type": "string"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "done": {
+      "type": "boolean"
+    },
     "fixes": {
       "type": "array",
       "maxItems": 3,
@@ -29,8 +86,61 @@
         "additionalProperties": false,
         "required": ["layer", "instruction"],
         "properties": {
-          "layer": { "type": "string" },
-          "instruction": { "type": "string", "minLength": 1 }
+          "layer": {
+            "type": "string"
+          },
+          "aspect": {
+            "description": "What the fix is about: one of the six aspects of composition, or something else.",
+            "enum": [
+              "focus",
+              "flow",
+              "balance",
+              "values",
+              "spacing",
+              "depth",
+              "brief",
+              "form",
+              "color",
+              "finish",
+              "text"
+            ]
+          },
+          "where": {
+            "description": "The part of the picture (0..1 ratios) the problem is in.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "w", "h"],
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "w": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "h": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          "problem": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
@@ -40,10 +150,26 @@
       "additionalProperties": false,
       "required": ["x", "y", "w", "h"],
       "properties": {
-        "x": { "type": "number", "minimum": 0, "maximum": 1 },
-        "y": { "type": "number", "minimum": 0, "maximum": 1 },
-        "w": { "type": "number", "minimum": 0, "maximum": 1 },
-        "h": { "type": "number", "minimum": 0, "maximum": 1 }
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "w": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "h": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
       }
     }
   }

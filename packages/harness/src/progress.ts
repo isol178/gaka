@@ -5,6 +5,7 @@ import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Painting } from "@gaka/dsl";
 import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
+import type { Composition } from "./critique.ts";
 import type { PersonNote } from "./notes.ts";
 import { iterationImage } from "./recap.ts";
 import type { Check, Definition } from "./requirements.ts";
@@ -48,6 +49,8 @@ export interface Progress {
     Definition,
     "findings" | "needs" | "requirements" | "keep" | "triage"
   >;
+  /** How the newest finished iteration reads, as its Critic estimated. */
+  composition?: { iteration: number } & Composition;
   /** Set once the session ended with an error. */
   error?: string;
   /** Notes from a person that have gone to the Painter, with the iteration that used them. */
@@ -145,6 +148,12 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
           event.iteration.critique.checks !== undefined
         )
           state.requirements.checks = event.iteration.critique.checks;
+        if (event.iteration.critique.composition === undefined) delete state.composition;
+        else
+          state.composition = {
+            iteration: event.iteration.index,
+            ...event.iteration.critique.composition,
+          };
         state.scores = [...state.scores, event.iteration.critique.score];
         if (state.comparisons !== undefined || event.iteration.comparison !== undefined) {
           const earlier = state.comparisons ?? state.scores.slice(1).map(() => null);

@@ -130,6 +130,10 @@
           "type": "boolean",
           "description": "Ask the Planner for requirements before each revision, like gaka paint. The planner turns then hold one reply per revision after the plan. Off when omitted."
         },
+        "composition": {
+          "type": "boolean",
+          "description": "Ask the Critic how the picture reads, like gaka paint. Off when omitted, and never asked of a Critic that does not see the whole picture."
+        },
         "chosenVersions": {
           "type": "array",
           "items": { "type": "integer", "minimum": 0 },
@@ -218,6 +222,18 @@
                 ]
               },
               "description": "Ids of the requirements each iteration was painted to meet; none when the Planner was not asked, failed when it gave no usable answer."
+            },
+            "aspectsLast": {
+              "type": "array",
+              "items": { "type": ["string", "null"] },
+              "description": "What each finding the Planner decided on before the last iteration is about; null when the Critic did not say."
+            },
+            "gaze": {
+              "type": "array",
+              "items": {
+                "oneOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "null" }]
+              },
+              "description": "For each iteration, where the Critic estimates the eye goes, in order; null when it gave none."
             },
             "openFindingsLast": {
               "type": "array",
