@@ -5,8 +5,10 @@
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
 //        pnpm gaka paint --approve-plan ...   (approve the plan before painting)
+//        pnpm gaka replay --case <id> | --cassette <file> --brief "..."   (a slow replay, for the
+//          local pages; no model is called)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
@@ -25,6 +27,7 @@ import {
 } from "./plan-review.ts";
 import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
+import { loadReplayCase, type ReplaySetup, replaySession } from "./replay.ts";
 import { requirementLine } from "./requirements.ts";
 import {
   formatVersionQuestion,
@@ -32,6 +35,7 @@ import {
   parseVersionAnswer,
   type VersionQuestion,
 } from "./rewind.ts";
+import { newestRun, startWatchServer } from "./serve/server.ts";
 import {
   type LargeChange,
   runSession,
@@ -41,7 +45,6 @@ import {
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { recordCostUsd } from "./usage.ts";
-import { newestRun, startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -73,6 +76,13 @@ const { values, positionals } = parseArgs({
     "no-planner": { type: "boolean", default: false },
     "no-composition": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
+    case: { type: "string" },
+    cassette: { type: "string" },
+    suite: { type: "string" },
+    "interval-ms": { type: "string", default: "1500" },
+    compare: { type: "boolean", default: false },
+    composition: { type: "boolean", default: false },
+    requirements: { type: "boolean", default: false },
   },
 });
 
@@ -152,6 +162,74 @@ if (positionals[0] === "watch") {
     `${watch.url} で${positionals[1] ? ` ${positionals[1]} ` : "最新の実行"}を表示しています（Ctrl+C で終了）`,
   );
   await new Promise(() => {});
+}
+
+if (positionals[0] === "replay") {
+  // A cassette replayed slowly, so the local pages can be tried without paying for a model.
+  let setup: ReplaySetup;
+  try {
+    if (values.case !== undefined) {
+      const suite = values.suite ?? join(REPO_ROOT, "evals/suites/replay.json");
+      setup = loadReplayCase(suite, values.case);
+    } else if (values.cassette !== undefined && values.brief !== undefined) {
+      setup = {
+        brief: values.brief,
+        cassette: values.cassette,
+        condition: values.condition as ObservationCondition,
+        maxIterations: Number(values.iterations),
+        ...(values.compare ? { compare: true } : {}),
+        ...(values.composition ? { composition: true } : {}),
+        ...(values.requirements ? { requirements: true } : {}),
+      };
+    } else {
+      throw new Error(
+        'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
+          "[--compare] [--composition] [--requirements] [--interval-ms N] [--out dir]",
+      );
+    }
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
+  const delayMs = Number(values["interval-ms"]);
+  if (!(delayMs >= 0)) {
+    console.error("--interval-ms must be 0 or more");
+    process.exit(2);
+  }
+  const cassetteFile = isAbsolute(setup.cassette)
+    ? setup.cassette
+    : join(REPO_ROOT, setup.cassette);
+  const turns = JSON.parse(readFileSync(cassetteFile, "utf8"));
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const replayDir = values.out ?? join(REPO_ROOT, "runs", `${stamp}-replay`);
+  const canvas = {
+    width: Number(values.width),
+    height: Number(values.height),
+    seed: Number(values.seed),
+  };
+  mkdirSync(replayDir, { recursive: true });
+  const writeReplayProgress = progressWriter(replayDir);
+  const replayIterations = setup.maxIterations ?? 5;
+  console.error(`再生しています。pnpm gaka watch ${replayDir} で見られます`);
+  let replayed: SessionRecord;
+  try {
+    replayed = await runSession({
+      ...replaySession(setup, turns, loadProfiles(MODEL_PROFILES_DIR), { canvas, delayMs }),
+      outDir: replayDir,
+      notes: noteInbox(replayDir),
+      onEvent: (event) => {
+        writeReplayProgress(event);
+        const line = formatProgressLine(event, replayIterations);
+        if (line !== undefined) console.error(line);
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof SessionError)) throw err;
+    replayed = err.record;
+  }
+  writeFileSync(join(replayDir, "recap.md"), renderRecap(replayed));
+  console.log(replayDir);
+  process.exit(0);
 }
 
 if (values.base !== undefined) {

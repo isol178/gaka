@@ -1,4 +1,5 @@
-// gaka watch: a small local web server that shows a run while it is being painted (roadmap item 2).
+// The local web server behind gaka watch (roadmap item 2) and the pages to come for gaka serve
+// (docs/plans/web-ui.md). It listens on 127.0.0.1 only and answers only to this computer's names.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,9 +10,19 @@ import { fontPath } from "@gaka/renderer/node";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
+import { findRun, listRuns, RUN_FILE, readRun } from "./runs.ts";
 
-/** Files of a run directory the page may read. Anything else is refused. */
-const RUN_FILE = /^(progress\.json|latest\.json|latest\.png|recap\.md|iter-\d{2}\.(png|json))$/;
+/** The only address the server listens on, so nothing outside this computer can reach it (D1). */
+const HOST = "127.0.0.1";
+
+/**
+ * Whether a request names this server: 127.0.0.1 or localhost, on the port it listens on. A page on
+ * another site can point its own domain name at this computer (DNS rebinding); its requests then
+ * carry that name, and are refused (D10).
+ */
+export function isOwnHost(host: string | undefined, port: number): boolean {
+  return host === `${HOST}:${port}` || host === `localhost:${port}`;
+}
 
 const TYPES: Record<string, string> = {
   json: "application/json; charset=utf-8",
@@ -82,6 +93,15 @@ const PAGE_HTML = `<!doctype html>
 </html>
 `;
 
+/** One decoded path segment, or "" when it cannot be decoded. */
+function segment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return "";
+  }
+}
+
 /** Reads a small request body; rejects anything over `limit` bytes. */
 function readBody(req: import("node:http").IncomingMessage, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -139,8 +159,6 @@ export interface WatchOptions {
   runDir?: string;
   runsDir: string;
   port: number;
-  /** Defaults to 127.0.0.1, so the page is only reachable from this computer. */
-  host?: string;
 }
 
 export interface WatchServer {
@@ -151,12 +169,21 @@ export interface WatchServer {
 
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const script = await buildWatchScript();
+  let port = opts.port;
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       res.end(body);
     };
+    const json = (status: number, value: unknown) =>
+      send(status, "application/json; charset=utf-8", JSON.stringify(value));
+    const sendFile = (file: string) => {
+      if (!existsSync(file)) return send(404, "text/plain", "not found");
+      const ext = file.slice(file.lastIndexOf(".") + 1);
+      send(200, TYPES[ext] ?? "application/octet-stream", readFileSync(file));
+    };
+    if (!isOwnHost(req.headers.host, port)) return send(403, "text/plain", "forbidden");
     if (path === "/notes" && req.method === "POST") {
       // Only this page may send notes: a JSON body makes a browser ask before a cross-site post,
       // which this server never allows, and an Origin header must name this server.
@@ -201,6 +228,20 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
     if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
     if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
+    if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
+    if (path.startsWith("/api/runs/")) {
+      const run = readRun(opts.runsDir, segment(path.slice("/api/runs/".length)));
+      return run === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, run);
+    }
+    if (path.startsWith("/runs/")) {
+      // /runs/<name>/<file>: a file of any run, for the history and a finished run's atelier.
+      const [name = "", file = "", ...rest] = path.slice("/runs/".length).split("/");
+      const dir = findRun(opts.runsDir, segment(name));
+      const fileName = segment(file);
+      if (dir === undefined || rest.length > 0 || !RUN_FILE.test(fileName))
+        return send(404, "text/plain", "not found");
+      return sendFile(join(dir, fileName));
+    }
     const font = (Object.keys(FONTS) as (keyof typeof FONTS)[]).find(
       (f) => path === `/fonts/${FONTS[f].file}`,
     );
@@ -209,19 +250,16 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     const name = path.startsWith("/run/") ? path.slice("/run/".length) : "";
     if (!RUN_FILE.test(name)) return send(404, "text/plain", "not found");
     const dir = opts.runDir ?? newestRun(opts.runsDir);
-    const file = dir === undefined ? undefined : join(dir, name);
-    if (file === undefined || !existsSync(file)) return send(404, "text/plain", "not found");
-    const ext = name.slice(name.lastIndexOf(".") + 1);
-    send(200, TYPES[ext] ?? "application/octet-stream", readFileSync(file));
+    if (dir === undefined) return send(404, "text/plain", "not found");
+    sendFile(join(dir, name));
   });
-  const host = opts.host ?? "127.0.0.1";
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(opts.port, host, () => resolve());
+    server.listen(opts.port, HOST, () => resolve());
   });
-  const { port } = server.address() as AddressInfo;
+  port = (server.address() as AddressInfo).port;
   return {
-    url: `http://${host}:${port}/`,
+    url: `http://${HOST}:${port}/`,
     server,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
