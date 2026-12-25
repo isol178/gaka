@@ -135,7 +135,8 @@ export interface DefinitionContext {
 }
 
 /** The number in an id such as critic-3 or r12. */
-export const numberOf = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? 0);
+export const numberOf = (id: string): number =>
+  Number(id.slice(id.lastIndexOf("-") + 1).replace(/^r/, "")) || 0;
 
 /**
  * Whether a person asked for something else after this. A request that is not a requirement yet is

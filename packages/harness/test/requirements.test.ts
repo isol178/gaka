@@ -9,6 +9,7 @@ import {
   formatProgressLine,
   type LargeChange,
   loadStart,
+  numberOf,
   type OpenRequirement,
   type PersonNote,
   type Progress,
@@ -84,6 +85,10 @@ describe("the Planner's requirements", () => {
     const r = parse(reply({ requirements: [req({ id: null }), req({ statement: "b" })] }));
     expect(r.ok && r.value.requirements.map((x) => x.id)).toEqual(["r1", "r2"]);
     expect(r.ok && r.value.base).toBe("current");
+  });
+
+  it("are read back from any kind of id", () => {
+    expect(["r12", "critic-3", "person-10", "odd"].map(numberOf)).toEqual([12, 3, 10, 0]);
   });
 
   it("must deal with every finding once, with a reason to put one off", () => {
