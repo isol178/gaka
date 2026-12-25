@@ -302,7 +302,9 @@ matters most now, also outside these requirements.`;
 
 const TONES_VIEW = `
 "tones" is the whole picture made small and reduced to dark, middle and light. Use it only to judge the big light and
-dark shapes: colors, soft steps and small things are missing from it on purpose.`;
+dark shapes: colors, soft steps and small things are missing from it on purpose. The steps are fixed thirds of the
+brightness, so a picture meant to be dark or bright, such as a night scene, may show only one or two of them. That
+alone is no problem and no reason to ask for more contrast: look at the other image to see whether the subject stands out.`;
 
 /** What the plan wants the eye to do, for the Critic to hold its own reading against. */
 function intentBlock({ focus, gaze }: Plan): string {
