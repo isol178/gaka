@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { filledArea, parsePainting, polygonArea, validatePainting } from "../src/index.ts";
+import { filledArea, parsePainting, validatePainting } from "../src/index.ts";
 
 const fixtures = (kind: "valid" | "invalid") => {
   const dir = new URL(`./fixtures/${kind}/`, import.meta.url);
@@ -68,6 +68,28 @@ describe("polygon regions", () => {
     });
   });
 
+  it("accepts a region whose outline crosses itself", () => {
+    const bow = {
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+        { x: 1, y: 0 },
+        { x: 0, y: 1 },
+      ],
+    };
+    expect(filledArea(bow.points, "evenodd")).toBeCloseTo(0.5);
+    expect(validatePainting(withRegion(bow)).ok).toBe(true);
+  });
+
+  it("rejects an outline drawn twice, which the even-odd rule leaves empty", () => {
+    const once = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+    ];
+    expect(validatePainting(withRegion({ points: [...once, ...once] })).ok).toBe(false);
+  });
+
   it("rejects a region that mixes rectangle and polygon fields", () => {
     const mixed = {
       x: 0,
@@ -90,8 +112,8 @@ describe("polygon regions", () => {
       { x: 0.5, y: 0.5 },
       { x: 0, y: 0.5 },
     ];
-    expect(polygonArea(square)).toBeCloseTo(0.25);
-    expect(polygonArea([...square].reverse())).toBeCloseTo(0.25);
+    expect(filledArea(square, "evenodd")).toBeCloseTo(0.25);
+    expect(filledArea([...square].reverse(), "evenodd")).toBeCloseTo(0.25);
   });
 });
 
@@ -161,11 +183,11 @@ describe("scatter shapes", () => {
   const square = points([0, 0], [1, 0], [1, 1], [0, 1]);
 
   it("measures what the nonzero rule paints", () => {
-    expect(filledArea(square)).toBeCloseTo(1);
-    expect(filledArea([...square].reverse())).toBeCloseTo(1);
-    expect(filledArea(bow)).toBeCloseTo(0.5);
-    expect(filledArea([...square, ...square])).toBeCloseTo(1); // twice around paints it once
-    expect(filledArea(points([0, 0], [0.5, 0.5], [1, 1]))).toBeCloseTo(0);
+    expect(filledArea(square, "nonzero")).toBeCloseTo(1);
+    expect(filledArea([...square].reverse(), "nonzero")).toBeCloseTo(1);
+    expect(filledArea(bow, "nonzero")).toBeCloseTo(0.5);
+    expect(filledArea([...square, ...square], "nonzero")).toBeCloseTo(1); // twice around paints it once
+    expect(filledArea(points([0, 0], [0.5, 0.5], [1, 1]), "nonzero")).toBeCloseTo(0);
   });
 
   it.each([

@@ -36,24 +36,18 @@ function formatAjvError(e: ErrorObject): string {
 /** Smallest polygon area (as a share of the canvas) that still paints a visible patch. */
 export const MIN_POLYGON_AREA = 1e-4;
 
-/** Shoelace formula in ratio units, so the result is a share of the canvas area. */
-export function polygonArea(points: readonly { x: number; y: number }[]): number {
-  let twice = 0;
-  points.forEach((a, i) => {
-    const b = points[(i + 1) % points.length] ?? a;
-    twice += a.x * b.y - b.x * a.y;
-  });
-  return Math.abs(twice) / 2;
-}
-
 /** Smallest scatter shape (as a share of its own box) that still shows as a shape. */
 export const MIN_SHAPE_AREA = 0.01;
 
 /**
- * Area a polygon paints with the nonzero rule, which is how scatter shapes are filled. The shoelace
- * formula does not do here: the lobes of an outline that crosses itself (a bow) cancel out.
+ * Area a polygon paints, in the square of the unit its points use. Regions are filled with the
+ * even-odd rule and scatter shapes with the nonzero rule. The shoelace formula does not do here:
+ * the lobes of an outline that crosses itself (a bow) cancel out.
  */
-export function filledArea(points: readonly { x: number; y: number }[]): number {
+export function filledArea(
+  points: readonly { x: number; y: number }[],
+  rule: "evenodd" | "nonzero",
+): number {
   const sides = points
     .map((a, i) => [a, points[(i + 1) % points.length] ?? a] as const)
     .filter(([a, b]) => a.y !== b.y);
@@ -85,14 +79,15 @@ export function filledArea(points: readonly { x: number; y: number }[]): number 
     let winding = 0;
     crossings.forEach((c, n) => {
       winding += c.turn;
-      if (winding !== 0) area += ((crossings[n + 1]?.x ?? c.x) - c.x) * (bottom - top);
+      const painted = rule === "nonzero" ? winding !== 0 : n % 2 === 0;
+      if (painted) area += ((crossings[n + 1]?.x ?? c.x) - c.x) * (bottom - top);
     });
   });
   return area;
 }
 
 const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at: string) =>
-  op.shape !== undefined && filledArea(op.shape) < MIN_SHAPE_AREA
+  op.shape !== undefined && filledArea(op.shape, "nonzero") < MIN_SHAPE_AREA
     ? [
         `${at}/shape: encloses almost no area; its points must span the 0 to 1 box, not canvas coordinates`,
       ]
@@ -102,7 +97,7 @@ const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at:
 function semanticErrors(p: Painting): string[] {
   const errors: string[] = [];
   for (const [name, region] of Object.entries(p.regions ?? {})) {
-    if ("points" in region && polygonArea(region.points) < MIN_POLYGON_AREA) {
+    if ("points" in region && filledArea(region.points, "evenodd") < MIN_POLYGON_AREA) {
       errors.push(
         `/regions/${name}/points: polygon encloses no visible area (points are collinear or too close together)`,
       );
