@@ -101,7 +101,7 @@ describe("the style memo in a session", () => {
     return { done, planner, painter, critic };
   };
 
-  it("goes to every Planner and Painter request, not the Critic, and is recorded", async () => {
+  it("goes to every Planner, Painter and Critic request, and is recorded", async () => {
     const styled = run(MEMO);
     const record = await styled.done;
     expect(record.status).toBe("done");
@@ -109,7 +109,11 @@ describe("the style memo in a session", () => {
     for (const req of [...styled.planner.requests, ...styled.painter.requests]) {
       expect(req.prompt).toContain(MEMO.text);
     }
-    for (const req of styled.critic.requests) expect(req.prompt).not.toContain("Style memo");
+    expect(styled.critic.requests.length).toBeGreaterThan(0);
+    for (const req of styled.critic.requests) {
+      expect(req.prompt).toContain("never ask for a change that goes against it");
+      expect(req.prompt.endsWith(MEMO.text)).toBe(true);
+    }
     expect(renderRecap(record)).toContain("- 画風メモ: `GAKA.md`");
 
     const plain = run();

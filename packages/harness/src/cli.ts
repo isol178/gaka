@@ -60,6 +60,7 @@ const { values, positionals } = parseArgs({
     note: { type: "string" },
     style: { type: "string" },
     "no-style": { type: "boolean", default: false },
+    "no-compare": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
   },
 });
@@ -147,6 +148,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--max-layers N] [--max-ops N]  (no limit by default)\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
+      "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--approve-plan]  (with --planner: show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -307,6 +309,7 @@ try {
     ...(start ? { from: start.from } : {}),
     notes: noteInbox(outDir),
     ...(style ? { style } : {}),
+    compare: !values["no-compare"],
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {
@@ -319,7 +322,9 @@ try {
 const cassette = toCassette(
   `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
     `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
-    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}.`,
+    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}` +
+    // A replay without the comparisons would read their replies as critiques.
+    `${values["no-compare"] ? "" : "; replay with compare: true"}.`,
   { ...(planner ? { planner } : {}), painter, critic },
 );
 writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);

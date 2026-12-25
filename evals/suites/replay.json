@@ -200,6 +200,52 @@
       }
     },
     {
+      "id": "compares-a-revision-with-the-version-before",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-compared.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "better" }
+    },
+    {
+      "id": "a-pick-that-follows-the-image-order-is-a-tie",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-compared-split.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+    },
+    {
+      "id": "a-failed-comparison-does-not-shift-later-replies",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-comparison-error.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 3, "comparisonLast": "better" }
+    },
+    {
+      "id": "identical-versions-tie-without-asking",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-unchanged.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+    },
+    {
+      "id": "blind-critic-does-not-compare",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "compare": true,
+      "critic": "scripted-blind",
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "none" }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

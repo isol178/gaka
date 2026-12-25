@@ -3,6 +3,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Painting } from "@gaka/dsl";
+import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
 import { iterationImage } from "./recap.ts";
 import type { SessionEvent, SessionStatus } from "./session.ts";
 
@@ -17,6 +18,8 @@ export interface Progress {
   maxIterations: number;
   /** Critic scores of the finished iterations, in order. */
   scores: number[];
+  /** For each finished iteration, how it compares with the version before it; null if not compared. Absent until one is. */
+  comparisons?: (Comparison["verdict"] | null)[];
   /** Layers the newest render changed. */
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
@@ -101,6 +104,10 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         break;
       case "iteration":
         state.scores = [...state.scores, event.iteration.critique.score];
+        if (state.comparisons !== undefined || event.iteration.comparison !== undefined) {
+          const earlier = state.comparisons ?? state.scores.slice(1).map(() => null);
+          state.comparisons = [...earlier, event.iteration.comparison?.verdict ?? null];
+        }
         state.lastIterationImage = iterationImage(event.iteration.index);
         break;
       case "end":
@@ -160,11 +167,14 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       return `${step(event.iteration)}: 描いています…`;
     case "iteration": {
       const c = event.iteration.critique;
+      const vs = event.iteration.comparison;
+      const compared =
+        vs === undefined ? "" : `（前の版との比較: ${COMPARISON_LABEL[vs.verdict]}）`;
       const next = c.done
         ? "完成"
         : c.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ") || "—";
       return shorten(
-        `${step(event.iteration.index)}: ${c.score} 点 / 描いた: ${event.changed.join(", ") || "なし"} / 次: ${next}`,
+        `${step(event.iteration.index)}: ${c.score} 点${compared} / 描いた: ${event.changed.join(", ") || "なし"} / 次: ${next}`,
         120,
       );
     }

@@ -3,17 +3,20 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { extractJson, type Layer, type Painting, validatePainting } from "@gaka/dsl";
 import { renderPainting } from "@gaka/renderer/node";
+import { type Comparison, type ComparisonVote, parseVote, verdictOf } from "./compare.ts";
 import { type Critique, parseCritique } from "./critique.ts";
 import {
   addUsage,
   costUsd,
+  estimateImageTokens,
+  type ImageInput,
   type ModelAdapter,
   type ModelRequest,
   type Usage,
   ZERO_USAGE,
 } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
-import { type ObservationCondition, observe, painterView } from "./observe.ts";
+import { type Observation, type ObservationCondition, observe, painterView } from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
   cleanVerdict,
@@ -23,7 +26,9 @@ import {
   type PlanVerdict,
 } from "./plan-review.ts";
 import {
+  COMPARE_SYSTEM,
   CRITIC_SYSTEM,
+  comparePrompt,
   criticPrompt,
   PAINTER_SYSTEM,
   PLANNER_SYSTEM,
@@ -34,7 +39,7 @@ import {
   retryPrompt,
 } from "./prompts.ts";
 import { partialPainting } from "./stream.ts";
-import { type StyleMemo, withStyle } from "./style.ts";
+import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -83,7 +88,12 @@ export interface SessionConfig {
    * Critic's fixes. Notes sent before the first painting wait for the first revision.
    */
   notes?: () => PersonNote[];
-  /** The person's style memo (roadmap item 6). The Planner and the Painter get it with every request. */
+  /**
+   * Ask the Critic whether each revision is better than the version before it (two extra calls per
+   * revision, see compare.ts). Needs a Critic that sees images. The answer is only recorded.
+   */
+  compare?: boolean;
+  /** The person's style memo (roadmap item 6). Every model gets it with every request. */
   style?: StyleMemo;
   /**
    * Shows the Planner's plan to a person before any painting (roadmap item 7, 計画の承認). They
@@ -207,6 +217,8 @@ export interface IterationRecord {
   imagesShown: string[];
   imagesDropped: string[];
   critique: Critique;
+  /** How this version compares with the one before it. Absent when they were not compared. */
+  comparison?: Comparison;
   /** Images the Painter was shown for this iteration. Absent when there were none. */
   painterImages?: string[];
   /** Images meant for a Painter that sees images, left out because they do not fit the budget. */
@@ -644,6 +656,61 @@ async function reviewPlan(
   }
 }
 
+/** The image of the whole painting among the Critic's images, if it was shown one. */
+const overview = (obs: Observation): ImageInput | undefined =>
+  obs.images.find((im) => im.label === "full" || im.label === "thumbnail");
+
+/**
+ * Asks the Critic which of two versions is better, once in each order. A refusal, an unusable reply
+ * or a failed call gives the verdict "failed": the iteration is already painted and paid for, so a
+ * comparison never ends the run. Undefined when both images do not fit the image-token budget.
+ * The calls go one after the other: a recorded run keeps replies in the order they came back, and a
+ * replay hands them out in the order they are asked for.
+ */
+async function compareVersions(
+  cfg: SessionConfig,
+  record: SessionRecord,
+  previous: ImageInput,
+  current: ImageInput,
+  /** What a person asked for while the painting was being made. */
+  requests: string[],
+): Promise<Comparison | undefined> {
+  const cost = (im: ImageInput) => estimateImageTokens(cfg.critic.profile, im.png);
+  if (cost(previous) + cost(current) > cfg.imageTokenBudget) return undefined;
+  const ask = async (first: ComparisonVote["first"]): Promise<ComparisonVote> => {
+    const shown = first === "previous" ? [previous, current] : [current, previous];
+    const r = await callWithRetry(
+      cfg.critic,
+      {
+        system: COMPARE_SYSTEM,
+        prompt: withStyleToJudge(comparePrompt(cfg.brief, requests), cfg.style),
+        images: shown,
+      },
+      parseVote(first),
+      cfg.maxRetries,
+      (u) => {
+        record.usage.critic = addUsage(record.usage.critic, u);
+      },
+      undefined,
+      retryWithinBudget(cfg, record, cfg.critic),
+    );
+    if (r.value !== undefined) return r.value;
+    throw new Error(
+      r.failed === "refused" ? "the model refused" : (r.rejected.at(-1)?.join("; ") ?? "no reply"),
+    );
+  };
+  const votes: ComparisonVote[] = [];
+  try {
+    votes.push(await ask("previous"));
+    votes.push(await ask("current"));
+  } catch (err) {
+    // One answer decides nothing, so the second question is not paid for when the first one fails.
+    const error = err instanceof Error ? err.message : String(err);
+    return { verdict: "failed", votes, error };
+  }
+  return { verdict: verdictOf(votes), votes };
+}
+
 function parseCritiqueResult(text: string): Parsed<Critique> {
   const r = parseCritique(text);
   return r.ok ? { ok: true, value: r.critique } : r;
@@ -685,6 +752,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
 
   let painting: Painting | undefined = from?.painting;
   let previousPng: Buffer | undefined;
+  /** The previous version as the Critic saw it, for the comparison. */
+  let previousView: ImageInput | undefined;
+  let previousHash: string | undefined;
+  /** Everything a person asked for so far in this run, so the Critic does not judge against it. */
+  const requests: string[] = [];
   let lastCritique: Critique | undefined = from?.critique;
   /** The person's note for the first revision of a branched run; cleared once it is used. */
   let pendingNote = from?.note;
@@ -694,7 +766,21 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   if (plan !== undefined) record.plan = plan;
   try {
     // A branched run shows the Critic its starting point as the "before" image.
-    if (painting !== undefined) previousPng = renderPainting(painting).png;
+    if (painting !== undefined) {
+      const start = renderPainting(painting);
+      previousPng = start.png;
+      previousHash = start.pixelHash;
+      if (cfg.compare && cfg.critic.profile.vision) {
+        previousView = overview(
+          observe({
+            png: previousPng,
+            condition: record.observation,
+            criticProfile: cfg.critic.profile,
+            imageTokenBudget: cfg.imageTokenBudget,
+          }),
+        );
+      }
+    }
     if (cfg.planner !== undefined && from === undefined) {
       emit({ type: "planning" });
       const planned = await callWithRetry(
@@ -745,6 +831,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         ...(pendingNote !== undefined ? [pendingNote] : []),
         ...taken.map((n) => n.text),
       ];
+      requests.push(...notes);
       const revising = painting !== undefined && (lastCritique !== undefined || notes.length > 0);
       const view =
         revising && previousPng !== undefined
@@ -824,16 +911,20 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
 
       const criticReq: ModelRequest = {
         system: CRITIC_SYSTEM,
-        prompt: criticPrompt({
-          brief: cfg.brief,
-          painting,
-          metrics: obs.metrics,
-          imageLabels: obs.images.map((im) => im.label),
-          iteration: i,
-          maxIterations: cfg.maxIterations,
-          size: limitsInForce(cfg.limits, painting),
-          plan,
-        }),
+        prompt: withStyleToJudge(
+          criticPrompt({
+            brief: cfg.brief,
+            painting,
+            metrics: obs.metrics,
+            imageLabels: obs.images.map((im) => im.label),
+            iteration: i,
+            maxIterations: cfg.maxIterations,
+            size: limitsInForce(cfg.limits, painting),
+            plan,
+            requests,
+          }),
+          cfg.style,
+        ),
         images: obs.images,
       };
       const critiqued = await callWithRetry(
@@ -852,6 +943,14 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         break;
       }
 
+      const currentView = overview(obs);
+      const comparison: Comparison | undefined =
+        cfg.compare && previousView !== undefined && currentView !== undefined
+          ? rendered.pixelHash === previousHash
+            ? { verdict: "tie", votes: [] }
+            : await compareVersions(cfg, record, previousView, currentView, requests)
+          : undefined;
+
       const iteration: IterationRecord = {
         index: i,
         painting,
@@ -863,6 +962,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
         critique: critiqued.value,
+        ...(comparison !== undefined ? { comparison } : {}),
         ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
         ...(revising && view.length === 0 && cfg.painter.profile.vision
           ? { painterImagesDropped: ["current"] }
@@ -878,6 +978,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
       previousPng = rendered.png;
+      previousHash = rendered.pixelHash;
+      previousView = currentView;
       lastCritique = critiqued.value;
       costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);
       if (lastCritique.done) {

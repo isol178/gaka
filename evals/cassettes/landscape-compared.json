@@ -1,0 +1,28 @@
+{
+  "description": "landscape-multi-layer, then the Critic compares the revision with the first version in both orders and picks the revision both times: better.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#8fa9c9\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"glaze\", \"region\": \"skyArea\", \"color\": \"#f2c48d\", \"opacity\": 0.12}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"blue\"}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#8fa9c9\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"glaze\", \"region\": \"skyArea\", \"color\": \"#f2c48d\", \"opacity\": 0.12}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}, {\"op\": \"glaze\", \"region\": \"lake\", \"color\": \"#3b4a60\", \"opacity\": 0.15}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"instruction\": \"Drop the hard strokes and keep a smooth dawn gradient.\"}, {\"layer\": \"water\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    },
+    {
+      "text": "{\"better\": \"second\", \"reason\": \"The lake reads clearly at a glance.\"}"
+    },
+    {
+      "text": "{\"better\": \"first\", \"reason\": \"The lake reads clearly at a glance.\"}"
+    }
+  ]
+}

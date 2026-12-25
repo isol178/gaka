@@ -2,6 +2,7 @@
 // No model is called, so a recap costs nothing and the same record always gives the same text.
 import type { Painting } from "@gaka/dsl";
 import type { LineageStep } from "./branch.ts";
+import { COMPARISON_LABEL } from "./compare.ts";
 import {
   changedLayers,
   type IterationRecord,
@@ -170,6 +171,19 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       prev = it.painting;
     }
     out.push("");
+
+    const compared = iterations.filter((it) => it.comparison !== undefined);
+    if (compared.length > 0) {
+      out.push("## 前の版との比較", "");
+      out.push("順番を入れ替えて2回比べ、答えが割れたら引き分けとする。", "");
+      for (const it of compared) {
+        const c = it.comparison;
+        if (c === undefined) continue;
+        const why = c.error ?? (c.votes.map((v) => v.reason).join(" / ") || "絵は前の版と同じ");
+        out.push(`- 反復 ${it.index}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
+      }
+      out.push("");
+    }
 
     out.push("## 描き進め", "");
     for (const it of iterations) {

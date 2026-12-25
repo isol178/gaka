@@ -106,7 +106,7 @@
         },
         "style": {
           "type": "string",
-          "description": "A style memo (the text of a GAKA.md) that goes to the Planner and the Painter, like gaka paint --style."
+          "description": "A style memo (the text of a GAKA.md) that goes to the Planner, the Painter and the Critic, like gaka paint --style."
         },
         "planReviews": {
           "type": "array",
@@ -125,6 +125,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "Cap on the painting's layers, like gaka paint --max-layers. No cap when omitted."
+        },
+        "compare": {
+          "type": "boolean",
+          "description": "Ask the Critic to compare each revision with the version before it. The critic turns then hold two more replies per revision. Off when omitted."
         },
         "maxOps": {
           "type": "integer",
@@ -170,6 +174,10 @@
             "minFinalScore": { "type": "number" },
             "maxImageTokens": { "type": "integer" },
             "imagesShownLast": { "type": "array", "items": { "type": "string" } },
+            "comparisonLast": {
+              "enum": ["better", "worse", "tie", "failed", "none"],
+              "description": "How the last iteration compared with the version before it; none when they were not compared."
+            },
             "painterImagesLast": {
               "type": "array",
               "items": { "type": "string" },
