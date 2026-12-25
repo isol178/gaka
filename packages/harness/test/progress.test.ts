@@ -144,6 +144,9 @@ describe("progressWriter", () => {
       scores: [6, 8],
       changed: ["mountains"],
       lastIterationImage: "iter-02.png",
+      models: record.models,
+      calls: record.calls,
+      spentUsd: 0,
     });
     expect(record.iterations).toHaveLength(2);
     expect(
