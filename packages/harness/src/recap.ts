@@ -3,7 +3,7 @@
 import type { Painting } from "@gaka/dsl";
 import type { LineageStep } from "./branch.ts";
 import { COMPARISON_LABEL } from "./compare.ts";
-import { CHECK_LABEL, findingLine, gazeLine } from "./labels.ts";
+import { CHECK_LABEL, findingLine, gazeLine, gazePlanLines } from "./labels.ts";
 import { requirementLine } from "./requirements.ts";
 import { baseOf, isRewound, versionName } from "./rewind.ts";
 import {
@@ -194,6 +194,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     const p = record.plan;
     out.push("## 計画", "");
     out.push(`- 構図: ${cell(p.composition)}`);
+    for (const line of gazePlanLines(p)) out.push(`- ${cell(line)}`);
     out.push(`- パレット: ${p.palette.map((c) => `\`${c}\``).join(" ")}`);
     out.push("- レイヤー:");
     for (const l of p.layers) out.push(`  - \`${l.id}\`: ${cell(l.intent)}`);

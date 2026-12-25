@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
+
+from gaka_observer.metrics import LUMA
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,18 @@ def thumbnail(img: Image.Image, max_side: int = 256) -> Image.Image:
     out = img.convert("RGB")
     out.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     return out
+
+
+def tones(img: Image.Image, max_side: int = 128) -> Image.Image:
+    """The picture as a painter squints at it: small, three tones, without the fine detail.
+
+    The steps are fixed thirds of the luminance, not fitted to the picture: a picture without
+    contrast should come out as one flat tone, since that is what is wrong with it.
+    """
+    small = np.asarray(thumbnail(img, max_side), dtype=np.float64) / 255.0
+    steps = np.digitize(small @ LUMA, [1 / 3, 2 / 3])
+    levels = np.array([0, 128, 255], dtype=np.uint8)[steps]
+    return Image.fromarray(levels).filter(ImageFilter.MedianFilter(5))
 
 
 def crop(img: Image.Image, box: RatioBox) -> Image.Image:

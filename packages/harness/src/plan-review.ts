@@ -1,3 +1,4 @@
+import { gazePlanLines } from "./labels.ts";
 import { cleanNote } from "./notes.ts";
 import type { Plan } from "./plan.ts";
 
@@ -51,6 +52,7 @@ export function formatPlan(plan: Plan, round: PlanReviewRound): string {
   return [
     round.round === 1 ? "計画ができました。" : `直した計画です（${round.round} 版目）。`,
     `構図: ${plan.composition}`,
+    ...gazePlanLines(plan),
     `パレット: ${plan.palette.join(" ")}`,
     "レイヤー（奥から手前）:",
     ...plan.layers.map((l, i) => `  ${i + 1}. ${l.id}: ${l.intent}`),

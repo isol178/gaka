@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 from gaka_observer.metrics import compute_metrics
-from gaka_observer.views import RatioBox, change_bbox, crop, thumbnail
+from gaka_observer.views import RatioBox, change_bbox, crop, thumbnail, tones
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     o.add_argument("out_dir", type=Path)
     o.add_argument("--thumbnail", action="store_true", help="write thumbnail.png")
     o.add_argument("--max-side", type=int, default=256)
+    o.add_argument("--tones", action="store_true", help="write tones.png: three tones, small")
     o.add_argument("--focus", type=float, nargs=4, metavar=("X", "Y", "W", "H"))
     o.add_argument("--previous", type=Path, help="diff against this image and crop the change")
     return p
@@ -59,6 +60,10 @@ def _observe(args: argparse.Namespace) -> dict[str, object]:
             path = out_dir / "thumbnail.png"
             thumbnail(img, args.max_side).save(path)
             result["thumbnail"] = str(path)
+        if args.tones:
+            path = out_dir / "tones.png"
+            tones(img).save(path)
+            result["tones"] = str(path)
         if args.focus:
             path = out_dir / "focus.png"
             crop(img, RatioBox(*args.focus)).save(path)

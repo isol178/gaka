@@ -34,6 +34,27 @@ describe("parsePlan", () => {
     if (!r.ok) expect(r.errors[0]).toMatch(/duplicate layer id 'sky'/);
   });
 
+  it("takes a focus and an order for the eye, and offers the plan without a faulty one", () => {
+    const focus = { what: "the lake", x: 0.5, y: 0.7 };
+    const gaze = ["the lake", "the ridge"];
+    expect(parsePlan(JSON.stringify({ ...PLAN, focus, gaze }))).toMatchObject({ ok: true });
+    expect(parsePlan(JSON.stringify({ ...PLAN, focus: null, gaze: null }))).toEqual({
+      ok: true,
+      plan: PLAN,
+    });
+    const faulty = parsePlan(JSON.stringify({ ...PLAN, focus: { ...focus, x: 50 }, gaze }));
+    expect(faulty).toMatchObject({ ok: false, errors: ["/focus/x: must be <= 1"] });
+    expect(!faulty.ok && faulty.usable).toEqual({ ...PLAN, gaze });
+    const broken = parsePlan(JSON.stringify({ ...PLAN, palette: [], focus: "the lake" }));
+    expect(broken).not.toHaveProperty("usable");
+    // The schema does not see a repeated id: it must be told in the same reply.
+    const twice = { ...PLAN, layers: [PLAN.layers[0], PLAN.layers[0]], focus: { ...focus, x: 50 } };
+    expect(parsePlan(JSON.stringify(twice))).toEqual({
+      ok: false,
+      errors: ["/focus/x: must be <= 1", "/layers: duplicate layer id 'sky'"],
+    });
+  });
+
   it("takes any number of layers and rejects bad colors", () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ id: `l${i}`, intent: "x" }));
     expect(parsePlan(JSON.stringify({ ...PLAN, layers: many })).ok).toBe(true);

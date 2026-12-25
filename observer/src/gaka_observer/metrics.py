@@ -12,7 +12,7 @@ from PIL import Image
 FloatArray = npt.NDArray[np.float64]
 
 # Rec. 709 luma weights on gamma-encoded values: cheap and stable, good enough for feedback.
-_LUMA = np.array([0.2126, 0.7152, 0.0722])
+LUMA = np.array([0.2126, 0.7152, 0.0722])
 _EDGE_THRESHOLD = 0.08
 
 
@@ -73,7 +73,7 @@ def _dominant_colors(rgb: FloatArray, k: int = 5) -> list[dict[str, Any]]:
 
 def compute_metrics(img: Image.Image) -> Metrics:
     rgb = _rgb(img)
-    lum = rgb @ _LUMA
+    lum = rgb @ LUMA
     hist, _ = np.histogram(lum, bins=8, range=(0.0, 1.0))
     return Metrics(
         width=img.width,

@@ -856,7 +856,56 @@
       "expect": {
         "status": "done",
         "iterations": 2,
-        "imagesShownLast": ["thumbnail", "changed"]
+        "imagesShownLast": ["thumbnail", "changed", "tones"]
+      }
+    },
+    {
+      "id": "plan-names-focus-and-order",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/plan-with-focus.json",
+      "condition": "B",
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 0,
+        "plannedGaze": ["the near ridge", "its reflection on the water", "the pale horizon"],
+        "imagesShownLast": ["thumbnail", "tones"]
+      }
+    },
+    {
+      "id": "faulty-focus-does-not-cost-the-plan",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/plan-faulty-focus.json",
+      "condition": "B",
+      "maxRetries": 1,
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "plannedFocus": false,
+        "plannedGaze": ["the near ridge", "its reflection on the water", "the pale horizon"]
+      }
+    },
+    {
+      "id": "tones-go-first-when-images-do-not-fit",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-put-off-place.json",
+      "condition": "C",
+      "imageTokenBudget": 86,
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"]
       }
     }
   ]

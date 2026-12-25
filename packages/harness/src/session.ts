@@ -40,6 +40,7 @@ import {
   comparePrompt,
   criticPrompt,
   PAINTER_SYSTEM,
+  PLANNER_COMPOSITION_SYSTEM,
   PLANNER_SYSTEM,
   type PlannerVersion,
   painterFirstPrompt,
@@ -699,14 +700,20 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
   };
 }
 
+/** Whether anyone will look at the composition: not when the Critic is shown no images at all. */
+const looksAtComposition = (cfg: SessionConfig, record: SessionRecord): boolean =>
+  cfg.composition === true && record.observation !== "numeric";
+
 function parsePlanResult(size?: SizeLimits) {
   return (text: string): Parsed<Plan> => {
     const r = parsePlan(text);
-    if (!r.ok) return r;
-    const n = r.plan.layers.length;
-    if (size?.maxLayers !== undefined && n > size.maxLayers)
-      return { ok: false, errors: [`/layers: ${n} layers; at most ${size.maxLayers} allowed`] };
-    return { ok: true, value: r.plan };
+    const plan = r.ok ? r.plan : r.usable;
+    const n = plan?.layers.length ?? 0;
+    if (size?.maxLayers !== undefined && n > size.maxLayers) {
+      const tooMany = `/layers: ${n} layers; at most ${size.maxLayers} allowed`;
+      return { ok: false, errors: [...(r.ok ? [] : r.errors), tooMany] };
+    }
+    return r.ok ? { ok: true, value: r.plan } : r;
   };
 }
 
@@ -746,7 +753,7 @@ async function reviewPlan(
     const revised = await callWithRetry(
       planner,
       {
-        system: PLANNER_SYSTEM,
+        system: looksAtComposition(cfg, record) ? PLANNER_COMPOSITION_SYSTEM : PLANNER_SYSTEM,
         prompt: withStyle(
           plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note, cfg.limits),
           cfg.style,
@@ -852,10 +859,16 @@ function parseCritiqueResult(requirements: Requirement[], composition: boolean) 
       if (parsed.usable === undefined) return parsed;
       // The painting is paid for: a faulty note on composition must not cost it.
       const usable = asked(parsed.usable);
-      const answered = checkErrors(requirements, usable).length === 0;
-      return answered
+      const missing = checkErrors(requirements, usable);
+      return missing.length === 0
         ? { ...parsed, usable }
-        : { ...parsed, usable: withPlainChecks(requirements, usable), patched: true };
+        : {
+            ok: false,
+            // Both at once, so one more reply can put everything right.
+            errors: [...parsed.errors, ...missing],
+            usable: withPlainChecks(requirements, usable),
+            patched: true,
+          };
     }
     const r = { critique: asked(parsed.critique) };
     const errors = checkErrors(requirements, r.critique);
@@ -1004,7 +1017,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const planned = await callWithRetry(
         cfg.planner,
         {
-          system: PLANNER_SYSTEM,
+          system: looksAtComposition(cfg, record) ? PLANNER_COMPOSITION_SYSTEM : PLANNER_SYSTEM,
           prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas, cfg.limits), cfg.style),
         },
         parsePlanResult(cfg.limits),
@@ -1366,12 +1379,13 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
+        tones: looksAtComposition(cfg, record),
       });
       const texts = textReport(painting);
       if (texts.length > 0) obs.metrics.text = texts;
 
       const currentView = overview(obs);
-      const askComposition = cfg.composition === true && currentView !== undefined;
+      const askComposition = looksAtComposition(cfg, record) && currentView !== undefined;
       const criticReq: ModelRequest = {
         system: askComposition ? CRITIC_COMPOSITION_SYSTEM : CRITIC_SYSTEM,
         prompt: withStyleToJudge(
@@ -1386,6 +1400,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             plan,
             requests,
             requirements,
+            composition: askComposition,
           }),
           cfg.style,
         ),

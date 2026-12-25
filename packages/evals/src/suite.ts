@@ -53,6 +53,8 @@ export type Case =
         bases?: (number | null)[];
         requirements?: (string[] | "none" | "failed")[];
         openFindingsLast?: string[];
+        plannedFocus?: boolean;
+        plannedGaze?: string[];
         aspectsLast?: (string | null)[];
         gaze?: (string[] | null)[];
         finalIteration?: number | null;
