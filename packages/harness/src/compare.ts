@@ -20,6 +20,7 @@ export interface ComparisonVote {
 export interface Comparison {
   /** Whether the current version is better than the one before it; "failed" without two answers. */
   verdict: "better" | "worse" | "tie" | "failed";
+  /** Empty for a tie between two identical pictures, which the Critic is not asked about. */
   votes: ComparisonVote[];
   /** Why the comparison failed. */
   error?: string;

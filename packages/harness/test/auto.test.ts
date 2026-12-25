@@ -121,6 +121,49 @@ describe("limits", () => {
     expect(record.limits?.spentUsd).toBeLessThanOrEqual(afterFirst * 1.2);
   });
 
+  it("does not retry when another reply like the last one would go past the budget", async () => {
+    const cut: ScriptedTurn = {
+      text: "",
+      usage: { inputTokens: 0, outputTokens: 600_000 },
+      stopReason: "max_tokens",
+    };
+    const go = async (budgetUsd: number) => {
+      const painter = new ScriptedAdapter(PRICED, [cut, cut, cut]);
+      const record = await runSession({
+        ...BASE,
+        painter,
+        critic: new ScriptedAdapter(PRICED, []),
+        limits: { budgetUsd },
+      });
+      return [record.status, painter.requests.length, record.limits?.spentUsd];
+    };
+    // Each reply costs 0.60 USD.
+    expect(await go(1)).toEqual(["budget", 1, 0.6]);
+    expect(await go(1.3)).toEqual(["budget", 2, 1.2]);
+    expect(await go(5)).toEqual(["invalid_output", 3, 1.8]);
+  });
+
+  it("tells both models the size limit that is in force", async () => {
+    const c = cassette("landscape-multi-layer");
+    const painter = new ScriptedAdapter(profile("scripted"), c.painter);
+    const critic = new ScriptedAdapter(profile("scripted"), c.critic);
+    const first = await runSession({ ...BASE, painter, critic, limits: { maxLayers: 3 } });
+    expect(critic.requests[0]?.prompt).toContain("at most 3 layers");
+
+    // A branch from a painting over the limit may keep its size, so that is what it is told.
+    const start = first.iterations[0];
+    if (start === undefined) throw new Error("no iteration");
+    const branch = new ScriptedAdapter(profile("scripted"), c.painter.slice(2));
+    await runSession({
+      ...BASE,
+      painter: branch,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic.slice(1)),
+      limits: { maxLayers: 2 },
+      from: { painting: start.painting, critique: start.critique },
+    });
+    expect(branch.requests[0]?.prompt).toContain("at most 3 layers");
+  });
+
   it("leaves the record as it was when no limits are given", async () => {
     const record = await runSession(config(cassette("landscape-planned")));
     expect(record).not.toHaveProperty("limits");

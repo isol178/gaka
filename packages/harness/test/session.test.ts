@@ -5,6 +5,7 @@ import { renderPainting } from "@gaka/renderer/node";
 import { describe, expect, it } from "vitest";
 import {
   dropUnusedRegions,
+  estimateImageTokens,
   type ObservationCondition,
   painterView,
   replaceLayer,
@@ -12,6 +13,7 @@ import {
   ScriptedAdapter,
   SessionError,
   type SessionLimits,
+  type StartFrom,
 } from "../src/index.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
@@ -156,9 +158,84 @@ describe("what the Painter sees", () => {
     expect(painterView(png.png, profile("scripted-blind"), 10_000)).toEqual([]);
     expect(painterView(png.png, profile("scripted"), 1)).toEqual([]);
   });
+
+  it("gets a reduced image when the full one does not fit the budget", () => {
+    const canvas = { width: 1200, height: 800, seed: 1 };
+    const { png } = renderPainting({ version: "0.1", canvas, layers: [{ id: "a", ops: [] }] });
+    const [view, ...rest] = painterView(png, profile("scripted"), 500);
+    expect(rest).toEqual([]);
+    expect(view?.label).toBe("current-reduced");
+    const tokens = estimateImageTokens(profile("scripted"), view?.png ?? png);
+    expect(tokens).toBeLessThanOrEqual(500);
+    expect(tokens).toBeGreaterThan(450);
+  });
+
+  it("is shown the version it revises in every iteration, and in a branch", async () => {
+    const c = cassette("landscape-multi-layer");
+    const revision = (color: string) => ({
+      text: JSON.stringify({
+        layers: [{ id: "water", ops: [{ op: "fill", region: "lake", color }] }],
+      }),
+    });
+    const go = async (painter: ScriptedAdapter, n: number, from?: StartFrom) =>
+      runSession({
+        brief: "b",
+        canvas: CANVAS,
+        painter,
+        critic: new ScriptedAdapter(
+          profile("scripted"),
+          Array.from({ length: n }, () => c.critic[0] ?? { text: "" }),
+        ),
+        maxIterations: n,
+        maxRetries: 0,
+        observation: "B",
+        imageTokenBudget: 10_000,
+        ...(from ? { from } : {}),
+      });
+    const first = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      revision("#112233"),
+      revision("#445566"),
+    ]);
+    const record = await go(first, 3);
+    const pngs = record.iterations.map((it) => renderPainting(it.painting).png);
+    expect(first.requests.map((r) => r.images?.[0]?.png)).toEqual([undefined, pngs[0], pngs[1]]);
+
+    const start = record.iterations[1]?.painting;
+    if (start === undefined) throw new Error("no painting");
+    const branch = new ScriptedAdapter(profile("scripted"), [revision("#778899")]);
+    await go(branch, 1, { painting: start, note: "Lighter water." });
+    expect(branch.requests[0]?.images?.[0]?.png).toEqual(pngs[1]);
+  });
 });
 
 describe("dropUnusedRegions", () => {
+  it("keeps a region that only paint inside letters uses", () => {
+    const box = { x: 0, y: 0, w: 1, h: 1 };
+    const cleaned = dropUnusedRegions({
+      version: "0.1",
+      canvas: CANVAS,
+      regions: { frame: box, half: { ...box, h: 0.5 }, spare: box },
+      layers: [
+        {
+          id: "title",
+          ops: [
+            {
+              op: "text",
+              text: "秋",
+              font: "sans",
+              size: 0.2,
+              color: "#000000",
+              region: "frame",
+              paint: [{ op: "fill", color: "#0000ff", region: "half" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(Object.keys(cleaned.regions ?? {})).toEqual(["frame", "half"]);
+  });
+
   it("leaves the picture as it was", async () => {
     const { record } = await run("B");
     const painting = record.finalPainting;
@@ -198,6 +275,31 @@ describe("multi-layer revisions", () => {
     expect(after?.map((l) => l.id)).toEqual(before?.map((l) => l.id));
     expect(after?.[1]).toEqual(before?.[1]);
     expect([after?.[0], after?.[2]]).toEqual(good.layers);
+  });
+
+  it("names a bad layer by its place in the reply, not in the painting", async () => {
+    const [sky, water] = good.layers;
+    const bad = { id: "sky", ops: [{ op: "fill", color: "blue" }] };
+    const painter = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      { text: JSON.stringify({ layers: [water, bad] }) },
+      { text: JSON.stringify({ layers: [water, sky] }) },
+    ]);
+    const record = await runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 1,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+    expect(record.status).toBe("done");
+    // sky is the first layer of the painting but the second of the reply.
+    const errors = record.iterations[1]?.rejected[0] ?? [];
+    expect(errors.some((e) => e.startsWith("/layers/1/ops/0"))).toBe(true);
+    expect(errors.some((e) => e.startsWith("/layers/0/"))).toBe(false);
   });
 
   it("adds new regions, accepts an existing one repeated as it is, and drops those no longer used", async () => {

@@ -7,6 +7,7 @@ import {
   changedLayers,
   type IterationRecord,
   removedLayers,
+  reorderedLayers,
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
@@ -159,6 +160,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       const removed = removedLayers(prev, it.painting);
       const layers =
         (changedLayers(prev, it.painting).join(", ") || "なし") +
+        (reorderedLayers(prev, it.painting) ? "（並べ替えあり）" : "") +
         (removed.length > 0 ? `（消した: ${removed.join(", ")}）` : "");
       const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
       out.push(
@@ -177,7 +179,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       for (const it of compared) {
         const c = it.comparison;
         if (c === undefined) continue;
-        const why = c.error ?? c.votes.map((v) => v.reason).join(" / ");
+        const why = c.error ?? (c.votes.map((v) => v.reason).join(" / ") || "絵は前の版と同じ");
         out.push(`- 反復 ${it.index}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
       }
       out.push("");

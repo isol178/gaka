@@ -4,7 +4,8 @@ import type { ModelAdapter, ModelRequest, ModelResponse } from "./types.ts";
 /**
  * Wraps any adapter and keeps each reply as a scripted turn, so a real run can be replayed
  * offline with ScriptedAdapter. Recording costs nothing extra: it only copies what came back.
- * Calls that throw are not recorded (there is no reply to replay).
+ * A call that throws is kept too, with its message: a failed comparison does not end a run, so
+ * leaving it out would shift every later reply. Calls must not overlap, or the order is lost.
  */
 export class RecordingAdapter implements ModelAdapter {
   readonly turns: ScriptedTurn[] = [];
@@ -16,7 +17,13 @@ export class RecordingAdapter implements ModelAdapter {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
-    const res = await this.inner.complete(req);
+    let res: ModelResponse;
+    try {
+      res = await this.inner.complete(req);
+    } catch (err) {
+      this.turns.push({ text: "", error: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
     this.turns.push({
       text: res.text,
       usage: { inputTokens: res.usage.inputTokens, outputTokens: res.usage.outputTokens },
