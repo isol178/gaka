@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { FONTS } from "@gaka/renderer";
 import { fontPath } from "@gaka/renderer/node";
 
@@ -31,15 +32,34 @@ const SOURCES: Record<keyof typeof FONTS, { url: string; sha256: string }> = {
   },
 };
 
+/** Tries per file: waits of 2, 4 and 8 seconds in between. */
+const ATTEMPTS = 4;
+
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** Downloads a file, waiting and trying again when the server or the network fails for a moment. */
+async function download(url: string): Promise<Buffer> {
+  for (let attempt = 1; ; attempt++) {
+    let problem: string;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      if (res.ok) return Buffer.from(await res.arrayBuffer());
+      problem = `HTTP ${res.status}`;
+      if (res.status < 500 && res.status !== 429) attempt = ATTEMPTS;
+    } catch (err) {
+      problem = err instanceof Error ? err.message : String(err);
+    }
+    if (attempt >= ATTEMPTS) throw new Error(`${url}: ${problem}`);
+    console.log(`${url}: ${problem}; trying again`);
+    await setTimeout(2000 * 2 ** (attempt - 1));
+  }
+}
 
 async function fetchFont(name: keyof typeof FONTS): Promise<void> {
   const path = fontPath(name);
   const { url, sha256: want } = SOURCES[name];
   if (existsSync(path) && sha256(readFileSync(path)) === want) return;
-  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const data = Buffer.from(await res.arrayBuffer());
+  const data = await download(url);
   const got = sha256(data);
   if (got !== want) throw new Error(`${url}: sha256 is ${got}, expected ${want}`);
   mkdirSync(dirname(path), { recursive: true });
