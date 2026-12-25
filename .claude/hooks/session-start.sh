@@ -12,6 +12,7 @@ echo "Gaka workspace: branch=$branch, uncommitted files=$dirty."
 missing=()
 [ -d node_modules ] || missing+=("node_modules")
 [ -d observer/.venv ] || missing+=("observer/.venv")
+[ -d packages/renderer/fonts ] || missing+=("fonts")
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Dependencies missing (${missing[*]}): run \`pnpm bootstrap\` before tests or evals."
 fi

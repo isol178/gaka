@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/isol178/gaka/schema/gaka-dsl.schema.json",
   "title": "Painting",
-  "description": "Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.",
+  "description": "Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "canvas", "layers"],
@@ -89,7 +89,8 @@
         { "$ref": "#/$defs/FillOp" },
         { "$ref": "#/$defs/StrokeOp" },
         { "$ref": "#/$defs/GlazeOp" },
-        { "$ref": "#/$defs/NoiseOp" }
+        { "$ref": "#/$defs/NoiseOp" },
+        { "$ref": "#/$defs/TextOp" }
       ]
     },
     "FillOp": {
@@ -150,6 +151,78 @@
         "op": { "const": "noise" },
         "region": { "$ref": "#/$defs/RegionRef" },
         "strength": { "type": "number", "minimum": 0, "maximum": 0.5 }
+      }
+    },
+    "TextOp": {
+      "description": "Words set in a font. Lines are broken to fit the region, which must be a rectangle large enough for the text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "region", "text", "font", "size", "color"],
+      "properties": {
+        "op": { "const": "text" },
+        "region": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Frame for the text: the name of a rectangular region."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 200,
+          "description": "Use \\n only where a line must end."
+        },
+        "font": {
+          "enum": ["sans", "serif", "heavy", "hand"],
+          "description": "sans and serif are plain and readable at any size; heavy (very thick, retro) and hand (felt-pen handwriting) are for titles."
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1,
+          "description": "Height of a character as a ratio of the canvas's shorter side."
+        },
+        "color": { "$ref": "#/$defs/Color" },
+        "align": { "enum": ["left", "center", "right"], "default": "left" },
+        "valign": { "enum": ["top", "middle", "bottom"], "default": "top" },
+        "opacity": { "$ref": "#/$defs/Ratio", "default": 1 },
+        "paint": {
+          "description": "Ops painted on top of `color`, only inside the letter shapes: strokes, gradients or grain that give a title the look of the painting. Without a region they cover the whole text.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/FillOp" },
+              { "$ref": "#/$defs/StrokeOp" },
+              { "$ref": "#/$defs/GlazeOp" },
+              { "$ref": "#/$defs/NoiseOp" }
+            ]
+          }
+        },
+        "letters": {
+          "description": "Hand-lettered variation for a title: how each character (spaces not counted) differs, in order. A shorter list starts over.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Letter" }
+        }
+      }
+    },
+    "Letter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scale": { "type": "number", "minimum": 0.6, "maximum": 1.5, "default": 1 },
+        "rotate": {
+          "type": "number",
+          "minimum": -20,
+          "maximum": 20,
+          "default": 0,
+          "description": "Degrees, clockwise."
+        },
+        "shift": {
+          "type": "number",
+          "minimum": -0.3,
+          "maximum": 0.3,
+          "default": 0,
+          "description": "Moves the character down (negative: up) by this many times the size."
+        }
       }
     }
   }

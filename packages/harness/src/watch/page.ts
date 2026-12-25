@@ -2,7 +2,7 @@
 // like streamed text, with the same renderer the harness uses. When the Painter streams, the
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
-import { type BrushStep, brushSteps, type Ctx2D, renderReplayFrame } from "@gaka/renderer";
+import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
 import type { LatestRender, Progress } from "../progress.ts";
 
 /** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
@@ -39,6 +39,19 @@ let replay: Replay | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = "";
 let lastLatest = "";
+
+let fonts: Promise<unknown> | undefined;
+
+/** Loads the fonts the first time a painting has text; without them it is drawn in another font. */
+function loadFonts(p: Painting): Promise<unknown> | undefined {
+  if (!p.layers.some((l) => l.ops.some((o) => o.op === "text"))) return undefined;
+  fonts ??= Promise.all(
+    Object.values(FONTS).map(async ({ family, file }) => {
+      document.fonts.add(await new FontFace(family, `url(fonts/${file})`).load());
+    }),
+  ).catch((err: unknown) => console.error("gaka watch: cannot load the fonts", err));
+  return fonts;
+}
 
 /** True when `next` starts with the first `count` steps of `prev`. */
 function continues(prev: BrushStep[], next: BrushStep[], count: number): boolean {
@@ -181,7 +194,9 @@ async function poll(): Promise<void> {
     const latest = await fetchText("run/latest.json");
     if (latest !== undefined && latest !== lastLatest) {
       lastLatest = latest;
-      startReplay(JSON.parse(latest) as LatestRender);
+      const render = JSON.parse(latest) as LatestRender;
+      await loadFonts(render.painting);
+      startReplay(render);
     }
   } catch {
     $("phase").textContent = "gaka watch に接続できません";

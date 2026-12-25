@@ -1,0 +1,98 @@
+{
+  "version": "0.1",
+  "canvas": {
+    "width": 360,
+    "height": 480,
+    "seed": 11
+  },
+  "regions": {
+    "titleBox": {
+      "x": 0.1,
+      "y": 0.1,
+      "w": 0.8,
+      "h": 0.25
+    },
+    "infoBox": {
+      "x": 0.1,
+      "y": 0.72,
+      "w": 0.8,
+      "h": 0.2
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "ops": [
+        {
+          "op": "fill",
+          "color": "#f3e6cf",
+          "colorTo": "#e2b77c"
+        },
+        {
+          "op": "noise",
+          "strength": 0.03
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "ops": [
+        {
+          "op": "text",
+          "region": "titleBox",
+          "text": "古本市",
+          "font": "heavy",
+          "size": 0.2,
+          "color": "#8c2f1b",
+          "align": "center",
+          "valign": "middle",
+          "paint": [
+            {
+              "op": "fill",
+              "color": "#c2512c",
+              "colorTo": "#5b1c12"
+            },
+            {
+              "op": "stroke",
+              "palette": ["#e08a4a", "#7a2416"],
+              "dir": "diagonal",
+              "length": "short",
+              "width": "fine",
+              "density": "high",
+              "opacity": 0.5
+            },
+            {
+              "op": "noise",
+              "strength": 0.08
+            }
+          ],
+          "letters": [
+            {
+              "scale": 1.2,
+              "rotate": -8
+            },
+            {
+              "scale": 0.9,
+              "rotate": 4,
+              "shift": 0.12
+            },
+            {
+              "scale": 1.1,
+              "rotate": -3,
+              "shift": -0.08
+            }
+          ]
+        },
+        {
+          "op": "text",
+          "region": "infoBox",
+          "text": "11月3日 10時から\n中央公園",
+          "font": "sans",
+          "size": 0.06,
+          "color": "#3a2317",
+          "align": "center"
+        }
+      ]
+    }
+  ]
+}

@@ -19,7 +19,7 @@ export type Identifier = string;
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Op".
  */
-export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp;
+export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | TextOp;
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Color".
@@ -34,7 +34,7 @@ export type Color = string;
 export type RegionRef = string;
 
 /**
- * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.
+ * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.
  */
 export interface Painting {
   version: "0.1";
@@ -159,4 +159,58 @@ export interface NoiseOp {
    */
   region?: string;
   strength: number;
+}
+/**
+ * Words set in a font. Lines are broken to fit the region, which must be a rectangle large enough for the text.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "TextOp".
+ */
+export interface TextOp {
+  op: "text";
+  /**
+   * Frame for the text: the name of a rectangular region.
+   */
+  region: string;
+  /**
+   * Use \n only where a line must end.
+   */
+  text: string;
+  /**
+   * sans and serif are plain and readable at any size; heavy (very thick, retro) and hand (felt-pen handwriting) are for titles.
+   */
+  font: "sans" | "serif" | "heavy" | "hand";
+  /**
+   * Height of a character as a ratio of the canvas's shorter side.
+   */
+  size: number;
+  color: Color;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  opacity?: number;
+  /**
+   * Ops painted on top of `color`, only inside the letter shapes: strokes, gradients or grain that give a title the look of the painting. Without a region they cover the whole text.
+   */
+  paint?: (FillOp | StrokeOp | GlazeOp | NoiseOp)[];
+  /**
+   * Hand-lettered variation for a title: how each character (spaces not counted) differs, in order. A shorter list starts over.
+   *
+   * @minItems 1
+   */
+  letters?: [Letter, ...Letter[]];
+}
+/**
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Letter".
+ */
+export interface Letter {
+  scale?: number;
+  /**
+   * Degrees, clockwise.
+   */
+  rotate?: number;
+  /**
+   * Moves the character down (negative: up) by this many times the size.
+   */
+  shift?: number;
 }

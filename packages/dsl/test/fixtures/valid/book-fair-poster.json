@@ -1,0 +1,62 @@
+{
+  "version": "0.1",
+  "canvas": {
+    "width": 360,
+    "height": 480,
+    "seed": 11
+  },
+  "regions": {
+    "titleBox": {
+      "x": 0.1,
+      "y": 0.1,
+      "w": 0.8,
+      "h": 0.25
+    },
+    "infoBox": {
+      "x": 0.1,
+      "y": 0.72,
+      "w": 0.8,
+      "h": 0.2
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "ops": [
+        {
+          "op": "fill",
+          "color": "#f3e6cf",
+          "colorTo": "#e2b77c"
+        },
+        {
+          "op": "noise",
+          "strength": 0.03
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "ops": [
+        {
+          "op": "text",
+          "region": "titleBox",
+          "text": "古本市",
+          "font": "serif",
+          "size": 0.22,
+          "color": "#3a2317",
+          "align": "center",
+          "valign": "middle"
+        },
+        {
+          "op": "text",
+          "region": "infoBox",
+          "text": "11月3日 10時から\n中央公園",
+          "font": "sans",
+          "size": 0.06,
+          "color": "#3a2317",
+          "align": "center"
+        }
+      ]
+    }
+  ]
+}

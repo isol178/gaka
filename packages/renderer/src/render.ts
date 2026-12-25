@@ -1,5 +1,6 @@
-import type { FillOp, GlazeOp, NoiseOp, Op, Painting, StrokeOp } from "@gaka/dsl";
+import type { FillOp, GlazeOp, NoiseOp, Op, Painting, StrokeOp, TextOp } from "@gaka/dsl";
 import { createRng, deriveSeed, type Rng } from "./prng.ts";
+import { fontOf, layoutText, MIDDLE_TO_BASELINE, type TextLayout } from "./text.ts";
 
 /**
  * The subset of CanvasRenderingContext2D the renderer relies on. Both the browser context and
@@ -11,6 +12,9 @@ export interface Ctx2D {
   strokeStyle: unknown;
   lineWidth: number;
   lineCap: CanvasLineCap;
+  font: string;
+  fillText(text: string, x: number, y: number): void;
+  measureText(text: string): { width: number };
   fillRect(x: number, y: number, w: number, h: number): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
@@ -19,6 +23,11 @@ export interface Ctx2D {
   stroke(): void;
   clip(fillRule?: CanvasFillRule): void;
   save(): void;
+  translate(x: number, y: number): void;
+  rotate(angle: number): void;
+  scale(x: number, y: number): void;
+  globalCompositeOperation: GlobalCompositeOperation;
+  drawImage(image: never, x: number, y: number): void;
   restore(): void;
   createLinearGradient(
     x0: number,
@@ -199,8 +208,76 @@ function noise(ctx: Ctx2D, area: Area, op: NoiseOp, rng: Rng): void {
   ctx.putImageData(img, rect.x, rect.y);
 }
 
-function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
-  const area = resolveArea(p, op.region);
+/** Works out the lines of a text op. Leaves the context's font set for drawing them. */
+export function placeText(ctx: Ctx2D, p: Painting, op: TextOp): TextLayout {
+  const size = op.size * Math.min(p.canvas.width, p.canvas.height);
+  ctx.font = fontOf(op, size);
+  return layoutText(op, resolveArea(p, op.region).rect, size, (s) => ctx.measureText(s).width);
+}
+
+/** A blank canvas of the same kind as the one being painted. */
+interface Sheet {
+  image: unknown;
+  ctx: Ctx2D;
+}
+let newSheet = (width: number, height: number): Sheet => {
+  const image = new OffscreenCanvas(width, height);
+  return { image, ctx: image.getContext("2d") as unknown as Ctx2D };
+};
+
+/** Replaces how blank canvases are made. Browsers need nothing; Node has no OffscreenCanvas. */
+export function useSheets(make: typeof newSheet): void {
+  newSheet = make;
+}
+
+function drawLetters(ctx: Ctx2D, layout: TextLayout, color: string): void {
+  ctx.fillStyle = color;
+  for (const g of layout.lines.flatMap((l) => l.glyphs)) {
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    if (g.rotate !== 0) ctx.rotate(g.rotate);
+    if (g.scale !== 1) ctx.scale(g.scale, g.scale);
+    ctx.fillText(g.text, -g.width / 2, layout.size * MIDDLE_TO_BASELINE);
+    ctx.restore();
+  }
+}
+
+/** Draws a text op. The fonts must be registered (Node) or loaded (browser) first. */
+export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
+  const layout = placeText(ctx, p, op);
+  ctx.globalAlpha = op.opacity ?? 1;
+  if (op.paint === undefined || op.paint.length === 0) {
+    drawLetters(ctx, layout, op.color);
+    return;
+  }
+  // The letters go on a blank sheet, where "source-atop" keeps paint inside them.
+  const { width, height } = p.canvas;
+  const sheet = newSheet(width, height);
+  sheet.ctx.font = fontOf(op, layout.size);
+  drawLetters(sheet.ctx, layout, op.color);
+  sheet.ctx.globalCompositeOperation = "source-atop";
+  const x = Math.min(width - 1, Math.max(0, Math.floor(layout.box.x)));
+  const y = Math.min(height - 1, Math.max(0, Math.floor(layout.box.y)));
+  const rect = {
+    x,
+    y,
+    w: Math.max(1, Math.min(width, Math.ceil(layout.box.x + layout.box.w)) - x),
+    h: Math.max(1, Math.min(height, Math.ceil(layout.box.y + layout.box.h)) - y),
+  };
+  for (const inner of op.paint) {
+    paintArea(
+      sheet.ctx,
+      p,
+      inner,
+      inner.region === undefined ? { rect } : resolveArea(p, inner.region),
+      rng,
+    );
+  }
+  ctx.drawImage(sheet.image as never, 0, 0);
+}
+
+/** Paints one op that is not text over an area. */
+function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area, rng: Rng): void {
   const { rect } = area;
   const unit = Math.min(p.canvas.width, p.canvas.height);
   ctx.save();
@@ -219,6 +296,16 @@ function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
       noise(ctx, area, op, rng);
       break;
   }
+  ctx.restore();
+}
+
+function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
+  if (op.op !== "text") {
+    paintArea(ctx, p, op, resolveArea(p, op.region), rng);
+    return;
+  }
+  ctx.save();
+  drawText(ctx, p, op, rng);
   ctx.restore();
 }
 

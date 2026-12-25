@@ -4,6 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FONTS } from "@gaka/renderer";
+import { fontPath } from "@gaka/renderer/node";
 import { appendNote, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 
@@ -172,6 +174,11 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
     if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
     if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
+    const font = (Object.keys(FONTS) as (keyof typeof FONTS)[]).find(
+      (f) => path === `/fonts/${FONTS[f].file}`,
+    );
+    if (font !== undefined && existsSync(fontPath(font)))
+      return send(200, "font/otf", readFileSync(fontPath(font)));
     const name = path.startsWith("/run/") ? path.slice("/run/".length) : "";
     if (!RUN_FILE.test(name)) return send(404, "text/plain", "not found");
     const dir = opts.runDir ?? newestRun(opts.runsDir);
