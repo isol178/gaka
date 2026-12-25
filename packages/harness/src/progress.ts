@@ -3,6 +3,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Painting } from "@gaka/dsl";
+import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
 import { iterationImage } from "./recap.ts";
 import type { SessionEvent, SessionStatus } from "./session.ts";
 
@@ -17,12 +18,16 @@ export interface Progress {
   maxIterations: number;
   /** Critic scores of the finished iterations, in order. */
   scores: number[];
+  /** For each finished iteration, how it compares with the version before it; null if not compared. Absent until one is. */
+  comparisons?: (Comparison["verdict"] | null)[];
   /** Layers the newest render changed. */
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
   lastIterationImage?: string;
   /** Set once the session ended with an error. */
   error?: string;
+  /** Notes from a person that have gone to the Painter, with the iteration that used them. */
+  notesUsed?: { iteration: number; text: string; at: string }[];
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -69,6 +74,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         state.phase = "planning";
         break;
       case "planned":
+      case "plan_review":
         break;
       case "painting":
         state.phase = "painting";
@@ -90,8 +96,18 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
           `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting } satisfies LatestRender)}\n`,
         );
         break;
+      case "notes":
+        state.notesUsed = [
+          ...(state.notesUsed ?? []),
+          ...event.notes.map((n) => ({ iteration: event.iteration, ...n })),
+        ];
+        break;
       case "iteration":
         state.scores = [...state.scores, event.iteration.critique.score];
+        if (state.comparisons !== undefined || event.iteration.comparison !== undefined) {
+          const earlier = state.comparisons ?? state.scores.slice(1).map(() => null);
+          state.comparisons = [...earlier, event.iteration.comparison?.verdict ?? null];
+        }
         state.lastIterationImage = iterationImage(event.iteration.index);
         break;
       case "end":
@@ -115,6 +131,7 @@ const END_LABEL: Record<SessionStatus, string> = {
   target_score: "目標点に届いて終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
+  plan_rejected: "計画を却下して終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -128,6 +145,11 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
   const step = (i: number) => `反復 ${i}/${maxIterations}`;
   switch (event.type) {
     case "start":
+      return event.parent === undefined
+        ? undefined
+        : `${event.parent.run} の反復 ${event.parent.iteration} から描き直します${
+            event.parent.note === undefined ? "" : `（指示: ${event.parent.note}）`
+          }`;
     case "stroke":
     case "painted":
       return undefined;
@@ -135,18 +157,32 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       return "計画を立てています…";
     case "planned":
       return `計画: ${event.plan.layers.map((l) => l.id).join(", ")}`;
+    case "plan_review": {
+      const r = event.review;
+      if (r.verdict === "approve") return "計画を承認しました。描き始めます";
+      if (r.verdict === "reject") return "計画を却下しました";
+      return shorten(`計画の修正を頼みました: ${r.note ?? ""}`, 120);
+    }
     case "painting":
       return `${step(event.iteration)}: 描いています…`;
     case "iteration": {
       const c = event.iteration.critique;
+      const vs = event.iteration.comparison;
+      const compared =
+        vs === undefined ? "" : `（前の版との比較: ${COMPARISON_LABEL[vs.verdict]}）`;
       const next = c.done
         ? "完成"
         : c.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ") || "—";
       return shorten(
-        `${step(event.iteration.index)}: ${c.score} 点 / 描いた: ${event.changed.join(", ")} / 次: ${next}`,
+        `${step(event.iteration.index)}: ${c.score} 点${compared} / 描いた: ${event.changed.join(", ") || "なし"} / 次: ${next}`,
         120,
       );
     }
+    case "notes":
+      return shorten(
+        `${step(event.iteration)}: 指示を受けました: ${event.notes.map((n) => n.text).join(" / ")}`,
+        120,
+      );
     case "decision": {
       const d = event.decision;
       const what = d.approved ? (d.by === "auto" ? "自動で続行" : "続行") : "見送り";

@@ -13,6 +13,9 @@ __pycache__/
 evals/results/
 runs/
 
+# Fonts, downloaded by `pnpm fonts`
+packages/renderer/fonts/
+
 # Secrets
 .env
 .env.*
@@ -20,3 +23,6 @@ runs/
 
 # Claude Code personal overrides
 .claude/settings.local.json
+
+# Worktrees Claude Code makes for subagents
+.claude/worktrees/

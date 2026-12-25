@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parsePainting, polygonArea, validatePainting } from "../src/index.ts";
+import { filledArea, parsePainting, validatePainting } from "../src/index.ts";
 
 const fixtures = (kind: "valid" | "invalid") => {
   const dir = new URL(`./fixtures/${kind}/`, import.meta.url);
@@ -68,6 +68,28 @@ describe("polygon regions", () => {
     });
   });
 
+  it("accepts a region whose outline crosses itself", () => {
+    const bow = {
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+        { x: 1, y: 0 },
+        { x: 0, y: 1 },
+      ],
+    };
+    expect(filledArea(bow.points, "evenodd")).toBeCloseTo(0.5);
+    expect(validatePainting(withRegion(bow)).ok).toBe(true);
+  });
+
+  it("rejects an outline drawn twice, which the even-odd rule leaves empty", () => {
+    const once = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+    ];
+    expect(validatePainting(withRegion({ points: [...once, ...once] })).ok).toBe(false);
+  });
+
   it("rejects a region that mixes rectangle and polygon fields", () => {
     const mixed = {
       x: 0,
@@ -90,8 +112,8 @@ describe("polygon regions", () => {
       { x: 0.5, y: 0.5 },
       { x: 0, y: 0.5 },
     ];
-    expect(polygonArea(square)).toBeCloseTo(0.25);
-    expect(polygonArea([...square].reverse())).toBeCloseTo(0.25);
+    expect(filledArea(square, "evenodd")).toBeCloseTo(0.25);
+    expect(filledArea([...square].reverse(), "evenodd")).toBeCloseTo(0.25);
   });
 });
 
@@ -117,5 +139,67 @@ describe("parsePainting", () => {
   it("reports malformed JSON instead of throwing", () => {
     const r = parsePainting("{ not json");
     expect(r).toMatchObject({ ok: false, errors: [expect.stringMatching(/^invalid JSON/)] });
+  });
+});
+
+describe("errors about ops", () => {
+  const errorsOf = (...ops: unknown[]) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 0 },
+      layers: [{ id: "a", ops }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it("checks an op only against the kind it names", () => {
+    expect(errorsOf({ op: "scatter", size: 0.1, count: 3, palette: ["#000000"] })).toEqual([
+      "/layers/0/ops/0: must have required property 'shape'",
+    ]);
+  });
+
+  it("lists the ops there are when the name is unknown or missing", () => {
+    const message = expect.stringMatching(/^\/layers\/0\/ops\/0\/op: must be one of .*"scatter"/);
+    expect(errorsOf({ op: "spray" })).toEqual([message]);
+    expect(errorsOf({ color: "#000000" })).toEqual([message]);
+  });
+
+  it("does not offer text inside letters", () => {
+    const text = { op: "text", region: "r", text: "a", font: "sans", size: 0.1, color: "#000000" };
+    const [error] = errorsOf({ ...text, paint: [{ op: "text" }] });
+    expect(error).toContain("/paint/0/op: must be one of");
+    expect(error).not.toContain('"text"');
+  });
+
+  it("reports one broken op among many without filling the list", () => {
+    const broken = Array.from({ length: 15 }, () => ({ op: "fill" }));
+    expect(errorsOf(...broken, { op: "glaze", color: "#000000" })).toHaveLength(16);
+  });
+});
+
+describe("scatter shapes", () => {
+  const points = (...xy: [number, number][]) => xy.map(([x, y]) => ({ x, y }));
+  const bow = points([0, 0], [1, 1], [1, 0], [0, 1]);
+  const square = points([0, 0], [1, 0], [1, 1], [0, 1]);
+
+  it("measures what the nonzero rule paints", () => {
+    expect(filledArea(square, "nonzero")).toBeCloseTo(1);
+    expect(filledArea([...square].reverse(), "nonzero")).toBeCloseTo(1);
+    expect(filledArea(bow, "nonzero")).toBeCloseTo(0.5);
+    expect(filledArea([...square, ...square], "nonzero")).toBeCloseTo(1); // twice around paints it once
+    expect(filledArea(points([0, 0], [0.5, 0.5], [1, 1]), "nonzero")).toBeCloseTo(0);
+  });
+
+  it.each([
+    ["accepts an outline that crosses itself", bow, true],
+    ["rejects points on one line", points([0, 0], [0.5, 0.5], [1, 1]), false],
+  ])("%s", (_name, shape, ok) => {
+    const op = { op: "scatter", shape, size: 0.1, count: 3, palette: ["#000000"] };
+    const painting = {
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 0 },
+      layers: [{ id: "a", ops: [op] }],
+    };
+    expect(validatePainting(painting).ok).toBe(ok);
   });
 });

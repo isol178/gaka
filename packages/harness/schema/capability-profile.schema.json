@@ -19,10 +19,20 @@
     "model": { "type": "string", "minLength": 1 },
     "baseUrl": { "type": "string" },
     "apiKeyEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+    "googleCloud": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectEnv", "location"],
+      "properties": {
+        "projectEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "location": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+      }
+    },
     "vision": { "type": "boolean" },
     "imageTokensPerMegapixel": { "type": "number", "minimum": 0 },
     "imageTokensMinPerImage": { "type": "integer", "minimum": 0 },
     "contextTokens": { "type": "integer", "minimum": 1 },
+    "maxOutputTokens": { "type": "integer", "minimum": 1 },
     "pricing": {
       "type": "object",
       "additionalProperties": false,
@@ -31,6 +41,12 @@
         "inputPerMTok": { "type": "number", "minimum": 0 },
         "outputPerMTok": { "type": "number", "minimum": 0 }
       }
+    }
+  },
+  "dependentSchemas": {
+    "googleCloud": {
+      "properties": { "adapter": { "enum": ["anthropic", "google"] } },
+      "not": { "anyOf": [{ "required": ["apiKeyEnv"] }, { "required": ["baseUrl"] }] }
     }
   },
   "if": { "properties": { "adapter": { "const": "openai-compatible" } }, "required": ["adapter"] },

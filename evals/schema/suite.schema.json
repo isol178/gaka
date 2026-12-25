@@ -86,10 +86,60 @@
         },
         "condition": { "enum": ["A", "B", "C"] },
         "critic": { "type": "string", "default": "scripted" },
+        "painter": { "type": "string", "default": "scripted" },
         "canvas": { "$ref": "#/$defs/Canvas" },
         "maxIterations": { "type": "integer", "minimum": 1, "default": 5 },
         "maxRetries": { "type": "integer", "minimum": 0, "default": 2 },
         "imageTokenBudget": { "type": "integer", "minimum": 0, "default": 4000 },
+        "from": {
+          "type": "string",
+          "description": "An iteration file (iter-NN.json) to start from instead of a blank canvas, like gaka paint --from."
+        },
+        "note": {
+          "type": "string",
+          "description": "The person's instruction for the first revision of a branch (needs from)."
+        },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Notes a person sends during the run; all of them reach the first revision, like gaka note."
+        },
+        "style": {
+          "type": "string",
+          "description": "A style memo (the text of a GAKA.md) that goes to the Planner, the Painter and the Critic, like gaka paint --style."
+        },
+        "planReviews": {
+          "type": "array",
+          "description": "A person's answers to each plan shown before painting, in order, like gaka paint --approve-plan. Needs a cassette with planner turns.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["verdict"],
+            "properties": {
+              "verdict": { "enum": ["approve", "reject", "revise"] },
+              "note": { "type": "string", "description": "The change asked for (revise only)." }
+            }
+          }
+        },
+        "maxLayers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on the painting's layers, like gaka paint --max-layers. No cap when omitted."
+        },
+        "compare": {
+          "type": "boolean",
+          "description": "Ask the Critic to compare each revision with the version before it. The critic turns then hold two more replies per revision. Off when omitted."
+        },
+        "maxOps": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on ops across all layers, like gaka paint --max-ops. No cap when omitted."
+        },
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Spending limit, like gaka paint --budget-usd. Needs a priced painter or critic (scripted-priced)."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."
@@ -105,6 +155,7 @@
                 "target_score",
                 "budget",
                 "declined",
+                "plan_rejected",
                 "invalid_output",
                 "refused",
                 "error"
@@ -115,10 +166,33 @@
               "description": "Whether the session ended up with a valid plan (cassettes with planner turns)."
             },
             "iterations": { "type": "integer" },
+            "planRounds": {
+              "type": "integer",
+              "description": "How many plans the person was shown (planReviews)."
+            },
             "maxRetries": { "type": "integer" },
             "minFinalScore": { "type": "number" },
             "maxImageTokens": { "type": "integer" },
-            "imagesShownLast": { "type": "array", "items": { "type": "string" } }
+            "imagesShownLast": { "type": "array", "items": { "type": "string" } },
+            "comparisonLast": {
+              "enum": ["better", "worse", "tie", "failed", "none"],
+              "description": "How the last iteration compared with the version before it; none when they were not compared."
+            },
+            "painterImagesLast": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Images the Painter was shown for the last iteration."
+            },
+            "finalLayers": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Layer ids of the final painting, back to front."
+            },
+            "changedLayersLast": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Layers the last iteration changed, in painting order."
+            }
           }
         }
       }

@@ -18,20 +18,35 @@ export type Case =
       brief: string;
       cassette: string;
       condition: Condition;
+      painter?: string;
       critic?: string;
       canvas?: Canvas;
       maxIterations?: number;
       maxRetries?: number;
       imageTokenBudget?: number;
       targetScore?: number;
+      budgetUsd?: number;
+      from?: string;
+      note?: string;
+      notes?: string[];
+      style?: string;
+      maxLayers?: number;
+      maxOps?: number;
+      compare?: boolean;
+      planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
       expect: {
         status?: SessionStatus;
         planned?: boolean;
         iterations?: number;
+        planRounds?: number;
         maxRetries?: number;
         minFinalScore?: number;
         maxImageTokens?: number;
         imagesShownLast?: string[];
+        changedLayersLast?: string[];
+        finalLayers?: string[];
+        painterImagesLast?: string[];
+        comparisonLast?: string;
       };
     }
   | {

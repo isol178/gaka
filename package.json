@@ -8,7 +8,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "bootstrap": "pnpm install && uv sync --project observer && lefthook install",
+    "bootstrap": "pnpm install && pnpm fonts && uv sync --project observer && lefthook install",
+    "fonts": "tsx scripts/fetch-fonts.ts",
     "gen": "pnpm --filter @gaka/dsl gen",
     "gen:check": "pnpm gen && git diff --exit-code -- packages/dsl/src/types.gen.ts",
     "lint": "biome check .",

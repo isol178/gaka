@@ -48,13 +48,29 @@ export interface CapabilityProfile {
   model: string;
   baseUrl?: string;
   apiKeyEnv?: string;
+  /**
+   * Reach the model through Google Cloud's Agent Platform (formerly Vertex AI) instead of the
+   * provider's own API. Billed to the project; authenticated with Application Default Credentials,
+   * so it excludes apiKeyEnv. The location is fixed here because it changes the price.
+   */
+  googleCloud?: { projectEnv: string; location: string };
   vision: boolean;
   /** Image input cost scales with pixel count; the observer budgets per image size with this. */
   imageTokensPerMegapixel: number;
   /** Floor per image, for providers that bill small images at a flat rate (e.g. Gemini). */
   imageTokensMinPerImage?: number;
   contextTokens: number;
+  /**
+   * Output-token cap per reply, thinking included. Lower it to bound what one reply can cost.
+   * Unset: the adapter's default.
+   */
+  maxOutputTokens?: number;
   pricing: { inputPerMTok: number; outputPerMTok: number };
+}
+
+/** Env vars that must be set before the profile can be used. */
+export function requiredEnv(profile: CapabilityProfile): string[] {
+  return [profile.apiKeyEnv, profile.googleCloud?.projectEnv].filter((n) => n !== undefined);
 }
 
 /** Reads width/height from a PNG IHDR chunk (bytes 16..24). */

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Critic comparison of two versions",
+  "type": "object",
+  "required": ["better", "reason"],
+  "properties": {
+    "better": { "enum": ["first", "second", "same"] },
+    "reason": { "type": "string" }
+  }
+}

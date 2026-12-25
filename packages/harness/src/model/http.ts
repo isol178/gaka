@@ -56,13 +56,14 @@ export class OpenAICompatibleAdapter implements ModelAdapter {
         image_url: { url: `data:image/png;base64,${img.png.toString("base64")}` },
       })),
     ];
+    const maxOutput = req.maxOutputTokens ?? this.profile.maxOutputTokens;
     const body = {
       model: this.profile.model,
       messages: [
         { role: "system", content: req.system },
         { role: "user", content },
       ],
-      ...(req.maxOutputTokens ? { max_tokens: req.maxOutputTokens } : {}),
+      ...(maxOutput ? { max_tokens: maxOutput } : {}),
     };
     const json = (await postJson(
       `${this.baseUrl}/chat/completions`,

@@ -31,7 +31,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 | `schema` | deterministic | ディレクトリ内の DSL がすべて有効（または無効）か |
 | `render-determinism` | deterministic | 同じ DSL を2回描いてピクセルが一致するか |
 | `metrics` | deterministic | 観察指標（明度・彩度・エッジ密度など）が範囲内か |
-| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止も試せる |
+| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`budgetUsd` で予算での停止（単価のある `scripted-priced` を役に指定する）、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`maxLayers` と `maxOps` で絵の大きさの上限を付けられる。`expect.changedLayersLast` で最後の反復で描き直したレイヤーを、`expect.finalLayers` で完成した絵のレイヤーの並びを、`expect.painterImagesLast` で描き手に見せた画像を検査できる。`compare` で前の版との比較を有効にし（Critic の応答に、描き直し1回につき2件を足す）、`expect.comparisonLast` で結果を検査できる |
 | `live-session` | live | 描き手と批評役の組 × 観察条件 × 繰り返しの行列を回す |
 
 ### カセット（replay）
@@ -50,9 +50,9 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ### 実モデルの応答をカセットにする
 
-`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りも `stopReason` として残るので、リプレイでも同じところで止まる。
+`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りは `stopReason`、呼び出しの失敗は `error` として残るので、リプレイでも同じところで止まる。
 
-面白い挙動（再試行、拒否、計画どおりでないレイヤーなど）が出た実行は、カセットを `evals/cassettes/` にコピーし、`description` を書き直して `replay.json` にケースを足すと CI で守れるようになる。
+面白い挙動（再試行、拒否、計画どおりでないレイヤーなど）が出た実行は、カセットを `evals/cassettes/` にコピーし、`description` を書き直して `replay.json` にケースを足すと CI で守れるようになる。`gaka paint` は標準で前の版との比較をするので、`--no-compare` を付けずに描いた実行のケースには `"compare": true` を付ける。付けないと、比較の応答が次の講評として読まれて止まる。
 
 ## ライブ評価
 
@@ -71,7 +71,7 @@ GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `sui
 
 - `pairs` の各組に `planner` を書くと、その組は Planner 付きで回る。変種名は `planner>painter/critic/条件#回` になる
 - 各セル（描き手 / 批評役 / 観察条件）で、ループの最終スコアとは別に、`judge` に指定したモデルが最終画像を同じ基準で採点する（`judgeScore`）。ループ内の Critic に自分の結果を採点させると甘くなるため
-- 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン、費用（`config/models` の単価から計算）
+- 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン（観察条件の比較に使う `imageTokens` は Critic の分だけ。描き手の分は `painterImageTokens`）、費用（`config/models` の単価から計算）
 - `--max-cost-usd` を超えると、それ以降の実行は始めずにスキップとして記録する。API キーがない組もスキップになる
 - ライブ評価はゲートしない。`evals/baselines/<suite>.json` との差をレポートに出し、人が判断する
 - 結果を基準として受け入れるときは `pnpm eval:live --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）

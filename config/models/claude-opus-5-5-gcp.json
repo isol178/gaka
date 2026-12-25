@@ -1,0 +1,12 @@
+{
+  "$schema": "../../packages/harness/schema/capability-profile.schema.json",
+  "id": "claude-opus-5-5-gcp",
+  "adapter": "anthropic",
+  "model": "claude-opus-5-5",
+  "googleCloud": { "projectEnv": "GOOGLE_CLOUD_PROJECT", "location": "global" },
+  "vision": true,
+  "imageTokensPerMegapixel": 1334,
+  "contextTokens": 1000000,
+  "maxOutputTokens": 128000,
+  "pricing": { "inputPerMTok": 4, "outputPerMTok": 20 }
+}

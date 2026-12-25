@@ -7,6 +7,8 @@ import {
   OpenAIAdapter,
   OpenAICompatibleAdapter,
   parseProfile,
+  requiredEnv,
+  type SdkOptions,
 } from "../src/index.ts";
 import { profile, profiles } from "./helpers.ts";
 
@@ -22,7 +24,7 @@ function fetchReturning(body: unknown) {
   );
 }
 
-function sentBody(fetch: ReturnType<typeof fetchReturning>) {
+function sentBody(fetch: ReturnType<typeof fetchReturning | typeof anthropicFetch>) {
   const [url, init] = fetch.mock.calls[0] ?? [];
   return {
     url: String(url),
@@ -43,6 +45,32 @@ const anthropicMessage = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** Answers like the Messages API: server-sent events when the request asks to stream. */
+function anthropicFetch(message: ReturnType<typeof anthropicMessage>) {
+  return vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    if (JSON.parse(String(init?.body)).stream !== true) {
+      return new Response(JSON.stringify(message), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    const { content, stop_reason, stop_sequence, usage } = message;
+    const events = [
+      { type: "message_start", message: { ...message, content: [], stop_reason: null } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: content[0]?.text },
+      },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason, stop_sequence }, usage },
+      { type: "message_stop" },
+    ];
+    const body = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  });
+}
+
 const openaiCompletion = (finish: string) => ({
   id: "c1",
   object: "chat.completion",
@@ -52,15 +80,24 @@ const openaiCompletion = (finish: string) => ({
   usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
 });
 
+const { maxOutputTokens: _claudeCap, ...claudeProfile } = profile("claude-opus-5-5");
 const openaiProfile = parseProfile({
-  ...profile("claude-opus-5-5"),
+  ...claudeProfile,
   id: "openai-test",
   adapter: "openai",
   model: "gpt-test",
   apiKeyEnv: "OPENAI_API_KEY",
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Stands in for Application Default Credentials so tests never look for real ones. */
+const googleAuthClient = {
+  getRequestHeaders: async () => new Headers({ authorization: "Bearer adc" }),
+} as unknown as NonNullable<SdkOptions["googleAuthClient"]>;
 
 describe("capability profiles", () => {
   it("every config/models/*.json is valid and named after its id", () => {
@@ -91,7 +128,7 @@ describe("capability profiles", () => {
 
 describe("AnthropicAdapter (SDK)", () => {
   it("sends images before text through the Messages API and maps usage", async () => {
-    const fetch = fetchReturning(anthropicMessage());
+    const fetch = anthropicFetch(anthropicMessage());
     const a = new AnthropicAdapter(profile("claude-opus-5-5"), {
       env: { ANTHROPIC_API_KEY: "k" },
       fetch,
@@ -119,12 +156,27 @@ describe("AnthropicAdapter (SDK)", () => {
     ["model_context_window_exceeded", "max_tokens"],
     ["refusal", "refusal"],
   ])("maps stop_reason %s to %s", async (stop, expected) => {
-    const fetch = fetchReturning(anthropicMessage({ stop_reason: stop }));
+    const fetch = anthropicFetch(anthropicMessage({ stop_reason: stop }));
     const a = new AnthropicAdapter(profile("claude-opus-5-5"), {
       env: { ANTHROPIC_API_KEY: "k" },
       fetch,
     });
     expect((await a.complete({ system: "", prompt: "" })).stopReason).toBe(expected);
+  });
+
+  it("streams only when the output cap is high, and defaults to 16,000 tokens", async () => {
+    const { maxOutputTokens, ...uncapped } = profile("claude-opus-5-5");
+    expect(maxOutputTokens).toBe(128_000);
+    for (const [p, max, stream] of [
+      [profile("claude-opus-5-5"), 128_000, true],
+      [uncapped, 16_000, undefined],
+    ] as const) {
+      const fetch = anthropicFetch(anthropicMessage());
+      const a = new AnthropicAdapter(p, { env: { ANTHROPIC_API_KEY: "k" }, fetch });
+      expect((await a.complete({ system: "", prompt: "p" })).text).toBe("{}");
+      expect(sentBody(fetch).body.max_tokens).toBe(max);
+      expect(sentBody(fetch).body.stream).toBe(stream);
+    }
   });
 
   it("fails fast when the API key env var is missing", () => {
@@ -257,6 +309,107 @@ describe("GoogleAdapter (SDK)", () => {
       fetch,
     });
     expect((await g.complete({ system: "", prompt: "" })).stopReason).toBe("refusal");
+  });
+});
+
+describe("Google Cloud Agent Platform", () => {
+  const env = { GOOGLE_CLOUD_PROJECT: "proj" };
+
+  it("sends Claude requests to the project's global endpoint without the Anthropic key", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "prepaid");
+    const fetch = anthropicFetch(anthropicMessage());
+    const a = new AnthropicAdapter(profile("claude-opus-5-5-gcp"), {
+      env,
+      fetch,
+      googleAuthClient,
+    });
+    const res = await a.complete({ system: "s", prompt: "p", images: [{ label: "full", png }] });
+    const sent = sentBody(fetch);
+    expect(sent.url).toBe(
+      "https://aiplatform.googleapis.com/v1/projects/proj/locations/global/publishers/anthropic/models/claude-opus-5-5:streamRawPredict",
+    );
+    expect(sent.headers.get("authorization")).toBe("Bearer adc");
+    expect(sent.headers.has("x-api-key")).toBe(false);
+    expect(sent.body.system).toBe("s");
+    expect(res).toEqual({
+      text: "{}",
+      stopReason: "end",
+      usage: { inputTokens: 10, outputTokens: 2, imageTokens: 1334 },
+    });
+  });
+
+  it("sends Gemini requests to the project's global endpoint without the Gemini key", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "prepaid");
+    const fetch = fetchReturning(geminiResponse("STOP"));
+    const g = new GoogleAdapter(profile("gemini-4-carbon-gcp"), { env, fetch, googleAuthClient });
+    const res = await g.complete({ system: "s", prompt: "p", images: [{ label: "full", png }] });
+    const sent = sentBody(fetch);
+    expect(sent.url).toMatch(
+      /^https:\/\/aiplatform\.googleapis\.com\/.*projects\/proj\/locations\/global\/publishers\/google\/models\/gemini-4-carbon:generateContent$/,
+    );
+    expect(sent.headers.get("authorization")).toBe("Bearer adc");
+    expect(sent.headers.has("x-goog-api-key")).toBe(false);
+    expect(res).toEqual({
+      text: "{}",
+      stopReason: "end",
+      usage: { inputTokens: 7, outputTokens: 7, imageTokens: 437 },
+    });
+  });
+
+  it("keeps API-key profiles on the Gemini API when the shell selects Agent Platform", async () => {
+    vi.stubEnv("GOOGLE_GENAI_USE_ENTERPRISE", "true");
+    const fetch = fetchReturning(geminiResponse("STOP"));
+    const g = new GoogleAdapter(profile("gemini-4-carbon"), {
+      env: { GEMINI_API_KEY: "k" },
+      fetch,
+    });
+    await g.complete({ system: "", prompt: "p" });
+    expect(sentBody(fetch).url).toContain("generativelanguage.googleapis.com");
+  });
+
+  it.each(["claude-opus-5-5-gcp", "gemini-4-carbon-gcp"])(
+    "%s fails fast when the project env var is missing",
+    (id) => {
+      expect(requiredEnv(profile(id))).toEqual(["GOOGLE_CLOUD_PROJECT"]);
+      expect(() => createAdapter(profile(id), {})).toThrow(/GOOGLE_CLOUD_PROJECT/);
+    },
+  );
+
+  it.each([
+    { apiKeyEnv: "ANTHROPIC_API_KEY" },
+    { baseUrl: "https://example.com" },
+    { adapter: "openai" },
+  ])("rejects a profile that combines googleCloud with %o", (extra) => {
+    expect(() => parseProfile({ ...profile("claude-opus-5-5-gcp"), ...extra })).toThrow(
+      /invalid capability profile/,
+    );
+  });
+});
+
+describe("maxOutputTokens in a profile", () => {
+  it("caps replies from every other adapter, which leave it unset by default", async () => {
+    const cap = { maxOutputTokens: 5000 };
+    const openai = fetchReturning(openaiCompletion("stop"));
+    await new OpenAIAdapter(
+      { ...openaiProfile, ...cap },
+      { env: { OPENAI_API_KEY: "k" }, fetch: openai },
+    ).complete({ system: "", prompt: "" });
+    expect(sentBody(openai).body.max_completion_tokens).toBe(5000);
+
+    const google = fetchReturning(geminiResponse("STOP"));
+    await new GoogleAdapter(
+      { ...profile("gemini-4-carbon"), ...cap },
+      { env: { GEMINI_API_KEY: "k" }, fetch: google },
+    ).complete({ system: "", prompt: "" });
+    expect(sentBody(google).body.generationConfig.maxOutputTokens).toBe(5000);
+
+    const local = fetchReturning(openaiCompletion("stop"));
+    vi.stubGlobal("fetch", local);
+    await new OpenAICompatibleAdapter({ ...profile("local-ollama"), ...cap }, {}).complete({
+      system: "",
+      prompt: "",
+    });
+    expect(sentBody(local).body.max_tokens).toBe(5000);
   });
 });
 

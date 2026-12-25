@@ -1,9 +1,13 @@
 // Recap: a short, human-readable account of one run, built only from its SessionRecord.
 // No model is called, so a recap costs nothing and the same record always gives the same text.
 import type { Painting } from "@gaka/dsl";
+import type { LineageStep } from "./branch.ts";
+import { COMPARISON_LABEL } from "./compare.ts";
 import {
   changedLayers,
   type IterationRecord,
+  removedLayers,
+  reorderedLayers,
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
@@ -15,6 +19,11 @@ export interface RecapOptions {
   costUsd?: number;
   /** The error message when the session aborted. */
   error?: string;
+  /**
+   * The runs this one branched from, nearest first (see lineage()). Without it, only the record's
+   * own parent is shown.
+   */
+  lineage?: LineageStep[];
 }
 
 const STATUS_LABEL: Record<SessionStatus, string> = {
@@ -23,6 +32,7 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   target_score: "目標点に届いて終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
+  plan_rejected: "計画を却下して終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -58,6 +68,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     `- 反復: ${iterations.length} 回`,
     `- 観察条件: ${record.observation}`,
   );
+  if (record.style) out.push(`- 画風メモ: \`${record.style.source}\``);
   if (opts.models) {
     const m = opts.models;
     out.push(
@@ -71,7 +82,21 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push(`- 予算: $${limits.budgetUsd} のうち $${limits.spentUsd.toFixed(4)} を使用`);
   }
   if (limits?.targetScore !== undefined) out.push(`- 目標点: ${limits.targetScore}`);
+  if (limits?.maxLayers !== undefined) out.push(`- レイヤー数の上限: ${limits.maxLayers}`);
+  if (limits?.maxOps !== undefined) out.push(`- 命令数の上限: ${limits.maxOps}`);
   out.push("");
+
+  const line: LineageStep[] = opts.lineage ?? (record.parent ? [record.parent] : []);
+  if (line.length > 0) {
+    out.push("## 系統", "");
+    line.forEach((step, n) => {
+      const label = n === 0 ? "出発点" : `${n + 1} つ前`;
+      const score = step.score !== undefined ? `（${step.score} 点）` : "";
+      const note = step.note !== undefined ? `。指示: ${cell(step.note)}` : "";
+      out.push(`- ${label}: \`${step.run}\` の反復 ${step.iteration}${score}${note}`);
+    });
+    out.push("");
+  }
 
   if (record.decisions && record.decisions.length > 0) {
     out.push("## 構図の大きな変更", "");
@@ -82,6 +107,15 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       out.push(
         `- 反復 ${d.iteration} の前: ${who}。${cell(d.reasons.join("、"))}。指示: ${cell(fixes)}`,
       );
+    }
+    out.push("");
+  }
+
+  const noted = iterations.filter((it) => it.notes && it.notes.length > 0);
+  if (noted.length > 0) {
+    out.push("## 途中で入った指示", "");
+    for (const it of noted) {
+      for (const n of it.notes ?? []) out.push(`- 反復 ${it.index}: ${cell(n.text)}`);
     }
     out.push("");
   }
@@ -99,22 +133,57 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("");
   }
 
+  if (record.planReviews && record.planReviews.length > 0) {
+    out.push("## 計画の承認", "");
+    for (const r of record.planReviews) {
+      const what =
+        r.verdict === "approve"
+          ? "承認"
+          : r.verdict === "reject"
+            ? "却下"
+            : `修正を依頼: ${cell(r.note ?? "")}`;
+      out.push(`- ${r.round} 版目: ${what}`);
+    }
+    const last = record.planReviews.at(-1);
+    if (record.status === "plan_rejected" && last?.verdict === "revise") {
+      out.push("- 作り直しの上限に達したので、描かずに終えました");
+    }
+    out.push("");
+  }
+
   if (iterations.length > 0) {
     out.push("## 反復ごと", "");
     out.push("| 反復 | 点数 | 描いたレイヤー | 再試行 | 見せた画像 | 次への指示 |");
     out.push("|---|---|---|---|---|---|");
     let prev: Painting | undefined;
     for (const it of iterations) {
-      const layers = changedLayers(prev, it.painting);
+      const removed = removedLayers(prev, it.painting);
+      const layers =
+        (changedLayers(prev, it.painting).join(", ") || "なし") +
+        (reorderedLayers(prev, it.painting) ? "（並べ替えあり）" : "") +
+        (removed.length > 0 ? `（消した: ${removed.join(", ")}）` : "");
       const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
       out.push(
-        `| ${it.index} | ${it.critique.score} | ${cell(layers.join(", "))} | ${retries} | ${cell(
+        `| ${it.index} | ${it.critique.score} | ${cell(layers)} | ${retries} | ${cell(
           it.imagesShown.join(", "),
         )} | ${cell(nextStep(it))} |`,
       );
       prev = it.painting;
     }
     out.push("");
+
+    const compared = iterations.filter((it) => it.comparison !== undefined);
+    if (compared.length > 0) {
+      out.push("## 前の版との比較", "");
+      out.push("順番を入れ替えて2回比べ、答えが割れたら引き分けとする。", "");
+      for (const it of compared) {
+        const c = it.comparison;
+        if (c === undefined) continue;
+        const why = c.error ?? (c.votes.map((v) => v.reason).join(" / ") || "絵は前の版と同じ");
+        out.push(`- 反復 ${it.index}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
+      }
+      out.push("");
+    }
 
     out.push("## 描き進め", "");
     for (const it of iterations) {

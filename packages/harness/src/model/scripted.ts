@@ -11,6 +11,8 @@ export interface ScriptedTurn {
   usage?: { inputTokens?: number; outputTokens?: number };
   /** Omitted for a normal end of reply. Recorded so refusals and cut-off replies replay faithfully. */
   stopReason?: "max_tokens" | "refusal" | "other";
+  /** Set when the call failed instead of returning a reply; the replay throws this message. */
+  error?: string;
 }
 
 /**
@@ -34,6 +36,7 @@ export class ScriptedAdapter implements ModelAdapter {
     if (turn === undefined) {
       throw new Error(`scripted adapter '${this.profile.id}' ran out of turns at #${this.cursor}`);
     }
+    if (turn.error !== undefined) throw new Error(turn.error);
     const chunk = this.opts.streamChunkChars;
     if (chunk !== undefined && chunk > 0 && req.onText !== undefined) {
       for (let i = 0; i < turn.text.length; i += chunk) req.onText(turn.text.slice(i, i + chunk));

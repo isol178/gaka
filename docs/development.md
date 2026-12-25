@@ -13,7 +13,9 @@ corepack enable
 pnpm bootstrap
 ```
 
-`pnpm bootstrap` は `pnpm install`、`uv sync --project observer`、`lefthook install` を順に実行する。
+`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
+
+`pnpm fonts` は、文字の描画に使う4つのフォント（約16MB）を `packages/renderer/fonts/` に取得する。リポジトリに入れると履歴が重くなるので、git の対象から外している。取得元の版とハッシュ値は `scripts/fetch-fonts.ts` に固定してあり、違うファイルなら止まる。フォントがないまま文字を描こうとすると、OS のフォントで代用せずにエラーにする。
 
 ## よく使うコマンド
 
@@ -23,6 +25,7 @@ pnpm bootstrap
 | `pnpm check:fast` | Biome、tsc、Ruff だけ |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | TypeScript のテスト |
 | `pnpm py:test` / `pnpm py:lint` / `pnpm py:typecheck` | Python（observer）の検査 |
+| `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
 | `pnpm eval:live --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
@@ -62,12 +65,28 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
 
 個人用の上書きは `.claude/settings.local.json` に書く（git の管理外）。
 
+## Google Cloud の Agent Platform で使う
+
+末尾が `-gcp` のプロファイルは、Claude も Gemini も Agent Platform（旧 Vertex AI）を通して呼ぶ。料金は Google Cloud プロジェクトの請求先に従量課金され、`ANTHROPIC_API_KEY` と `GEMINI_API_KEY` は使わない。
+
+1. 課金を有効にしたプロジェクトで Agent Platform の API を有効にする: `gcloud services enable aiplatform.googleapis.com --project <プロジェクト ID>`
+2. 呼び出すアカウントに `roles/aiplatform.user`（Agent Platform User）を付ける
+3. Claude を使うなら、[Model Garden](https://cloud.google.com/model-garden) で使うモデルを有効にし、規約に同意する
+4. ローカルの認証情報（Application Default Credentials）を用意する: `gcloud auth application-default login`
+5. `.env` の `GOOGLE_CLOUD_PROJECT` にプロジェクト ID を書く
+
+リージョンはプロファイルの `googleCloud.location` で決まる。既定は `global`。`us` や `eu` などに変えると単価が 10% 上がるので、`pricing` も合わせて直す。
+
+`evals-live.yml` は Google Cloud の認証に対応していない。CI のライブ評価では API キーのプロファイルを使う。
+
 ## 新しいモデルを追加する
 
 1. `config/models/<id>.json` に能力プロファイルを書く（スキーマは `packages/harness/schema/capability-profile.schema.json`）
    - `adapter` は、Anthropic なら `anthropic`、OpenAI なら `openai`、Google なら `google`（いずれも公式 SDK）。自前の SDK を持たない OpenAI 互換サーバー（Ollama、vLLM、llama.cpp など）は `openai-compatible` と `baseUrl`（HTTP で接続）
    - 公式 SDK のある別のプロバイダーを足すときは、`packages/harness/src/model/sdk.ts` にアダプターを足し、スキーマの `adapter` に値を追加する（ADR 0003）
+   - Agent Platform を通すときは、`adapter` を `anthropic` か `google` にし、`apiKeyEnv` の代わりに `googleCloud`（`projectEnv` と `location`）を書く。`apiKeyEnv`、`baseUrl` とは併用できない
    - `pricing` は提供元の料金表の値を書く（費用の集計と、ライブ評価の費用ガードに使う）
+   - 1回の応答の上限（思考を含む出力トークン数）は `maxOutputTokens` に書く。省くと、Anthropic は 16,000、ほかは提供元の既定になる
    - 画像のトークン単価は `imageTokensPerMegapixel` に書く。小さい画像を一律の料金で数える提供元（Gemini は 1枚 258 トークン）は `imageTokensMinPerImage` も書く
    - 画像を読めないモデルは `vision: false`。Critic に使うと数値だけの観察に切り替わる
 2. `pnpm test` でプロファイルの検証が通ることを確かめる

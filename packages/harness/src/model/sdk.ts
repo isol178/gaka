@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { AnthropicVertex, type ClientOptions as VertexOptions } from "@anthropic-ai/vertex-sdk";
 import { FinishReason, GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import {
@@ -22,25 +23,49 @@ function requireKey(profile: CapabilityProfile, env: NodeJS.ProcessEnv): string 
   return key;
 }
 
+/** Project and location for a profile that goes through Agent Platform. */
+function requireGoogleCloud(
+  profile: CapabilityProfile,
+  env: NodeJS.ProcessEnv,
+): { project: string; location: string } | undefined {
+  if (profile.googleCloud === undefined) return undefined;
+  const { projectEnv, location } = profile.googleCloud;
+  const project = env[projectEnv];
+  if (!project) throw new Error(`profile '${profile.id}' needs env ${projectEnv}`);
+  return { project, location };
+}
+
 export interface SdkOptions {
   env?: NodeJS.ProcessEnv;
   /** Injected for tests; production uses the global fetch. */
   fetch?: typeof fetch;
+  /** Injected for tests; production uses Application Default Credentials. */
+  googleAuthClient?: NonNullable<VertexOptions["authClient"]>;
 }
 
+const ANTHROPIC_DEFAULT_OUTPUT = 16_000;
+
 export class AnthropicAdapter implements ModelAdapter {
-  private readonly client: Anthropic;
+  private readonly client: Pick<Anthropic, "messages"> | Pick<AnthropicVertex, "messages">;
 
   constructor(
     readonly profile: CapabilityProfile,
     opts: SdkOptions = {},
   ) {
     const env = opts.env ?? process.env;
-    this.client = new Anthropic({
-      apiKey: requireKey(profile, env),
-      ...(profile.baseUrl ? { baseURL: profile.baseUrl } : {}),
-      ...(opts.fetch ? { fetch: opts.fetch } : {}),
-    });
+    const cloud = requireGoogleCloud(profile, env);
+    this.client = cloud
+      ? new AnthropicVertex({
+          projectId: cloud.project,
+          region: cloud.location,
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+          ...(opts.googleAuthClient ? { authClient: opts.googleAuthClient } : {}),
+        })
+      : new Anthropic({
+          apiKey: requireKey(profile, env),
+          ...(profile.baseUrl ? { baseURL: profile.baseUrl } : {}),
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        });
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
@@ -48,7 +73,7 @@ export class AnthropicAdapter implements ModelAdapter {
     // would mislabel results. A refusal is surfaced as stopReason "refusal" instead.
     const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: this.profile.model,
-      max_tokens: req.maxOutputTokens ?? 16_000,
+      max_tokens: req.maxOutputTokens ?? this.profile.maxOutputTokens ?? ANTHROPIC_DEFAULT_OUTPUT,
       system: req.system,
       messages: [
         {
@@ -68,12 +93,13 @@ export class AnthropicAdapter implements ModelAdapter {
       ],
     };
     // With onText, the same request is streamed and the final message is read at the end, so the
-    // response is the same either way; only the pieces of text arrive earlier.
+    // response is the same either way; only the pieces of text arrive earlier. A high output cap
+    // is streamed too: the SDK refuses to wait for a reply that could take over 10 minutes.
     let res: Anthropic.Message;
-    if (req.onText !== undefined) {
-      const onText = req.onText;
+    const onText = req.onText;
+    if (onText !== undefined || params.max_tokens > ANTHROPIC_DEFAULT_OUTPUT) {
       const stream = this.client.messages.stream(params);
-      stream.on("text", (delta) => onText(delta));
+      if (onText !== undefined) stream.on("text", (delta) => onText(delta));
       res = await stream.finalMessage();
     } else {
       res = await this.client.messages.create(params);
@@ -115,9 +141,10 @@ export class OpenAIAdapter implements ModelAdapter {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const maxOutput = req.maxOutputTokens ?? this.profile.maxOutputTokens;
     const res = await this.client.chat.completions.create({
       model: this.profile.model,
-      ...(req.maxOutputTokens ? { max_completion_tokens: req.maxOutputTokens } : {}),
+      ...(maxOutput ? { max_completion_tokens: maxOutput } : {}),
       messages: [
         { role: "system", content: req.system },
         {
@@ -169,8 +196,18 @@ export class GoogleAdapter implements ModelAdapter {
     opts: SdkOptions = {},
   ) {
     const env = opts.env ?? process.env;
+    const cloud = requireGoogleCloud(profile, env);
     this.client = new GoogleGenAI({
-      apiKey: requireKey(profile, env),
+      // An explicit project makes the SDK ignore GEMINI_API_KEY / GOOGLE_API_KEY in the environment.
+      ...(cloud
+        ? {
+            enterprise: true,
+            ...cloud,
+            ...(opts.googleAuthClient
+              ? { googleAuthOptions: { authClient: opts.googleAuthClient } }
+              : {}),
+          }
+        : { enterprise: false, apiKey: requireKey(profile, env) }),
       httpOptions: {
         ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}),
         ...(opts.fetch ? { fetch: opts.fetch } : {}),
@@ -179,6 +216,7 @@ export class GoogleAdapter implements ModelAdapter {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const maxOutput = req.maxOutputTokens ?? this.profile.maxOutputTokens;
     const res = await this.client.models.generateContent({
       model: this.profile.model,
       contents: [
@@ -194,7 +232,7 @@ export class GoogleAdapter implements ModelAdapter {
       ],
       config: {
         systemInstruction: req.system,
-        ...(req.maxOutputTokens ? { maxOutputTokens: req.maxOutputTokens } : {}),
+        ...(maxOutput ? { maxOutputTokens: maxOutput } : {}),
       },
     });
     const finish = res.candidates?.[0]?.finishReason;

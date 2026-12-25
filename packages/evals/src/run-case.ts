@@ -3,11 +3,17 @@ import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
   type CapabilityProfile,
+  changedLayers,
+  checkStyle,
   costUsd,
   createAdapter,
+  loadStart,
   type ModelAdapter,
   observe,
+  type PlanVerdict,
+  REPO_ROOT,
   RecordingAdapter,
+  requiredEnv,
   runSession,
   ScriptedAdapter,
   type ScriptedTurn,
@@ -56,7 +62,7 @@ function loadPainting(path: string) {
 
 /** Env vars the profiles need that are not set. Checked up front so a missing key is a skip, not a failure. */
 function missingEnv(ctx: RunContext, ...profiles: CapabilityProfile[]): string[] {
-  return profiles.map((p) => p.apiKeyEnv).filter((k): k is string => !!k && !ctx.env[k]);
+  return [...new Set(profiles.flatMap(requiredEnv))].filter((k) => !ctx.env[k]);
 }
 
 function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
@@ -77,6 +83,7 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
       record.usage.painter.outputTokens +
       record.usage.critic.outputTokens,
     imageTokens: record.usage.critic.imageTokens,
+    painterImageTokens: record.usage.painter.imageTokens,
     planned: record.plan !== undefined,
   };
 }
@@ -132,10 +139,32 @@ async function runOne(
         painter: ScriptedTurn[];
         critic: ScriptedTurn[];
       };
+      const start =
+        c.from === undefined
+          ? undefined
+          : loadStart(repoPath(c.from), {
+              base: REPO_ROOT,
+              ...(c.note !== undefined ? { note: c.note } : {}),
+            });
+      const style =
+        c.style === undefined
+          ? undefined
+          : checkStyle({ source: `${c.id} (suite)`, text: c.style });
+      const limits = {
+        ...(c.targetScore !== undefined ? { targetScore: c.targetScore } : {}),
+        ...(c.budgetUsd !== undefined ? { budgetUsd: c.budgetUsd } : {}),
+        ...(c.maxLayers !== undefined ? { maxLayers: c.maxLayers } : {}),
+        ...(c.maxOps !== undefined ? { maxOps: c.maxOps } : {}),
+      };
       const record = await runSession({
         brief: c.brief,
-        canvas: c.canvas ?? { width: 256, height: 192, seed: 42 },
-        painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
+        canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
+        ...(start ? { from: start.from } : {}),
+        ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
+        ...(style ? { style } : {}),
+        ...(c.compare !== undefined ? { compare: c.compare } : {}),
+        ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
+        painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
           ? { planner: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.planner) }
@@ -144,7 +173,7 @@ async function runOne(
         maxRetries: c.maxRetries ?? 2,
         observation: c.condition,
         imageTokenBudget: c.imageTokenBudget ?? 4000,
-        ...(c.targetScore !== undefined ? { limits: { targetScore: c.targetScore } } : {}),
+        ...(Object.keys(limits).length > 0 ? { limits } : {}),
       });
       const metrics = sessionMetrics(record);
       const e = c.expect;
@@ -153,10 +182,16 @@ async function runOne(
         if (!ok) errors.push(msg);
       };
       if (e.status) check(record.status === e.status, `status ${record.status} != ${e.status}`);
+      if (style) check(record.style?.text === style.text, "the style memo was not recorded");
       if (e.planned !== undefined)
         check(
           (record.plan !== undefined) === e.planned,
           `planned ${record.plan !== undefined} != ${e.planned}`,
+        );
+      if (e.planRounds !== undefined)
+        check(
+          (record.planReviews?.length ?? 0) === e.planRounds,
+          `planRounds ${record.planReviews?.length ?? 0} != ${e.planRounds}`,
         );
       if (e.iterations !== undefined)
         check(
@@ -178,6 +213,33 @@ async function runOne(
           Number(metrics.imageTokens) <= e.maxImageTokens,
           `imageTokens ${metrics.imageTokens} > ${e.maxImageTokens}`,
         );
+      if (e.comparisonLast !== undefined) {
+        const verdict = record.iterations.at(-1)?.comparison?.verdict ?? "none";
+        check(verdict === e.comparisonLast, `comparison ${verdict} != ${e.comparisonLast}`);
+      }
+      if (e.painterImagesLast) {
+        const shown = record.iterations.at(-1)?.painterImages ?? [];
+        check(
+          JSON.stringify(shown) === JSON.stringify(e.painterImagesLast),
+          `painterImages ${JSON.stringify(shown)} != ${JSON.stringify(e.painterImagesLast)}`,
+        );
+      }
+      if (e.finalLayers) {
+        const ids = record.finalPainting?.layers.map((l) => l.id) ?? [];
+        check(
+          JSON.stringify(ids) === JSON.stringify(e.finalLayers),
+          `finalLayers ${JSON.stringify(ids)} != ${JSON.stringify(e.finalLayers)}`,
+        );
+      }
+      if (e.changedLayersLast) {
+        const last = record.iterations.at(-1)?.painting;
+        const before = record.iterations.at(-2)?.painting ?? start?.from.painting;
+        const changed = last === undefined ? [] : changedLayers(before, last);
+        check(
+          JSON.stringify(changed) === JSON.stringify(e.changedLayersLast),
+          `changedLayers ${JSON.stringify(changed)} != ${JSON.stringify(e.changedLayersLast)}`,
+        );
+      }
       if (e.imagesShownLast) {
         const shown = record.iterations.at(-1)?.imagesShown ?? [];
         check(
@@ -298,6 +360,33 @@ async function runOne(
       return out;
     }
   }
+}
+
+/** A person who answers each plan with the next scripted verdict. Running out is a suite error. */
+function scriptedPlanReviews(
+  answers: { verdict: "approve" | "reject" | "revise"; note?: string }[],
+): () => Promise<PlanVerdict> {
+  let next = 0;
+  return async () => {
+    const a = answers[next++];
+    if (a === undefined) throw new Error("planReviews ran out before the plan was approved");
+    return a.verdict === "revise"
+      ? { verdict: "revise", note: a.note ?? "" }
+      : { verdict: a.verdict };
+  };
+}
+
+/** An inbox that hands every note over at the first read, as if sent before the first revision. */
+function scriptedNotes(texts: string[]): () => { text: string; at: string }[] {
+  let given = false;
+  return () => {
+    if (given) return [];
+    given = true;
+    return texts.map((text, n) => ({
+      text,
+      at: `2026-01-01T00:00:${String(n).padStart(2, "0")}Z`,
+    }));
+  };
 }
 
 export async function runCase(c: Case, ctx: RunContext): Promise<CaseResult[]> {

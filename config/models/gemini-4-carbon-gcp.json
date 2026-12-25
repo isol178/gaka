@@ -1,0 +1,12 @@
+{
+  "$schema": "../../packages/harness/schema/capability-profile.schema.json",
+  "id": "gemini-4-carbon-gcp",
+  "adapter": "google",
+  "model": "gemini-4-carbon",
+  "googleCloud": { "projectEnv": "GOOGLE_CLOUD_PROJECT", "location": "global" },
+  "vision": true,
+  "imageTokensPerMegapixel": 437,
+  "imageTokensMinPerImage": 258,
+  "contextTokens": 1048576,
+  "pricing": { "inputPerMTok": 4, "outputPerMTok": 20 }
+}

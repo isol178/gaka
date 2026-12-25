@@ -1,29 +1,45 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractJson, type Layer, type Painting, validatePainting } from "@gaka/dsl";
-import { renderPainting } from "@gaka/renderer/node";
+import { isDeepStrictEqual } from "node:util";
+import { extractJson, type Layer, type Op, type Painting, validatePainting } from "@gaka/dsl";
+import { registerFonts, renderPainting, textErrors, textReport } from "@gaka/renderer/node";
+import { type Comparison, type ComparisonVote, parseVote, verdictOf } from "./compare.ts";
 import { type Critique, parseCritique } from "./critique.ts";
 import {
   addUsage,
   costUsd,
+  estimateImageTokens,
+  type ImageInput,
   type ModelAdapter,
   type ModelRequest,
   type Usage,
   ZERO_USAGE,
 } from "./model/types.ts";
-import { type ObservationCondition, observe } from "./observe.ts";
+import type { PersonNote } from "./notes.ts";
+import { type Observation, type ObservationCondition, observe, painterView } from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
+  cleanVerdict,
+  MAX_PLAN_REVISIONS,
+  type PlanReview,
+  type PlanReviewRound,
+  type PlanVerdict,
+} from "./plan-review.ts";
+import {
+  COMPARE_SYSTEM,
   CRITIC_SYSTEM,
+  comparePrompt,
   criticPrompt,
   PAINTER_SYSTEM,
   PLANNER_SYSTEM,
   painterFirstPrompt,
   painterRevisePrompt,
   plannerPrompt,
+  plannerRevisePrompt,
   retryPrompt,
 } from "./prompts.ts";
 import { partialPainting } from "./stream.ts";
+import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -32,14 +48,14 @@ export interface SessionConfig {
   critic: ModelAdapter;
   /**
    * Optional Planner (concept section 8). When set, it is called once before painting; its plan
-   * fixes the layer ids, guides the Painter's palette and gives the Critic its completion criteria.
+   * sets the first painting's layers (revisions may add more), guides the Painter's palette and gives the Critic its completion criteria.
    */
   planner?: ModelAdapter;
   maxIterations: number;
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
   observation: ObservationCondition;
-  /** Image-token budget per critic call (concept section 10). */
+  /** Image-token budget per call to the Critic or the Painter (concept section 10). */
   imageTokenBudget: number;
   /** When set, every iteration's DSL, render and critique is written here for rewind/inspection. */
   outDir?: string;
@@ -60,9 +76,67 @@ export interface SessionConfig {
    * are only recorded, which is how an unattended run behaves.
    */
   approve?: (change: LargeChange) => Promise<boolean>;
+  /**
+   * Start from an iteration of an earlier run instead of a blank canvas (roadmap item 4). The
+   * Planner is not asked: the layers of the earlier plan, if any, must still stay. `canvas` should be the
+   * starting painting's canvas, so the same version always renders the same picture.
+   */
+  from?: StartFrom;
+  /**
+   * Notes a person sends while the run goes (roadmap item 5). Called before each revision; returns
+   * the notes that arrived since the last call (see noteInbox). The person's notes come before the
+   * Critic's fixes. Notes sent before the first painting wait for the first revision.
+   */
+  notes?: () => PersonNote[];
+  /**
+   * Ask the Critic whether each revision is better than the version before it (two extra calls per
+   * revision, see compare.ts). Needs a Critic that sees images. The answer is only recorded.
+   */
+  compare?: boolean;
+  /** The person's style memo (roadmap item 6). Every model gets it with every request. */
+  style?: StyleMemo;
+  /**
+   * Shows the Planner's plan to a person before any painting (roadmap item 7, 計画の承認). They
+   * approve it, turn it down (status "plan_rejected"), or ask for a change, which goes back to the
+   * Planner for a new plan that is shown again. Only used with a planner and without `from`.
+   */
+  reviewPlan?: (plan: Plan, round: PlanReviewRound) => Promise<PlanVerdict>;
+  /** Revisions allowed before the plan must be approved or turned down. Default MAX_PLAN_REVISIONS. */
+  maxPlanRevisions?: number;
 }
 
-export interface SessionLimits {
+/** Where a branched run starts. */
+export interface StartFrom {
+  painting: Painting;
+  /** That iteration's critique. Its fixes guide the first revision when there is no note. */
+  critique?: Critique;
+  /** A person's instruction for the first revision, used instead of the Critic's fixes. */
+  note?: string;
+  /** The earlier run's plan, so the planned layers still hold. */
+  plan?: Plan;
+  /** The run and iteration this starts from, kept in the record so a recap can trace the line. */
+  parent?: { run: string; iteration: number };
+}
+
+/** The run and iteration a branched run started from, with the person's note if there was one. */
+export interface ParentRef {
+  run: string;
+  iteration: number;
+  note?: string;
+}
+
+/**
+ * Optional caps on how elaborate a painting may get, to keep replies (and their cost) small.
+ * There are none by default.
+ */
+export interface SizeLimits {
+  /** Layers in the painting. */
+  maxLayers?: number;
+  /** Ops across all layers. */
+  maxOps?: number;
+}
+
+export interface SessionLimits extends SizeLimits {
   /** Stop before starting an iteration that is expected to take the spend past this, in USD. */
   budgetUsd?: number;
   /** Stop once the Critic scores the painting at least this, even if it does not call it done. */
@@ -86,9 +160,18 @@ export interface Decision extends LargeChange {
 
 /** What a session reports while it runs, in order: start, planning?, planned?, then per iteration painting, painted, iteration; end last. */
 export type SessionEvent =
-  | { type: "start"; brief: string; maxIterations: number; observation: ObservationCondition }
+  | {
+      type: "start";
+      brief: string;
+      maxIterations: number;
+      observation: ObservationCondition;
+      /** Set when the run branches from an earlier run's iteration. */
+      parent?: ParentRef;
+    }
   | { type: "planning" }
   | { type: "planned"; plan: Plan }
+  /** A person approved, turned down or asked to change the plan. */
+  | { type: "plan_review"; review: PlanReview }
   /** The Painter has been asked for iteration `iteration`. */
   | { type: "painting"; iteration: number }
   /**
@@ -103,6 +186,8 @@ export type SessionEvent =
   | { type: "iteration"; iteration: IterationRecord; png: Buffer; changed: string[] }
   /** A large composition change was approved or declined, by a person or automatically. */
   | { type: "decision"; decision: Decision }
+  /** Notes from a person are going to the Painter for iteration `iteration`. */
+  | { type: "notes"; iteration: number; notes: PersonNote[] }
   /** The session is over; session.json is already written when an outDir is set. */
   | { type: "end"; record: SessionRecord; error?: string };
 
@@ -115,6 +200,8 @@ export type SessionStatus =
   | "budget"
   /** A person turned down a large composition change. */
   | "declined"
+  /** A person turned down the plan before any painting. */
+  | "plan_rejected"
   | "invalid_output"
   | "refused"
   | "error";
@@ -130,6 +217,14 @@ export interface IterationRecord {
   imagesShown: string[];
   imagesDropped: string[];
   critique: Critique;
+  /** How this version compares with the one before it. Absent when they were not compared. */
+  comparison?: Comparison;
+  /** Images the Painter was shown for this iteration. Absent when there were none. */
+  painterImages?: string[];
+  /** Images meant for a Painter that sees images, left out because they do not fit the budget. */
+  painterImagesDropped?: string[];
+  /** Notes from a person that the Painter got for this iteration. */
+  notes?: PersonNote[];
 }
 
 export interface SessionRecord {
@@ -138,8 +233,13 @@ export interface SessionRecord {
   status: SessionStatus;
   /** The Planner's output, when a planner was configured and it produced a valid plan. */
   plan?: Plan;
-  /** Calls the Planner needed (1 = first reply was valid). 0 when no planner is configured. */
+  /**
+   * Calls the Planner needed for its first plan (1 = first reply was valid). 0 when no planner is
+   * configured. Revisions a person asked for are in planReviews, not here.
+   */
   plannerAttempts: number;
+  /** The plans a person saw before painting and their answers, in order. Absent without a review. */
+  planReviews?: PlanReview[];
   iterations: IterationRecord[];
   usage: { planner: Usage; painter: Usage; critic: Usage };
   finalPainting?: Painting;
@@ -148,6 +248,10 @@ export interface SessionRecord {
   limits?: SessionLimits & { spentUsd: number };
   /** Large composition changes and whether they went ahead. Absent when there were none. */
   decisions?: Decision[];
+  /** Set when the run started from an earlier run's iteration (gaka paint --from). */
+  parent?: ParentRef;
+  /** The style memo the run used, when there was one. */
+  style?: StyleMemo;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: string[] };
@@ -176,7 +280,15 @@ async function callWithRetry<T>(
   onUsage: (u: Usage) => void,
   /** Called with the reply so far while a streaming adapter sends it, and the attempt number. */
   onPartial?: (soFar: string, attempt: number) => void,
-): Promise<{ value?: T; refused?: true; attempts: number; rejected: string[][] }> {
+  /** Asked before each retry, with what the last reply used: whether the budget allows another. */
+  canRetry: (last: Usage) => boolean = () => true,
+): Promise<{
+  value?: T;
+  /** Why there is no value: the model refused, no reply was valid, or a retry would cost too much. */
+  failed?: "refused" | "invalid_output" | "budget";
+  attempts: number;
+  rejected: string[][];
+}> {
   const rejected: string[][] = [];
   let prompt = req.prompt;
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
@@ -194,7 +306,7 @@ async function callWithRetry<T>(
         : {}),
     });
     onUsage(res.usage);
-    if (res.stopReason === "refusal") return { refused: true, attempts: attempt, rejected };
+    if (res.stopReason === "refusal") return { failed: "refused", attempts: attempt, rejected };
     const parsed: Parsed<T> =
       res.stopReason === "max_tokens"
         ? {
@@ -206,12 +318,45 @@ async function callWithRetry<T>(
         : parse(res.text);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, rejected };
     rejected.push(parsed.errors);
+    if (attempt <= maxRetries && !canRetry(res.usage))
+      return { failed: "budget", attempts: attempt, rejected };
     prompt = retryPrompt(req.prompt, parsed.errors);
   }
-  return { attempts: maxRetries + 1, rejected };
+  return { failed: "invalid_output", attempts: maxRetries + 1, rejected };
 }
 
-function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
+/** Every op of a painting, with the ones painted inside letters. */
+const allOps = (p: Painting): Op[] =>
+  p.layers.flatMap((l) => l.ops.flatMap((o) => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
+
+const opCount = (p: Painting): number => allOps(p).length;
+
+/**
+ * The limits a change to `painting` is held to. A branch can start from a painting that is already
+ * over the configured ones; it may stay as big as it is, but not grow.
+ */
+export function limitsInForce(size: SizeLimits = {}, painting?: Painting): SizeLimits {
+  if (painting === undefined) return size;
+  const { maxLayers, maxOps } = size;
+  return {
+    ...(maxLayers !== undefined ? { maxLayers: Math.max(maxLayers, painting.layers.length) } : {}),
+    ...(maxOps !== undefined ? { maxOps: Math.max(maxOps, opCount(painting)) } : {}),
+  };
+}
+
+/** Errors for a painting past the size limits in force. */
+function sizeErrors(next: Painting, size: SizeLimits = {}, before?: Painting): string[] {
+  const { maxLayers, maxOps } = limitsInForce(size, before);
+  const errors: string[] = [];
+  const check = (what: string, n: number, cap?: number) => {
+    if (cap !== undefined && n > cap) errors.push(`/layers: ${n} ${what}; at most ${cap} allowed`);
+  };
+  check("layers", next.layers.length, maxLayers);
+  check("ops across all layers", opCount(next), maxOps);
+  return errors;
+}
+
+function parseFullPainting(canvas: Painting["canvas"], plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
@@ -229,8 +374,12 @@ function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
         };
       }
     }
+    const tooBig = sizeErrors(r.painting, size);
+    if (tooBig.length > 0) return { ok: false, errors: tooBig };
     // The harness owns the canvas (size + seed) so runs stay reproducible and comparable.
-    return { ok: true, value: { ...r.painting, canvas } };
+    const painting = { ...r.painting, canvas };
+    const badText = textErrors(painting);
+    return badText.length > 0 ? { ok: false, errors: badText } : { ok: true, value: painting };
   };
 }
 
@@ -240,6 +389,23 @@ export function changedLayers(prev: Painting | undefined, next: Painting): strin
   if (prev === undefined) return next.layers.map((l) => l.id);
   const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
   return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+}
+
+/** Whether layers that both paintings have changed places. */
+export function reorderedLayers(prev: Painting | undefined, next: Painting): boolean {
+  const ids = (p: Painting) => p.layers.map((l) => l.id);
+  if (prev === undefined) return false;
+  const [a, b] = [ids(prev), ids(next)];
+  return !isDeepStrictEqual(
+    a.filter((id) => b.includes(id)),
+    b.filter((id) => a.includes(id)),
+  );
+}
+
+/** Ids of the layers the next painting no longer has. */
+export function removedLayers(prev: Painting | undefined, next: Painting): string[] {
+  const ids = new Set(next.layers.map((l) => l.id));
+  return (prev?.layers ?? []).map((l) => l.id).filter((id) => !ids.has(id));
 }
 
 /**
@@ -267,6 +433,19 @@ function spentUsd(cfg: SessionConfig, usage: SessionRecord["usage"]): number {
   );
 }
 
+/**
+ * Whether a role may try again after an unusable reply: not when another reply as costly as the
+ * last one would take the spend past the budget. A first iteration has no such check before it.
+ */
+function retryWithinBudget(cfg: SessionConfig, record: SessionRecord, model: ModelAdapter) {
+  return (last: Usage): boolean => {
+    const budget = cfg.limits?.budgetUsd;
+    return (
+      budget === undefined || spentUsd(cfg, record.usage) + costUsd(model.profile, last) <= budget
+    );
+  };
+}
+
 export function replaceLayer(painting: Painting, layer: Layer): Painting {
   const idx = painting.layers.findIndex((l) => l.id === layer.id);
   const layers = [...painting.layers];
@@ -275,32 +454,270 @@ export function replaceLayer(painting: Painting, layer: Layer): Painting {
   return { ...painting, layers: layers as Painting["layers"] };
 }
 
-function parseLayerReplacement(current: Painting, plan?: Plan) {
+/**
+ * The layers in a revision reply: {"layers": [...]}, or {"layer": {...}} for a single one.
+ * Undefined when the reply has neither.
+ */
+export function replyLayers(value: unknown): unknown[] | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { layers, layer } = value as { layers?: unknown; layer?: unknown };
+  if (Array.isArray(layers)) return layers;
+  return layer === undefined ? undefined : [layer];
+}
+
+/**
+ * Adds the regions a revision reply declares. Layers share regions, so an existing one must keep
+ * its shape: changing it would alter layers the reply does not rewrite. Repeating it unchanged is
+ * harmless. The shapes themselves are checked later, with the whole painting.
+ */
+export function addRegions(
+  current: Painting,
+  value: unknown,
+): { ok: true; value: Painting } | { ok: false; errors: string[] } {
+  const added = (value as { regions?: unknown } | null)?.regions;
+  if (added === undefined) return { ok: true, value: current };
+  if (typeof added !== "object" || added === null || Array.isArray(added)) {
+    return { ok: false, errors: ["/regions: must be an object of new regions by name"] };
+  }
+  const have = current.regions ?? {};
+  const errors = Object.entries(added)
+    .filter(([name, r]) => Object.hasOwn(have, name) && !isDeepStrictEqual(have[name], r))
+    .map(([name]) => `/regions/${name}: already exists and cannot change; use a new name`);
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, value: { ...current, regions: { ...have, ...added } } };
+}
+
+/**
+ * Drops regions no layer paints in, so shapes a revision replaced do not pile up in the painting
+ * (and in every later prompt). The picture is the same without them.
+ */
+export function dropUnusedRegions(painting: Painting): Painting {
+  if (painting.regions === undefined) return painting;
+  const used = new Set(allOps(painting).map((o) => o.region));
+  const regions = Object.fromEntries(
+    Object.entries(painting.regions).filter(([name]) => used.has(name)),
+  );
+  return { ...painting, regions };
+}
+
+const isIdList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((id) => typeof id === "string");
+
+/**
+ * Takes out the layers a revision removes and puts the rest in its order (back to front). Layers
+ * the order does not name stay in front, so a reply that is still arriving can be shown too.
+ */
+export function arrangeLayers(painting: Painting, value: unknown): Painting {
+  const { remove, order } = (value ?? {}) as { remove?: unknown; order?: unknown };
+  const gone = new Set(isIdList(remove) ? remove : []);
+  const rank = new Map((isIdList(order) ? order : []).map((id, i) => [id, i]));
+  const at = (l: Layer) => rank.get(l.id) ?? Number.MAX_SAFE_INTEGER;
+  const layers = painting.layers.filter((l) => !gone.has(l.id));
+  if (rank.size > 0) layers.sort((a, b) => at(a) - at(b));
+  return { ...painting, layers: layers as unknown as Painting["layers"] };
+}
+
+/**
+ * Rewrites the layer numbers in errors about the revised painting to those in the reply: the model
+ * only knows the order it wrote its layers in, not where they ended up.
+ */
+function numberedAsInReply(errors: string[], painting: Painting, reply: unknown[]): string[] {
+  return errors.map((e) =>
+    e.replace(/^\/layers\/(\d+)/, (whole, n: string) => {
+      const at = reply.indexOf(painting.layers[Number(n)]);
+      return at < 0 ? whole : `/layers/${at}`;
+    }),
+  );
+}
+
+/**
+ * The reply without the keys it leaves empty. The prompt shows every key, so some models send the
+ * ones they do not need as null, or an empty "order"; that means the same as leaving them out.
+ */
+function withoutEmptyKeys(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const empty = (key: string, v: unknown) =>
+    v === null || (key === "order" && Array.isArray(v) && v.length === 0);
+  return Object.fromEntries(Object.entries(value).filter(([key, v]) => !empty(key, v)));
+}
+
+/** Applies a revision reply as a whole, or not at all: one bad part sends the whole reply back. */
+function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const layer = (json.value as { layer?: unknown } | null)?.layer;
-    if (typeof layer !== "object" || layer === null) {
-      return { ok: false, errors: ['(root): expected {"layer": {...}}'] };
-    }
-    const id = (layer as { id?: unknown }).id;
-    if (plan !== undefined && !plan.layers.some((l) => l.id === id)) {
-      const ids = plan.layers.map((l) => l.id);
+    const reply = withoutEmptyKeys(json.value);
+    const { remove = [], order } = (reply ?? {}) as { remove?: unknown; order?: unknown };
+    const layers = replyLayers(reply) ?? [];
+    if (!isIdList(remove)) return { ok: false, errors: ["/remove: must be a list of layer ids"] };
+    if (order !== undefined && !isIdList(order))
+      return { ok: false, errors: ["/order: must be a list of layer ids"] };
+    if (
+      layers.some((l) => typeof l !== "object" || l === null) ||
+      (layers.length === 0 && remove.length === 0 && order === undefined)
+    ) {
       return {
         ok: false,
-        errors: [
-          `/layer/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(ids)}`,
-        ],
+        errors: ['(root): expected {"layers": [{...}]} with at least one layer'],
       };
     }
-    const r = validatePainting(replaceLayer(current, layer as Layer));
-    return r.ok ? { ok: true, value: r.painting } : { ok: false, errors: r.errors };
+    const base = addRegions(current, reply);
+    const errors: string[] = base.ok ? [] : [...base.errors];
+    const seen = new Set<unknown>();
+    layers.forEach((layer, i) => {
+      const id = (layer as { id?: unknown }).id;
+      if (seen.has(id)) errors.push(`/layers/${i}/id: ${JSON.stringify(id)} appears twice`);
+      seen.add(id);
+    });
+    for (const id of remove) {
+      if (seen.has(id)) errors.push(`/remove: '${id}' is also in "layers"`);
+      else if (!current.layers.some((l) => l.id === id)) errors.push(`/remove: no layer '${id}'`);
+      if (plan?.layers.some((l) => l.id === id))
+        errors.push(`/remove: '${id}' is a planned layer and must stay; rewrite it instead`);
+    }
+    if (!base.ok || errors.length > 0) return { ok: false, errors };
+    const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), reply);
+    const r = validatePainting(next);
+    if (!r.ok) return { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
+    const ids = r.painting.layers.map((l) => l.id);
+    if (order !== undefined && !isDeepStrictEqual(order, ids)) {
+      errors.push(`/order: must list each of these layers once: ${JSON.stringify(ids)}`);
+    }
+    errors.push(
+      ...sizeErrors(r.painting, size, current),
+      ...numberedAsInReply(textErrors(next), next, layers),
+    );
+    if (errors.length > 0) return { ok: false, errors };
+    return { ok: true, value: dropUnusedRegions(r.painting) };
   };
 }
 
-function parsePlanResult(text: string): Parsed<Plan> {
-  const r = parsePlan(text);
-  return r.ok ? { ok: true, value: r.plan } : r;
+function parsePlanResult(size?: SizeLimits) {
+  return (text: string): Parsed<Plan> => {
+    const r = parsePlan(text);
+    if (!r.ok) return r;
+    const n = r.plan.layers.length;
+    if (size?.maxLayers !== undefined && n > size.maxLayers)
+      return { ok: false, errors: [`/layers: ${n} layers; at most ${size.maxLayers} allowed`] };
+    return { ok: true, value: r.plan };
+  };
+}
+
+/**
+ * Shows the plan to a person until they approve it (roadmap item 7). Returns the approved plan, or
+ * undefined when they turned it down or the Planner failed on a revision; the record's status then
+ * says why. Each revision is the Planner's full plan again, checked like the first one.
+ */
+async function reviewPlan(
+  cfg: SessionConfig,
+  planner: ModelAdapter,
+  first: Plan,
+  record: SessionRecord,
+  emit: (event: SessionEvent) => void,
+): Promise<Plan | undefined> {
+  const review = cfg.reviewPlan;
+  if (review === undefined) return first;
+  const maxRevisions = cfg.maxPlanRevisions ?? MAX_PLAN_REVISIONS;
+  let plan = first;
+  for (let round = 1; ; round++) {
+    const revisionsLeft = Math.max(0, maxRevisions - (round - 1));
+    const answer = cleanVerdict(await review(plan, { round, revisionsLeft }));
+    const entry: PlanReview = {
+      round,
+      verdict: answer.verdict,
+      ...(answer.verdict === "revise" ? { note: answer.note } : {}),
+    };
+    record.planReviews = [...(record.planReviews ?? []), entry];
+    emit({ type: "plan_review", review: entry });
+    if (answer.verdict === "approve") return plan;
+    // A revision past the limit ends the run like a rejection, so a person is never kept asking.
+    if (answer.verdict === "reject" || revisionsLeft === 0) {
+      record.status = "plan_rejected";
+      return undefined;
+    }
+    emit({ type: "planning" });
+    const revised = await callWithRetry(
+      planner,
+      {
+        system: PLANNER_SYSTEM,
+        prompt: withStyle(
+          plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note, cfg.limits),
+          cfg.style,
+        ),
+      },
+      parsePlanResult(cfg.limits),
+      cfg.maxRetries,
+      (u) => {
+        record.usage.planner = addUsage(record.usage.planner, u);
+      },
+      undefined,
+      retryWithinBudget(cfg, record, planner),
+    );
+    if (revised.value === undefined) {
+      record.status = revised.failed ?? "invalid_output";
+      return undefined;
+    }
+    plan = revised.value;
+    record.plan = plan;
+    emit({ type: "planned", plan });
+    if (cfg.outDir)
+      writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
+  }
+}
+
+/** The image of the whole painting among the Critic's images, if it was shown one. */
+const overview = (obs: Observation): ImageInput | undefined =>
+  obs.images.find((im) => im.label === "full" || im.label === "thumbnail");
+
+/**
+ * Asks the Critic which of two versions is better, once in each order. A refusal, an unusable reply
+ * or a failed call gives the verdict "failed": the iteration is already painted and paid for, so a
+ * comparison never ends the run. Undefined when both images do not fit the image-token budget.
+ * The calls go one after the other: a recorded run keeps replies in the order they came back, and a
+ * replay hands them out in the order they are asked for.
+ */
+async function compareVersions(
+  cfg: SessionConfig,
+  record: SessionRecord,
+  previous: ImageInput,
+  current: ImageInput,
+  /** What a person asked for while the painting was being made. */
+  requests: string[],
+): Promise<Comparison | undefined> {
+  const cost = (im: ImageInput) => estimateImageTokens(cfg.critic.profile, im.png);
+  if (cost(previous) + cost(current) > cfg.imageTokenBudget) return undefined;
+  const ask = async (first: ComparisonVote["first"]): Promise<ComparisonVote> => {
+    const shown = first === "previous" ? [previous, current] : [current, previous];
+    const r = await callWithRetry(
+      cfg.critic,
+      {
+        system: COMPARE_SYSTEM,
+        prompt: withStyleToJudge(comparePrompt(cfg.brief, requests), cfg.style),
+        images: shown,
+      },
+      parseVote(first),
+      cfg.maxRetries,
+      (u) => {
+        record.usage.critic = addUsage(record.usage.critic, u);
+      },
+      undefined,
+      retryWithinBudget(cfg, record, cfg.critic),
+    );
+    if (r.value !== undefined) return r.value;
+    throw new Error(
+      r.failed === "refused" ? "the model refused" : (r.rejected.at(-1)?.join("; ") ?? "no reply"),
+    );
+  };
+  const votes: ComparisonVote[] = [];
+  try {
+    votes.push(await ask("previous"));
+    votes.push(await ask("current"));
+  } catch (err) {
+    // One answer decides nothing, so the second question is not paid for when the first one fails.
+    const error = err instanceof Error ? err.message : String(err);
+    return { verdict: "failed", votes, error };
+  }
+  return { verdict: verdictOf(votes), votes };
 }
 
 function parseCritiqueResult(text: string): Parsed<Critique> {
@@ -309,6 +726,12 @@ function parseCritiqueResult(text: string): Parsed<Critique> {
 }
 
 export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
+  const from = cfg.from;
+  if (from !== undefined && from.critique === undefined && from.note === undefined) {
+    throw new Error("runSession: from needs a critique or a note to say what to change first");
+  }
+  // A painting may get text at any time. Without the fonts that would throw after a paid reply.
+  registerFonts();
   const record: SessionRecord = {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",
@@ -317,6 +740,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     iterations: [],
     usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
   };
+  if (cfg.style !== undefined) record.style = cfg.style;
+  if (from?.parent !== undefined) {
+    record.parent = { ...from.parent, ...(from.note !== undefined ? { note: from.note } : {}) };
+  }
   if (cfg.outDir) mkdirSync(cfg.outDir, { recursive: true });
   const emit = (event: SessionEvent) => {
     if (cfg.onEvent === undefined) return;
@@ -331,29 +758,58 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     brief: cfg.brief,
     maxIterations: cfg.maxIterations,
     observation: record.observation,
+    ...(record.parent !== undefined ? { parent: record.parent } : {}),
   });
 
-  let painting: Painting | undefined;
+  let painting: Painting | undefined = from?.painting;
   let previousPng: Buffer | undefined;
-  let lastCritique: Critique | undefined;
+  /** The previous version as the Critic saw it, for the comparison. */
+  let previousView: ImageInput | undefined;
+  let previousHash: string | undefined;
+  /** Everything a person asked for so far in this run, so the Critic does not judge against it. */
+  const requests: string[] = [];
+  let lastCritique: Critique | undefined = from?.critique;
+  /** The person's note for the first revision of a branched run; cleared once it is used. */
+  let pendingNote = from?.note;
 
   let failure: unknown;
-  let plan: Plan | undefined;
+  let plan: Plan | undefined = from?.plan;
+  if (plan !== undefined) record.plan = plan;
   try {
-    if (cfg.planner !== undefined) {
+    // A branched run shows the Critic its starting point as the "before" image.
+    if (painting !== undefined) {
+      const start = renderPainting(painting);
+      previousPng = start.png;
+      previousHash = start.pixelHash;
+      if (cfg.compare && cfg.critic.profile.vision) {
+        previousView = overview(
+          observe({
+            png: previousPng,
+            condition: record.observation,
+            criticProfile: cfg.critic.profile,
+            imageTokenBudget: cfg.imageTokenBudget,
+          }),
+        );
+      }
+    }
+    if (cfg.planner !== undefined && from === undefined) {
       emit({ type: "planning" });
       const planned = await callWithRetry(
         cfg.planner,
-        { system: PLANNER_SYSTEM, prompt: plannerPrompt(cfg.brief, cfg.canvas) },
-        parsePlanResult,
+        {
+          system: PLANNER_SYSTEM,
+          prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas, cfg.limits), cfg.style),
+        },
+        parsePlanResult(cfg.limits),
         cfg.maxRetries,
         (u) => {
           record.usage.planner = addUsage(record.usage.planner, u);
         },
+        undefined,
+        retryWithinBudget(cfg, record, cfg.planner),
       );
       record.plannerAttempts = planned.attempts;
-      if (planned.refused) record.status = "refused";
-      else if (planned.value === undefined) record.status = "invalid_output";
+      if (planned.value === undefined) record.status = planned.failed ?? "invalid_output";
       else {
         plan = planned.value;
         record.plan = plan;
@@ -361,9 +817,14 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         if (cfg.outDir)
           writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
       }
+      if (plan !== undefined && cfg.reviewPlan !== undefined) {
+        plan = await reviewPlan(cfg, cfg.planner, plan, record, emit);
+      }
     }
-    // A planner that refused or never produced a valid plan ends the session before any painting.
-    const iterations = cfg.planner !== undefined && plan === undefined ? 0 : cfg.maxIterations;
+    // A planner that refused or never produced a valid plan, or a plan the person turned down,
+    // ends the session before any painting.
+    const iterations =
+      cfg.planner !== undefined && from === undefined && plan === undefined ? 0 : cfg.maxIterations;
     let costliestIteration = 0;
     const budget = cfg.limits?.budgetUsd;
     for (let i = 1; i <= iterations; i++) {
@@ -374,13 +835,41 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = "budget";
         break;
       }
+      // Notes a person sent while the run goes; read only once there is a painting to revise.
+      const taken = painting === undefined ? [] : (cfg.notes?.() ?? []);
+      if (taken.length > 0) emit({ type: "notes", iteration: i, notes: taken });
+      const notes = [
+        ...(pendingNote !== undefined ? [pendingNote] : []),
+        ...taken.map((n) => n.text),
+      ];
+      requests.push(...notes);
+      const revising = painting !== undefined && (lastCritique !== undefined || notes.length > 0);
+      const view =
+        revising && previousPng !== undefined
+          ? painterView(previousPng, cfg.painter.profile, cfg.imageTokenBudget)
+          : [];
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
-        prompt:
-          painting === undefined || lastCritique === undefined
-            ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
-            : painterRevisePrompt(cfg.brief, painting, lastCritique.fixes, plan),
+        prompt: withStyle(
+          painting === undefined || !revising
+            ? painterFirstPrompt(cfg.brief, cfg.canvas, plan, cfg.limits)
+            : painterRevisePrompt(
+                cfg.brief,
+                painting,
+                // A branch's --note replaces the Critic's fixes; notes sent mid-run come first
+                // but the fixes still go along.
+                pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
+                plan,
+                notes,
+                limitsInForce(cfg.limits, painting),
+                view.length > 0,
+              ),
+          cfg.style,
+        ),
+        ...(view.length > 0 ? { images: view } : {}),
       };
+      const noted = notes.length > 0;
+      pendingNote = undefined;
       emit({ type: "painting", iteration: i });
       // Streamed previews: only when someone listens, and only when more whole ops have arrived.
       const before = painting;
@@ -403,20 +892,17 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.painter,
         painterReq,
         painting === undefined
-          ? parseFullPainting(cfg.canvas, plan)
-          : parseLayerReplacement(painting, plan),
+          ? parseFullPainting(cfg.canvas, plan, cfg.limits)
+          : parseRevision(painting, plan, cfg.limits),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);
         },
         onPartial,
+        retryWithinBudget(cfg, record, cfg.painter),
       );
-      if (painted.refused) {
-        record.status = "refused";
-        break;
-      }
       if (painted.value === undefined) {
-        record.status = "invalid_output";
+        record.status = painted.failed ?? "invalid_output";
         break;
       }
       const changed = changedLayers(painting, painted.value);
@@ -427,23 +913,31 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const obs = observe({
         png: rendered.png,
         previousPng,
-        focus: lastCritique?.focus,
+        // The Critic's focus was for its own fixes; a person's note may be about another place.
+        focus: noted ? undefined : lastCritique?.focus,
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
       });
+      const texts = textReport(painting);
+      if (texts.length > 0) obs.metrics.text = texts;
 
       const criticReq: ModelRequest = {
         system: CRITIC_SYSTEM,
-        prompt: criticPrompt({
-          brief: cfg.brief,
-          painting,
-          metrics: obs.metrics,
-          imageLabels: obs.images.map((im) => im.label),
-          iteration: i,
-          maxIterations: cfg.maxIterations,
-          plan,
-        }),
+        prompt: withStyleToJudge(
+          criticPrompt({
+            brief: cfg.brief,
+            painting,
+            metrics: obs.metrics,
+            imageLabels: obs.images.map((im) => im.label),
+            iteration: i,
+            maxIterations: cfg.maxIterations,
+            size: limitsInForce(cfg.limits, painting),
+            plan,
+            requests,
+          }),
+          cfg.style,
+        ),
         images: obs.images,
       };
       const critiqued = await callWithRetry(
@@ -454,15 +948,21 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         (u) => {
           record.usage.critic = addUsage(record.usage.critic, u);
         },
+        undefined,
+        retryWithinBudget(cfg, record, cfg.critic),
       );
-      if (critiqued.refused) {
-        record.status = "refused";
-        break;
-      }
       if (critiqued.value === undefined) {
-        record.status = "invalid_output";
+        record.status = critiqued.failed ?? "invalid_output";
         break;
       }
+
+      const currentView = overview(obs);
+      const comparison: Comparison | undefined =
+        cfg.compare && previousView !== undefined && currentView !== undefined
+          ? rendered.pixelHash === previousHash
+            ? { verdict: "tie", votes: [] }
+            : await compareVersions(cfg, record, previousView, currentView, requests)
+          : undefined;
 
       const iteration: IterationRecord = {
         index: i,
@@ -475,6 +975,12 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
         critique: critiqued.value,
+        ...(comparison !== undefined ? { comparison } : {}),
+        ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
+        ...(revising && view.length === 0 && cfg.painter.profile.vision
+          ? { painterImagesDropped: ["current"] }
+          : {}),
+        ...(taken.length > 0 ? { notes: taken } : {}),
       };
       record.iterations.push(iteration);
       if (cfg.outDir) {
@@ -485,6 +991,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
       previousPng = rendered.png;
+      previousHash = rendered.pixelHash;
+      previousView = currentView;
       lastCritique = critiqued.value;
       costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);
       if (lastCritique.done) {

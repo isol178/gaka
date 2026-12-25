@@ -2,7 +2,7 @@
 // like streamed text, with the same renderer the harness uses. When the Painter streams, the
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
-import { type BrushStep, brushSteps, type Ctx2D, renderReplayFrame } from "@gaka/renderer";
+import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
 import type { LatestRender, Progress } from "../progress.ts";
 
 /** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
@@ -19,6 +19,7 @@ const PHASE_LABEL: Record<Progress["phase"], string> = {
   target_score: "目標点に届いて終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
+  plan_rejected: "計画を却下して終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
@@ -38,6 +39,19 @@ let replay: Replay | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = "";
 let lastLatest = "";
+
+let fonts: Promise<unknown> | undefined;
+
+/** Loads the fonts the first time a painting has text; without them it is drawn in another font. */
+function loadFonts(p: Painting): Promise<unknown> | undefined {
+  if (!p.layers.some((l) => l.ops.some((o) => o.op === "text"))) return undefined;
+  fonts ??= Promise.all(
+    Object.values(FONTS).map(async ({ family, file }) => {
+      document.fonts.add(await new FontFace(family, `url(fonts/${file})`).load());
+    }),
+  ).catch((err: unknown) => console.error("gaka watch: cannot load the fonts", err));
+  return fonts;
+}
 
 /** True when `next` starts with the first `count` steps of `prev`. */
 function continues(prev: BrushStep[], next: BrushStep[], count: number): boolean {
@@ -88,17 +102,70 @@ function startReplay(latest: LatestRender): void {
   timer = setTimeout(tick, FRAME_MS);
 }
 
+/** Notes sent from this page, shown until progress.json says which iteration used them. */
+const sent: { text: string; at: string }[] = [];
+
+function showNotes(p: Progress | undefined): void {
+  const used = p?.notesUsed ?? [];
+  const items = sent.map((n) => {
+    const hit = used.find((u) => u.at === n.at && u.text === n.text);
+    const li = document.createElement("li");
+    li.textContent = `${n.text}（${hit ? `反復 ${hit.iteration} で使いました` : "次の描き直しで使います"}）`;
+    return li;
+  });
+  $("notes").replaceChildren(...items);
+}
+
+$<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>("note-text");
+  const text = input.value.trim();
+  if (text === "") return;
+  void (async () => {
+    try {
+      const res = await fetch("notes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body = (await res.json()) as { text: string; at: string; error?: string };
+      if (!res.ok) {
+        $("note-status").textContent = `送れませんでした: ${body.error ?? res.status}`;
+        return;
+      }
+      sent.push({ text: body.text, at: body.at });
+      input.value = "";
+      $("note-status").textContent = "送りました";
+      showNotes(lastProgress === "" ? undefined : (JSON.parse(lastProgress) as Progress));
+    } catch {
+      $("note-status").textContent = "送れませんでした: gaka watch に接続できません";
+    }
+  })();
+});
+
+const COMPARED_LABEL = {
+  better: "良くなった",
+  worse: "悪くなった",
+  tie: "引き分け",
+  failed: "比較できず",
+} as const;
+
 function showProgress(p: Progress): void {
+  showNotes(p);
   $("brief").textContent = p.brief;
   const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";
   $("phase").textContent = `${step}${PHASE_LABEL[p.phase]}${p.error ? `: ${p.error}` : ""}`;
-  $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}` : "";
+  const last = p.comparisons?.at(-1);
+  const compared = last ? `（前の版との比較: ${COMPARED_LABEL[last]}）` : "";
+  $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}${compared}` : "";
   const strip = $("iterations");
   while (strip.children.length < p.scores.length) {
     const n = strip.children.length + 1;
     const img = document.createElement("img");
     img.src = `run/iter-${String(n).padStart(2, "0")}.png`;
-    img.alt = `反復 ${n}（${p.scores[n - 1]} 点）`;
+    const verdict = p.comparisons?.[n - 1];
+    const compared = verdict ? `、前の版より: ${COMPARED_LABEL[verdict]}` : "";
+    img.alt = `反復 ${n}（${p.scores[n - 1]} 点${compared}）`;
     img.title = img.alt;
     strip.append(img);
   }
@@ -127,7 +194,9 @@ async function poll(): Promise<void> {
     const latest = await fetchText("run/latest.json");
     if (latest !== undefined && latest !== lastLatest) {
       lastLatest = latest;
-      startReplay(JSON.parse(latest) as LatestRender);
+      const render = JSON.parse(latest) as LatestRender;
+      await loadFonts(render.painting);
+      startReplay(render);
     }
   } catch {
     $("phase").textContent = "gaka watch に接続できません";

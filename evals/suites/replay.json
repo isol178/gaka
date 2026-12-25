@@ -112,6 +112,289 @@
         "iterations": 1,
         "minFinalScore": 6
       }
+    },
+    {
+      "id": "revises-every-layer-the-fixes-name",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 1,
+        "minFinalScore": 8,
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
+      "id": "revision-adds-a-region",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-new-region.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 1,
+        "minFinalScore": 8,
+        "changedLayersLast": ["mountains"]
+      }
+    },
+    {
+      "id": "revision-adds-a-layer-in-between",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 0,
+        "changedLayersLast": ["mist"],
+        "finalLayers": ["sky", "mountains", "mist", "water"]
+      }
+    },
+    {
+      "id": "layer-limit-sends-the-reply-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "maxLayers": 3,
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 1,
+        "changedLayersLast": ["mountains"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
+      "id": "painter-sees-the-painting-it-revises",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": ["current"]
+      }
+    },
+    {
+      "id": "blind-painter-gets-no-image",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "painter": "scripted-blind",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": []
+      }
+    },
+    {
+      "id": "compares-a-revision-with-the-version-before",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-compared.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "better" }
+    },
+    {
+      "id": "a-pick-that-follows-the-image-order-is-a-tie",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-compared-split.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+    },
+    {
+      "id": "a-failed-comparison-does-not-shift-later-replies",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-comparison-error.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 3, "comparisonLast": "better" }
+    },
+    {
+      "id": "identical-versions-tie-without-asking",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-unchanged.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+    },
+    {
+      "id": "blind-critic-does-not-compare",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "compare": true,
+      "critic": "scripted-blind",
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "none" }
+    },
+    {
+      "id": "text-too-large-for-its-frame-is-rejected",
+      "kind": "replay-session",
+      "brief": "秋の古本市のポスター",
+      "cassette": "evals/cassettes/poster-text-overflow.json",
+      "condition": "B",
+      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "maxRetries": 0,
+      "expect": { "status": "invalid_output", "iterations": 0 }
+    },
+    {
+      "id": "text-is-set-after-a-retry-at-a-smaller-size",
+      "kind": "replay-session",
+      "brief": "秋の古本市のポスター",
+      "cassette": "evals/cassettes/poster-text-overflow.json",
+      "condition": "B",
+      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "maxRetries": 1,
+      "expect": { "status": "done", "iterations": 1, "finalLayers": ["background", "text"] }
+    },
+    {
+      "id": "branch-from-iteration-with-note",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-branch.json",
+      "condition": "B",
+      "from": "evals/starts/landscape-planned-iter-01.json",
+      "note": "Lower the far ridge so the lake gets more room.",
+      "expect": {
+        "status": "done",
+        "planned": false,
+        "iterations": 1,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "note-reaches-next-revision",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "notes": ["Make the sky a little darker."],
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "style-memo-with-plan",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "style": "- Muted, cool palette; no pure black\n- Soft glazes over hard edges",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "plan-revised-then-approved",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-plan-revised.json",
+      "condition": "B",
+      "planReviews": [
+        { "verdict": "revise", "note": "Make the sky darker at the top." },
+        { "verdict": "approve" }
+      ],
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "planRounds": 2,
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "plan-rejected-before-painting",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "planReviews": [{ "verdict": "reject" }],
+      "expect": {
+        "status": "plan_rejected",
+        "planned": true,
+        "planRounds": 1,
+        "iterations": 0
+      }
+    },
+    {
+      "id": "no-retry-past-the-budget",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "painter": "scripted-priced",
+      "budgetUsd": 0.000001,
+      "expect": { "status": "budget", "iterations": 0 }
+    },
+    {
+      "id": "empty-keys-mean-nothing-to-change",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-empty-keys.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "changedLayersLast": ["sky", "water"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
+      "id": "large-canvas-is-shown-reduced",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "imageTokenBudget": 500,
+      "expect": { "status": "done", "iterations": 2, "painterImagesLast": ["current-reduced"] }
+    },
+    {
+      "id": "broken-scatter-is-rejected",
+      "kind": "replay-session",
+      "brief": "A ginkgo tree in autumn",
+      "cassette": "evals/cassettes/ginkgo-scatter-retry.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": { "status": "invalid_output", "iterations": 0 }
+    },
+    {
+      "id": "scatter-is-painted-after-a-retry",
+      "kind": "replay-session",
+      "brief": "A ginkgo tree in autumn",
+      "cassette": "evals/cassettes/ginkgo-scatter-retry.json",
+      "condition": "B",
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 1,
+        "finalLayers": ["sky", "ground", "tree"]
+      }
     }
   ]
 }

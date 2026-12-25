@@ -27,6 +27,21 @@
       "painting": "packages/dsl/test/fixtures/valid/lake-ridge.json"
     },
     {
+      "id": "render-deterministic-poster-text",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/book-fair-poster.json"
+    },
+    {
+      "id": "render-deterministic-lettered-title",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/lettered-poster.json"
+    },
+    {
+      "id": "render-deterministic-scattered-leaves",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/ginkgo-leaves.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",
