@@ -33,8 +33,12 @@ function formatAjvError(e: ErrorObject): string {
   return `${at}: ${e.message ?? e.keyword}${extra}`;
 }
 
-/** Smallest polygon area (as a share of the canvas) that still paints a visible patch. */
-export const MIN_POLYGON_AREA = 1e-4;
+/**
+ * Smallest polygon area, in pixels of the canvas, that still paints something. Measured in pixels
+ * because an eye or a nose is a tiny share of the canvas and yet plainly visible; the check is only
+ * there to catch points in a line or in one spot.
+ */
+export const MIN_POLYGON_PIXELS = 1;
 
 /** Smallest scatter shape (as a share of its own box) that still shows as a shape. */
 export const MIN_SHAPE_AREA = 0.01;
@@ -97,9 +101,11 @@ const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at:
 function semanticErrors(p: Painting): string[] {
   const errors: string[] = [];
   for (const [name, region] of Object.entries(p.regions ?? {})) {
-    if ("points" in region && filledArea(region.points, "evenodd") < MIN_POLYGON_AREA) {
+    if (!("points" in region)) continue;
+    const pixels = filledArea(region.points, "evenodd") * p.canvas.width * p.canvas.height;
+    if (pixels < MIN_POLYGON_PIXELS) {
       errors.push(
-        `/regions/${name}/points: polygon encloses no visible area (points are collinear or too close together)`,
+        `/regions/${name}/points: polygon encloses no visible area: ${pixels.toFixed(2)} square pixels, needs at least ${MIN_POLYGON_PIXELS} (points are collinear or too close together)`,
       );
     }
   }
