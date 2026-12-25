@@ -162,7 +162,8 @@ ${requestsBlock(requests)}The first image is the first version and the second im
 
 const TEXT_METRICS = `
 In "text", contrast is the WCAG ratio of the letters to what is behind them (below 3 is hard to read, below 4.5
-for small text; about 1 means the text is covered), and overlaps names other texts it runs into. Every text is
+for small text; about 1 means the text is covered), px is the size of the letters (below about 10 they are too
+small to read), and overlaps names other texts it runs into. Every text is
 already known to fit its frame, and small text may look blurred in a thumbnail: rely on these numbers for that.`;
 
 export function criticPrompt(input: {

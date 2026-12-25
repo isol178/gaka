@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { extractJson, type Layer, type Op, type Painting, validatePainting } from "@gaka/dsl";
-import { renderPainting, textErrors, textReport } from "@gaka/renderer/node";
+import { registerFonts, renderPainting, textErrors, textReport } from "@gaka/renderer/node";
 import { type Comparison, type ComparisonVote, parseVote, verdictOf } from "./compare.ts";
 import { type Critique, parseCritique } from "./critique.ts";
 import {
@@ -583,7 +583,10 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
     if (order !== undefined && !isDeepStrictEqual(order, ids)) {
       errors.push(`/order: must list each of these layers once: ${JSON.stringify(ids)}`);
     }
-    errors.push(...sizeErrors(r.painting, size, current), ...textErrors(r.painting));
+    errors.push(
+      ...sizeErrors(r.painting, size, current),
+      ...numberedAsInReply(textErrors(next), next, layers),
+    );
     if (errors.length > 0) return { ok: false, errors };
     return { ok: true, value: dropUnusedRegions(r.painting) };
   };
@@ -727,6 +730,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   if (from !== undefined && from.critique === undefined && from.note === undefined) {
     throw new Error("runSession: from needs a critique or a note to say what to change first");
   }
+  // A painting may get text at any time. Without the fonts that would throw after a paid reply.
+  registerFonts();
   const record: SessionRecord = {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",

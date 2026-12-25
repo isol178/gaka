@@ -26,13 +26,16 @@ const NO_START = new Set(
 const NO_END = new Set("（［｛〔〈《「『【〘〖〝‘“«([{");
 
 /** A run of characters from alphabets that break at spaces, kept whole. */
-const WORD = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}0-9!-/:-@[-`{-~’]$/u;
+const WORD = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}0-9!-/:-@[-`{-~’]+$/u;
+
+/** Splits text into characters, each with the combining marks that follow it (e + ´, か + ゛). */
+const characters = (text: string): string[] => text.match(/[\s\S]\p{M}*/gu) ?? [];
 
 /** Splits one paragraph into pieces that a line may break between. */
 export function breakUnits(text: string): string[] {
   const units: string[] = [];
   let prev = "";
-  for (const ch of text) {
+  for (const ch of characters(text)) {
     const last = units.at(-1);
     const joined =
       last !== undefined &&
@@ -47,7 +50,7 @@ export function breakUnits(text: string): string[] {
 }
 
 /** Characters a `letters` entry applies to: everything but spaces. */
-const countLetters = (s: string): number => [...s].filter((c) => c.trim() !== "").length;
+const countLetters = (s: string): number => characters(s).filter((c) => c.trim() !== "").length;
 
 /**
  * Breaks text into lines no wider than `max`. A single piece wider than that keeps its own line.
@@ -77,6 +80,16 @@ export function breakLines(
   return lines;
 }
 
+/** Size of a string in the op's font, in pixels, as the canvas measures it (TextMetrics). */
+export interface Measured {
+  width: number;
+  /** How far the ink reaches from the start of the baseline. Left is positive to the left. */
+  actualBoundingBoxLeft: number;
+  actualBoundingBoxRight: number;
+  actualBoundingBoxAscent: number;
+  actualBoundingBoxDescent: number;
+}
+
 interface Box {
   x: number;
   y: number;
@@ -95,12 +108,17 @@ export interface Glyph {
   scale: number;
   /** Radians, clockwise. */
   rotate: number;
+  /**
+   * Its em box together with its ink, around its centre and before scaling and turning. Latin
+   * letters reach out of the em box: g and y below it, Å above it.
+   */
+  reach: Box;
 }
 
 export interface TextLine {
   text: string;
   glyphs: Glyph[];
-  /** Box around the line's em boxes, turned and moved as they are. */
+  /** Box around the reach of the line's glyphs, turned and moved as they are. */
   box: Box;
 }
 
@@ -127,40 +145,70 @@ function around(boxes: Box[]): Box {
   };
 }
 
+function reachOf(m: Measured, size: number): Box {
+  const left = -m.width / 2;
+  const baseline = size * MIDDLE_TO_BASELINE;
+  const x = Math.min(left, left - m.actualBoundingBoxLeft);
+  const y = Math.min(-size / 2, baseline - m.actualBoundingBoxAscent);
+  return {
+    x,
+    y,
+    w: Math.max(-left, left + m.actualBoundingBoxRight) - x,
+    h: Math.max(size / 2, baseline + m.actualBoundingBoxDescent) - y,
+  };
+}
+
+/** The box around a glyph as it is drawn: scaled, turned and in its place. */
+function placed(g: Glyph): Box {
+  const [cos, sin] = [Math.cos(g.rotate), Math.sin(g.rotate)];
+  const { x, y, w, h } = g.reach;
+  const corners = [
+    [x, y],
+    [x + w, y],
+    [x, y + h],
+    [x + w, y + h],
+  ].map(([cx = 0, cy = 0]) => ({
+    x: g.x + g.scale * (cx * cos - cy * sin),
+    y: g.y + g.scale * (cx * sin + cy * cos),
+    w: 0,
+    h: 0,
+  }));
+  return around(corners);
+}
+
 /** Sets one line from x = 0, with its middle at y = 0. */
 function setLine(
   text: string,
   lettersBefore: number,
   letters: TextOp["letters"],
   size: number,
-  measure: (s: string) => number,
+  measure: (s: string) => Measured,
 ): TextLine {
   const glyphs: Glyph[] = [];
   if (letters === undefined) {
-    const width = measure(text);
-    glyphs.push({ text, x: width / 2, y: 0, width, scale: 1, rotate: 0 });
+    const m = measure(text);
+    const { width } = m;
+    const reach = reachOf(m, size);
+    glyphs.push({ text, x: width / 2, y: 0, width, scale: 1, rotate: 0, reach });
   } else {
     let x = 0;
     let n = lettersBefore;
-    for (const ch of text) {
+    for (const ch of characters(text)) {
       const blank = ch.trim() === "";
       const { scale = 1, rotate = 0, shift = 0 } = blank ? {} : (letters[n % letters.length] ?? {});
-      const width = measure(ch);
+      const m = measure(ch);
+      const { width } = m;
       const y = shift * size;
       if (!blank) {
         const turn = (rotate * Math.PI) / 180;
-        glyphs.push({ text: ch, x: x + (width * scale) / 2, y, width, scale, rotate: turn });
+        const reach = reachOf(m, size);
+        glyphs.push({ text: ch, x: x + (width * scale) / 2, y, width, scale, rotate: turn, reach });
         n++;
       }
       x += width * scale;
     }
   }
-  const boxes = glyphs.map((g) => {
-    const [w, h] = [g.width * g.scale, size * g.scale];
-    const [cos, sin] = [Math.abs(Math.cos(g.rotate)), Math.abs(Math.sin(g.rotate))];
-    const [bw, bh] = [cos * w + sin * h, sin * w + cos * h];
-    return { x: g.x - bw / 2, y: g.y - bh / 2, w: bw, h: bh };
-  });
+  const boxes = glyphs.map(placed);
   // An empty line (two newlines in a row) still takes its height.
   return {
     text,
@@ -177,12 +225,12 @@ function move(line: TextLine, dx: number, dy: number): TextLine {
   };
 }
 
-/** Lays text out in its frame. `measure` returns the width of a string in the op's font at `size`. */
+/** Lays text out in its frame. `measure` sizes a string in the op's font at `size`. */
 export function layoutText(
   op: TextOp,
   frame: Box,
   size: number,
-  measure: (s: string) => number,
+  measure: (s: string) => Measured,
 ): TextLayout {
   const set = (s: string, before: number) => setLine(s, before, op.letters, size, measure);
   const texts = breakLines(op.text, frame.w + 0.5, (s, before) => set(s, before).box.w);

@@ -24,6 +24,9 @@ function context(width: number, height: number): Ctx2D {
   return createCanvas(width, height).getContext("2d") as unknown as Ctx2D;
 }
 
+/** Smallest size the schema takes. */
+const MIN_SIZE = 0.01;
+
 /** The largest size, to 3 decimals, at which the text fits its frame. */
 function largestSize(ctx: Ctx2D, p: Painting, op: TextOp): number {
   let lo = 0;
@@ -54,15 +57,20 @@ export function textErrors(p: Painting): string[] {
     }
     const layout = placeText(ctx, p, text);
     if (layout.fits) return [];
+    const size = largestSize(ctx, p, text);
+    const advice =
+      size < MIN_SIZE
+        ? "use a larger region or fewer words"
+        : `use size ${size} or less, or a larger region`;
     return [
       `${where}: ${JSON.stringify(text.text)} does not fit region '${text.region}' at size ${text.size} ` +
-        `(${layout.lines.length} lines); use size ${largestSize(ctx, p, text)} or less, or a larger region`,
+        `(${layout.lines.length} lines); ${advice}`,
     ];
   });
 }
 
 /** WCAG relative luminance of an sRGB pixel. */
-function luminance(d: Uint8ClampedArray, i: number): number {
+function luminance(d: ArrayLike<number>, i: number): number {
   const lin = (v: number) => {
     const c = v / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -74,12 +82,15 @@ export interface TextReport {
   layer: string;
   text: string;
   lines: number;
+  /** Font size in pixels. */
+  px: number;
   /**
    * WCAG contrast ratio (1 to 21) between the letters and what is behind them, in the worst tenth
-   * of the letters. About 1 when something painted later covers the text.
+   * of the letters. About 1 when something painted later covers the text. Soft edges are taken out,
+   * so thin or small letters count by their color.
    */
   contrast: number;
-  /** Other texts whose lines run into this one's. */
+  /** Texts with other words whose lines run into this one's. */
   overlaps: string[];
 }
 
@@ -94,7 +105,20 @@ function linesMeet(a: TextLayout, b: TextLayout): boolean {
   );
 }
 
-/** Measures every text of a painting, in painting order. Empty when there is none. */
+/** Whether two texts are the same words almost in the same place: one is the other's shadow. */
+function isPair(a: Placed, b: Placed, at: TextLayout, bt: TextLayout): boolean {
+  const near = Math.max(at.size, bt.size) / 2;
+  return (
+    a.text.text === b.text.text &&
+    Math.abs(at.box.x - bt.box.x) < near &&
+    Math.abs(at.box.y - bt.box.y) < near
+  );
+}
+
+/**
+ * Measures every text of a painting, in painting order. Empty when there is none. The lower one of
+ * a pair (a shadow or an outline) is left out: it is not there to be read.
+ */
 export function textReport(p: Painting): TextReport[] {
   const placed = textOps(p);
   if (placed.length === 0) return [];
@@ -104,7 +128,10 @@ export function textReport(p: Painting): TextReport[] {
   renderPartial(full, p, () => true);
   const withText = pixels(full, p);
   const layouts = placed.map((t) => placeText(full, p, t.text));
-  return placed.map((t, n) => {
+  return placed.flatMap((t, n) => {
+    const layout = layouts[n] as TextLayout;
+    const pairedWith = (o: Placed, m: number) => isPair(t, o, layout, layouts[m] as TextLayout);
+    if (placed.some((o, m) => m > n && pairedWith(o, m))) return [];
     // The picture without this text, and the letters alone: together they give, pixel by pixel, how
     // much the letters stand out in the finished picture, whatever was painted before or after.
     const without = context(width, height);
@@ -114,23 +141,37 @@ export function textReport(p: Painting): TextReport[] {
     const { paint: _paint, ...plain } = t.text;
     drawText(alone, p, { ...plain, opacity: 1 }, () => 0);
     const letters = pixels(alone, p);
+    // Thin letters have no fully covered pixel at this size: take the best covered ones there are,
+    // and work out the color a full one would have.
+    let most = 0;
+    for (let i = 3; i < letters.length; i += 4) most = Math.max(most, letters[i] ?? 0);
+    const enough = Math.max(1, Math.min(200, most * 0.7));
     const ratios: number[] = [];
     for (let i = 0; i < letters.length; i += 4) {
-      if ((letters[i + 3] ?? 0) < 200) continue;
-      const a = luminance(withText, i);
+      const cover = (letters[i + 3] ?? 0) / 255;
+      if (cover * 255 < enough) continue;
+      const color = [0, 1, 2].map((k) => {
+        const under = behind[i + k] ?? 0;
+        return Math.min(255, Math.max(0, under + ((withText[i + k] ?? 0) - under) / cover));
+      });
+      const a = luminance(color, 0);
       const b = luminance(behind, i);
       ratios.push((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
     }
     ratios.sort((a, b) => a - b);
-    const layout = layouts[n] as TextLayout;
-    return {
-      layer: t.layer,
-      text: t.text.text,
-      lines: layout.lines.length,
-      contrast: Math.round((ratios[Math.floor(ratios.length / 10)] ?? 1) * 10) / 10,
-      overlaps: placed
-        .filter((_, m) => m !== n && linesMeet(layout, layouts[m] as TextLayout))
-        .map((o) => o.text.text),
-    };
+    return [
+      {
+        layer: t.layer,
+        text: t.text.text,
+        lines: layout.lines.length,
+        px: Math.round(layout.size),
+        contrast: Math.round((ratios[Math.floor(ratios.length / 10)] ?? 1) * 10) / 10,
+        overlaps: placed
+          .filter(
+            (o, m) => m !== n && !pairedWith(o, m) && linesMeet(layout, layouts[m] as TextLayout),
+          )
+          .map((o) => o.text.text),
+      },
+    ];
   });
 }

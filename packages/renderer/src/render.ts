@@ -1,6 +1,6 @@
 import type { FillOp, GlazeOp, NoiseOp, Op, Painting, StrokeOp, TextOp } from "@gaka/dsl";
 import { createRng, deriveSeed, type Rng } from "./prng.ts";
-import { fontOf, layoutText, MIDDLE_TO_BASELINE, type TextLayout } from "./text.ts";
+import { fontOf, layoutText, type Measured, MIDDLE_TO_BASELINE, type TextLayout } from "./text.ts";
 
 /**
  * The subset of CanvasRenderingContext2D the renderer relies on. Both the browser context and
@@ -14,7 +14,7 @@ export interface Ctx2D {
   lineCap: CanvasLineCap;
   font: string;
   fillText(text: string, x: number, y: number): void;
-  measureText(text: string): { width: number };
+  measureText(text: string): Measured;
   fillRect(x: number, y: number, w: number, h: number): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
@@ -212,7 +212,7 @@ function noise(ctx: Ctx2D, area: Area, op: NoiseOp, rng: Rng): void {
 export function placeText(ctx: Ctx2D, p: Painting, op: TextOp): TextLayout {
   const size = op.size * Math.min(p.canvas.width, p.canvas.height);
   ctx.font = fontOf(op, size);
-  return layoutText(op, resolveArea(p, op.region).rect, size, (s) => ctx.measureText(s).width);
+  return layoutText(op, resolveArea(p, op.region).rect, size, (s) => ctx.measureText(s));
 }
 
 /** A blank canvas of the same kind as the one being painted. */
@@ -256,13 +256,14 @@ export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
   sheet.ctx.font = fontOf(op, layout.size);
   drawLetters(sheet.ctx, layout, op.color);
   sheet.ctx.globalCompositeOperation = "source-atop";
-  const x = Math.min(width - 1, Math.max(0, Math.floor(layout.box.x)));
-  const y = Math.min(height - 1, Math.max(0, Math.floor(layout.box.y)));
+  // One pixel more on each side, because the canvas rounds the ink it measures.
+  const x = Math.min(width - 1, Math.max(0, Math.floor(layout.box.x) - 1));
+  const y = Math.min(height - 1, Math.max(0, Math.floor(layout.box.y) - 1));
   const rect = {
     x,
     y,
-    w: Math.max(1, Math.min(width, Math.ceil(layout.box.x + layout.box.w)) - x),
-    h: Math.max(1, Math.min(height, Math.ceil(layout.box.y + layout.box.h)) - y),
+    w: Math.max(1, Math.min(width, Math.ceil(layout.box.x + layout.box.w) + 1) - x),
+    h: Math.max(1, Math.min(height, Math.ceil(layout.box.y + layout.box.h) + 1) - y),
   };
   for (const inner of op.paint) {
     paintArea(

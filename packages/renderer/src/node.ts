@@ -4,7 +4,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { registerFonts } from "./fonts.ts";
 import { type Ctx2D, render, useSheets } from "./render.ts";
 
-export { fontPath } from "./fonts.ts";
+export { fontPath, registerFonts } from "./fonts.ts";
 export { type TextReport, textErrors, textReport } from "./text-check.ts";
 
 useSheets((width, height) => {
