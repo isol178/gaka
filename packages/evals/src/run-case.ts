@@ -10,6 +10,7 @@ import {
   createAdapter,
   loadStart,
   type ModelAdapter,
+  type ModelRequest,
   observe,
   type PersonNote,
   type PlanVerdict,
@@ -49,6 +50,27 @@ export interface RunContext {
   maxCostUsd: number;
   /** Where live runs save their replies as replay cassettes. Not saved when unset. */
   cassetteDir?: string;
+  /** Called with every request a replayed session sends, as the model would get it. */
+  onRequest?: (role: ReplayRole, req: ModelRequest) => void;
+}
+
+export type ReplayRole = "planner" | "painter" | "critic";
+
+/** A scripted model whose requests can be read while the case runs. */
+function replayAdapter(
+  ctx: RunContext,
+  role: ReplayRole,
+  profileId: string,
+  turns: ScriptedTurn[],
+): ModelAdapter {
+  const inner = new ScriptedAdapter(profileOf(ctx, profileId), turns);
+  return {
+    profile: inner.profile,
+    complete: (req) => {
+      ctx.onRequest?.(role, req);
+      return inner.complete(req);
+    },
+  };
 }
 
 function profileOf(ctx: RunContext, id: string): CapabilityProfile {
@@ -184,10 +206,10 @@ async function runOne(
             }
           : {}),
         ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
-        painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
-        critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
+        painter: replayAdapter(ctx, "painter", c.painter ?? "scripted", cassette.painter),
+        critic: replayAdapter(ctx, "critic", c.critic ?? "scripted", cassette.critic),
         ...(cassette.planner
-          ? { planner: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.planner) }
+          ? { planner: replayAdapter(ctx, "planner", "scripted", cassette.planner) }
           : {}),
         maxIterations: c.maxIterations ?? 5,
         maxRetries: c.maxRetries ?? 2,
