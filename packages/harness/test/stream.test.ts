@@ -91,6 +91,31 @@ describe("partialPainting", () => {
     expect(p?.painting.layers[0]).toEqual(base.layers[0]);
   });
 
+  it("previews several replaced layers, one after the other", () => {
+    const base = partialPainting(reply, CANVAS)?.painting;
+    if (base === undefined) throw new Error("no base painting");
+    const [first, , third] = base.layers;
+    if (first === undefined || third === undefined) throw new Error("expected three layers");
+    const text = JSON.stringify({ layers: [third, first] });
+    const early = partialPainting(text.slice(0, text.indexOf(`"id":"${first.id}"`)), CANVAS, base);
+    expect(early?.changed).toEqual([third.id]);
+    const whole = partialPainting(text, CANVAS, base);
+    expect(whole?.changed).toEqual([third.id, first.id]);
+    expect(whole?.ops).toBe(third.ops.length + first.ops.length);
+    expect(whole?.painting).toEqual(base);
+  });
+
+  it("previews ops in a region the reply adds, but not a reply that changes an existing one", () => {
+    const base = partialPainting(reply, CANVAS)?.painting;
+    if (base === undefined) throw new Error("no base painting");
+    const text = (name: string) =>
+      `{"regions":{"${name}":{"x":0,"y":0.1,"w":1,"h":0.2}},"layers":[{"id":"sky","ops":[{"op":"fill","region":"${name}","color":"#112233"},{"op":"gl`;
+    const p = partialPainting(text("band"), CANVAS, base);
+    expect(p?.ops).toBe(1);
+    expect(p?.painting.regions).toHaveProperty("band");
+    expect(partialPainting(text("lake"), CANVAS, base)).toBeUndefined();
+  });
+
   it("stops at an op the schema rejects", () => {
     const text =
       '{"layers":[{"id":"sky","ops":[{"op":"fill","color":"#112233"},{"op":"fill","color":"blue"},{"op":"fill","color":"#000000"}]}]}';

@@ -70,19 +70,24 @@ export function painterRevisePrompt(
 ${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
 
 `;
+  const named = [...new Set(fixes.map((f) => f.layer))].join(", ");
   const ask =
     notes.length === 0
-      ? `${critic}Rewrite ONE layer to address the most important fix.`
+      ? fixes.length === 0
+        ? "Rewrite the layers that most need work."
+        : `${critic}Address every fix in this one reply: rewrite all the layers they name (${named}).`
       : `The person asks for ${notes.length === 1 ? "this change" : "these changes"} (they come first):
 ${notes.map((n, i) => `${i + 1}. ${n}`).join("\n")}
 
-${critic}Rewrite ONE layer to carry out the person's request as well as one layer can.`;
+${critic}Rewrite every layer needed to carry out the person's request.`;
   return `Brief: ${brief}
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
 
-${ask} Reply with {"layer": <the complete new layer object>}.
-The layer replaces the existing layer with the same id. Region names must exist in the painting.`;
+${ask} Reply with {"regions": {<new regions only>}, "layers": [<each complete new layer object>]}.
+Each layer replaces the existing layer with the same id. Leave out layers that stay as they are.
+Existing regions cannot change. When a shape itself is wrong (an outline, a hard edge), add a region
+under a new name and use it in the rewritten layers. Omit "regions" when you add none.`;
 }
 
 export function retryPrompt(previousPrompt: string, errors: string[]): string {

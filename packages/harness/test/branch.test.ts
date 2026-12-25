@@ -61,7 +61,22 @@ describe("painterRevisePrompt", () => {
   it("asks for the Critic's fixes as before when there is no note", () => {
     const text = painterRevisePrompt(BRIEF, painting, [{ layer: "sky", instruction: "warmer" }]);
     expect(text).toContain("Critic's requested fixes:\n1. [sky] warmer");
-    expect(text).toContain("Rewrite ONE layer to address the most important fix.");
+    expect(text).toContain("rewrite all the layers they name (sky)");
+  });
+
+  it("lets a revision add regions but not change existing ones", () => {
+    const text = painterRevisePrompt(BRIEF, painting, [{ layer: "sky", instruction: "softer" }]);
+    expect(text).toContain("Existing regions cannot change.");
+    expect(text).toContain("under a new name");
+  });
+
+  it("names each layer the fixes touch once", () => {
+    const text = painterRevisePrompt(BRIEF, painting, [
+      { layer: "water", instruction: "calmer" },
+      { layer: "sky", instruction: "softer" },
+      { layer: "water", instruction: "darker" },
+    ]);
+    expect(text).toContain("rewrite all the layers they name (water, sky)");
   });
 
   it("puts the person's note in place of the fixes", () => {

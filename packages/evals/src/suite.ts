@@ -38,6 +38,7 @@ export type Case =
         minFinalScore?: number;
         maxImageTokens?: number;
         imagesShownLast?: string[];
+        changedLayersLast?: string[];
       };
     }
   | {

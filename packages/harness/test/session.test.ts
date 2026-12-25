@@ -1,8 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { renderPainting } from "@gaka/renderer/node";
 import { describe, expect, it } from "vitest";
 import {
+  dropUnusedRegions,
   type ObservationCondition,
   replaceLayer,
   runSession,
@@ -114,6 +116,110 @@ describe("replaceLayer", () => {
       replaceLayer(p, { id: "a", ops: [{ op: "noise", strength: 0.1 }] }).layers[0]?.ops,
     ).toHaveLength(1);
     expect(replaceLayer(p, { id: "b", ops: [] }).layers.map((l) => l.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("dropUnusedRegions", () => {
+  it("leaves the picture as it was", async () => {
+    const { record } = await run("B");
+    const painting = record.finalPainting;
+    if (painting === undefined) throw new Error("no painting");
+    const extra = { ...painting.regions, spare: { x: 0, y: 0, w: 1, h: 1 } };
+    const cleaned = dropUnusedRegions({ ...painting, regions: extra });
+    expect(cleaned.regions).not.toHaveProperty("spare");
+    expect(renderPainting(cleaned).pixelHash).toBe(renderPainting(painting).pixelHash);
+  });
+});
+
+describe("multi-layer revisions", () => {
+  const c = cassette("landscape-multi-layer");
+  const revise = async (reply: unknown) => {
+    const painter = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      { text: JSON.stringify(reply) },
+    ]);
+    return runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 0,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+  };
+  const good = JSON.parse(c.painter[2]?.text ?? "{}") as { layers: { id: string }[] };
+
+  it("replaces every layer in one reply and keeps the others", async () => {
+    const record = await revise(good);
+    expect(record.status).toBe("done");
+    const [before, after] = record.iterations.map((it) => it.painting.layers);
+    expect(after?.map((l) => l.id)).toEqual(before?.map((l) => l.id));
+    expect(after?.[1]).toEqual(before?.[1]);
+    expect([after?.[0], after?.[2]]).toEqual(good.layers);
+  });
+
+  it("names a bad layer by its place in the reply, not in the painting", async () => {
+    const [sky, water] = good.layers;
+    const bad = { id: "sky", ops: [{ op: "fill", color: "blue" }] };
+    const painter = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      { text: JSON.stringify({ layers: [water, bad] }) },
+      { text: JSON.stringify({ layers: [water, sky] }) },
+    ]);
+    const record = await runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 1,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+    expect(record.status).toBe("done");
+    // sky is the first layer of the painting but the second of the reply.
+    const errors = record.iterations[1]?.rejected[0] ?? [];
+    expect(errors.some((e) => e.startsWith("/layers/1/ops/0"))).toBe(true);
+    expect(errors.some((e) => e.startsWith("/layers/0/"))).toBe(false);
+  });
+
+  it("adds new regions, accepts an existing one repeated as it is, and drops those no longer used", async () => {
+    const shore = {
+      points: [
+        { x: 0, y: 0.7 },
+        { x: 0.4, y: 0.8 },
+        { x: 0, y: 1 },
+      ],
+    };
+    const water = {
+      id: "water",
+      ops: [{ op: "fill", region: "shore", color: "#3b4a60" }],
+    };
+    // Same region as in the painting, with its keys in another order.
+    const lake = { h: 0.38, w: 1, y: 0.62, x: 0 };
+    const record = await revise({ regions: { shore, lake }, layers: [water] });
+    expect(record.status).toBe("done");
+    const [before, after] = record.iterations.map((it) => it.painting);
+    // Only the water layer painted in the lake, so it goes once the layer uses the shore instead.
+    expect(before?.regions).toHaveProperty("lake");
+    const { lake: _dropped, ...rest } = before?.regions ?? {};
+    expect(after?.regions).toEqual({ ...rest, shore });
+    expect(after?.layers[2]).toEqual(water);
+    expect(after?.layers.slice(0, 2)).toEqual(before?.layers.slice(0, 2));
+  });
+
+  it.each([
+    ["no layers", { layers: [] }],
+    ["the same layer twice", { layers: [good.layers[0], good.layers[0]] }],
+    ["an existing region changed", { ...good, regions: { lake: { x: 0, y: 0.5, w: 1, h: 0.5 } } }],
+    ["regions that are not an object", { ...good, regions: [] }],
+    ["an invalid new region", { ...good, regions: { shore: { x: 0, y: 2, w: 1, h: 0.5 } } }],
+  ])("sends back a reply with %s", async (_name, reply) => {
+    const record = await revise(reply);
+    expect(record.status).toBe("invalid_output");
+    expect(record.iterations).toHaveLength(1);
   });
 });
 

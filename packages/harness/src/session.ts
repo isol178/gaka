@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { extractJson, type Layer, type Painting, validatePainting } from "@gaka/dsl";
 import { renderPainting } from "@gaka/renderer/node";
 import { type Critique, parseCritique } from "./critique.ts";
@@ -351,26 +352,101 @@ export function replaceLayer(painting: Painting, layer: Layer): Painting {
   return { ...painting, layers: layers as Painting["layers"] };
 }
 
-function parseLayerReplacement(current: Painting, plan?: Plan) {
+/**
+ * The layers in a revision reply: {"layers": [...]}, or {"layer": {...}} for a single one.
+ * Undefined when the reply has neither.
+ */
+export function replyLayers(value: unknown): unknown[] | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { layers, layer } = value as { layers?: unknown; layer?: unknown };
+  if (Array.isArray(layers)) return layers;
+  return layer === undefined ? undefined : [layer];
+}
+
+/**
+ * Adds the regions a revision reply declares. Layers share regions, so an existing one must keep
+ * its shape: changing it would alter layers the reply does not rewrite. Repeating it unchanged is
+ * harmless. The shapes themselves are checked later, with the whole painting.
+ */
+export function addRegions(
+  current: Painting,
+  value: unknown,
+): { ok: true; value: Painting } | { ok: false; errors: string[] } {
+  const added = (value as { regions?: unknown } | null)?.regions;
+  if (added === undefined) return { ok: true, value: current };
+  if (typeof added !== "object" || added === null || Array.isArray(added)) {
+    return { ok: false, errors: ["/regions: must be an object of new regions by name"] };
+  }
+  const have = current.regions ?? {};
+  const errors = Object.entries(added)
+    .filter(([name, r]) => Object.hasOwn(have, name) && !isDeepStrictEqual(have[name], r))
+    .map(([name]) => `/regions/${name}: already exists and cannot change; use a new name`);
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, value: { ...current, regions: { ...have, ...added } } };
+}
+
+/**
+ * Drops regions no layer paints in, so shapes a revision replaced do not pile up in the painting
+ * (and in every later prompt). The picture is the same without them.
+ */
+export function dropUnusedRegions(painting: Painting): Painting {
+  if (painting.regions === undefined) return painting;
+  const used = new Set(painting.layers.flatMap((l) => l.ops.map((o) => o.region)));
+  const regions = Object.fromEntries(
+    Object.entries(painting.regions).filter(([name]) => used.has(name)),
+  );
+  return { ...painting, regions };
+}
+
+/**
+ * Rewrites the layer numbers in errors about the revised painting to those in the reply: the model
+ * only knows the order it wrote its layers in, not where they ended up.
+ */
+function numberedAsInReply(errors: string[], painting: Painting, reply: unknown[]): string[] {
+  return errors.map((e) =>
+    e.replace(/^\/layers\/(\d+)/, (whole, n: string) => {
+      const at = reply.indexOf(painting.layers[Number(n)]);
+      return at < 0 ? whole : `/layers/${at}`;
+    }),
+  );
+}
+
+/** Replaces every layer in the reply, or none: one bad layer sends the whole reply back. */
+function parseLayerReplacements(current: Painting, plan?: Plan) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const layer = (json.value as { layer?: unknown } | null)?.layer;
-    if (typeof layer !== "object" || layer === null) {
-      return { ok: false, errors: ['(root): expected {"layer": {...}}'] };
-    }
-    const id = (layer as { id?: unknown }).id;
-    if (plan !== undefined && !plan.layers.some((l) => l.id === id)) {
-      const ids = plan.layers.map((l) => l.id);
+    const layers = replyLayers(json.value);
+    if (
+      layers === undefined ||
+      layers.length === 0 ||
+      layers.some((l) => typeof l !== "object" || l === null)
+    ) {
       return {
         ok: false,
-        errors: [
-          `/layer/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(ids)}`,
-        ],
+        errors: ['(root): expected {"layers": [{...}]} with at least one layer'],
       };
     }
-    const r = validatePainting(replaceLayer(current, layer as Layer));
-    return r.ok ? { ok: true, value: r.painting } : { ok: false, errors: r.errors };
+    const base = addRegions(current, json.value);
+    const errors: string[] = base.ok ? [] : [...base.errors];
+    const planned = plan?.layers.map((l) => l.id);
+    const seen = new Set<unknown>();
+    layers.forEach((layer, i) => {
+      const id = (layer as { id?: unknown }).id;
+      if (seen.has(id)) errors.push(`/layers/${i}/id: ${JSON.stringify(id)} appears twice`);
+      seen.add(id);
+      if (planned !== undefined && !planned.some((p) => p === id)) {
+        errors.push(
+          `/layers/${i}/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(planned)}`,
+        );
+      }
+    });
+    if (!base.ok || errors.length > 0) return { ok: false, errors };
+    const next = (layers as Layer[]).reduce(replaceLayer, base.value);
+    const r = validatePainting(next);
+    return r.ok
+      ? { ok: true, value: dropUnusedRegions(r.painting) }
+      : { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
   };
 }
 
@@ -579,7 +655,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         painterReq,
         painting === undefined
           ? parseFullPainting(cfg.canvas, plan)
-          : parseLayerReplacement(painting, plan),
+          : parseLayerReplacements(painting, plan),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);
