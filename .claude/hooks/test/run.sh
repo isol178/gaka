@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Pipe-tests for the Claude Code hooks. Run with `pnpm hooks:test` (also runs in CI).
 set -uo pipefail
+# Git sets these for a hook run from a linked worktree. The test repository below would then be the
+# real one: `git init` once turned its shared config to core.bare=true.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HOOKS/../.." && pwd)"
 export CLAUDE_PROJECT_DIR="$ROOT"
