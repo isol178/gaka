@@ -227,6 +227,36 @@
       "y": 0.5,
       "w": 0.84,
       "h": 0.26
+    },
+    "shade": {
+      "points": [
+        {
+          "x": 0.4,
+          "y": 0.79
+        },
+        {
+          "x": 0.62,
+          "y": 0.79
+        },
+        {
+          "x": 0.98,
+          "y": 0.9
+        },
+        {
+          "x": 0.62,
+          "y": 0.95
+        },
+        {
+          "x": 0.34,
+          "y": 0.86
+        }
+      ]
+    },
+    "sunset": {
+      "x": 0,
+      "y": 0.45,
+      "w": 1,
+      "h": 0.29
     }
   },
   "layers": [
@@ -237,6 +267,13 @@
           "op": "fill",
           "color": "#2b2f55",
           "colorTo": "#e39a62"
+        },
+        {
+          "op": "fill",
+          "region": "sunset",
+          "color": "#f0a35e",
+          "opacity": 0.5,
+          "feather": 0.2
         },
         {
           "op": "stroke",
@@ -328,6 +365,13 @@
           "count": 260,
           "palette": ["#d9951f", "#e8ac2a", "#c9821c", "#f6cf4a", "#ffe27a", "#f0bb35"],
           "sizeJitter": 0.4
+        },
+        {
+          "op": "glaze",
+          "region": "shade",
+          "color": "#2a1a2e",
+          "opacity": 0.5,
+          "feather": 0.06
         }
       ]
     },

@@ -26,7 +26,7 @@ export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | ScatterOp | TextOp;
  */
 export type Color = string;
 /**
- * Soft edge: marks get sparser within this distance of the region's outline (ratio of the canvas's shorter side), and are not cut off at it. Sides along the canvas edge stay full. 0 is a hard edge.
+ * Soft edge: within this distance of the region's outline (ratio of the canvas's shorter side), fills and glazes fade out, and strokes and scattered shapes get sparser instead of being cut off. Sides along the canvas edge stay full. 0 is a hard edge.
  *
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Feather".
@@ -119,6 +119,7 @@ export interface FillOp {
    */
   colorTo?: string;
   opacity?: number;
+  feather?: Feather;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -155,6 +156,7 @@ export interface GlazeOp {
   region?: string;
   color: Color;
   opacity: Ratio;
+  feather?: Feather;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema

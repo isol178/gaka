@@ -183,6 +183,43 @@ describe("soft edges and scattered shapes", () => {
     expect(inked(soft, ...middle)).toBeGreaterThan(inked(hard, ...middle) * 0.7);
   });
 
+  it.each([
+    { op: "fill", region: "box", color: "#000000", feather: 0.2 },
+    { op: "glaze", region: "box", color: "#000000", opacity: 1, feather: 0.2 },
+  ] as const)("fades a $op out towards the outline", (op) => {
+    const { rgba } = renderPainting(picture(op, box));
+    const red = (x: number) => rgba[(100 * SIZE + x) * 4] ?? -1;
+    expect(red(38)).toBe(255); // outside
+    expect(red(42)).toBeGreaterThan(230); // just inside the outline
+    expect(red(60)).toBeGreaterThan(100); // halfway through the fade
+    expect(red(60)).toBeLessThan(155);
+    expect(red(100)).toBe(0); // middle
+  });
+
+  it("keeps the opacity and the polygon of a feathered fill", () => {
+    const tri = {
+      box: {
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.5, y: 0 },
+          { x: 1, y: 1 },
+        ] as PolygonRegion["points"],
+      },
+    };
+    const op = {
+      op: "fill",
+      region: "box",
+      color: "#000000",
+      opacity: 0.5,
+      feather: 0.05,
+    } as const;
+    const { rgba } = renderPainting(picture(op, tri));
+    expect(rgba[(20 * SIZE + 20) * 4]).toBe(255);
+    // The base lies along the canvas edge, so it does not fade.
+    for (const y of [150, 199])
+      expect(Math.abs((rgba[(y * SIZE + 100) * 4] ?? 0) - 128)).toBeLessThan(3);
+  });
+
   it("treats a feather of 0 as no feather", () => {
     expect(renderPainting(picture(stroke(0), box)).pixelHash).toBe(
       renderPainting(picture(stroke(), box)).pixelHash,

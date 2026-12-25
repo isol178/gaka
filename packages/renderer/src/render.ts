@@ -152,6 +152,33 @@ function fill(ctx: Ctx2D, rect: Rect, op: FillOp): void {
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 }
 
+/** Paints a fill or glaze that fades out towards the area's outline. */
+function softFill(
+  ctx: Ctx2D,
+  area: Area,
+  op: FillOp | GlazeOp,
+  feather: number,
+  canvas: Painting["canvas"],
+): void {
+  const { x, y, w, h } = area.rect;
+  const sheet = newSheet(w, h);
+  const whole = { x: 0, y: 0, w, h };
+  if (op.op === "fill") fill(sheet.ctx, whole, { ...op, opacity: 1 });
+  else glaze(sheet.ctx, whole, { ...op, opacity: 1 });
+  const img = sheet.ctx.getImageData(0, 0, w, h);
+  const keep = featherAt(area, feather, canvas);
+  for (let row = 0; row < h; row++) {
+    for (let col = 0; col < w; col++) {
+      const k = keep(x + col + 0.5, y + row + 0.5);
+      // Smoothstep: a straight ramp shows a line where the fade begins.
+      img.data[(row * w + col) * 4 + 3] = Math.round(255 * k * k * (3 - 2 * k));
+    }
+  }
+  sheet.ctx.putImageData(img, 0, 0);
+  ctx.globalAlpha = op.opacity ?? 1;
+  ctx.drawImage(sheet.image as never, x, y);
+}
+
 function glaze(ctx: Ctx2D, rect: Rect, op: GlazeOp): void {
   ctx.globalAlpha = op.opacity;
   ctx.fillStyle = op.color;
@@ -164,8 +191,8 @@ const DENSITY = { low: 0.4, medium: 1, high: 2.5 } as const;
 const ANGLE = { horizontal: 0, vertical: Math.PI / 2, diagonal: -Math.PI / 4 } as const;
 
 /**
- * For a feathered op: how likely a mark centred at a point is kept, from 0 on the outline (and
- * outside it) to 1 at `feather` pixels inside. Sides along the canvas edge are not outlines: the
+ * For a feathered op: how much of the paint at a point is kept (for marks, how likely one centred
+ * there is), from 0 on the outline (and outside it) to 1 at `feather` pixels inside. Sides along the canvas edge are not outlines: the
  * picture is cut there, so paint must reach them in full.
  */
 export function featherAt(
@@ -380,14 +407,17 @@ function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area,
   const { rect } = area;
   ctx.save();
   // Noise masks itself. Marks with a soft edge and scattered shapes may cross the outline.
-  const clipped = op.op === "stroke" ? !op.feather : op.op === "fill" || op.op === "glaze";
+  const clipped = op.op !== "noise" && op.op !== "scatter" && !op.feather;
+  const unit = Math.min(p.canvas.width, p.canvas.height);
   if (area.polygon !== undefined && clipped) clipTo(ctx, area.polygon);
   switch (op.op) {
     case "fill":
-      fill(ctx, rect, op);
+      if (op.feather) softFill(ctx, area, op, op.feather * unit, p.canvas);
+      else fill(ctx, rect, op);
       break;
     case "glaze":
-      glaze(ctx, rect, op);
+      if (op.feather) softFill(ctx, area, op, op.feather * unit, p.canvas);
+      else glaze(ctx, rect, op);
       break;
     case "stroke":
       strokes(ctx, area, op, rng, p.canvas);

@@ -101,7 +101,7 @@
       "minimum": 0,
       "maximum": 0.5,
       "default": 0,
-      "description": "Soft edge: marks get sparser within this distance of the region's outline (ratio of the canvas's shorter side), and are not cut off at it. Sides along the canvas edge stay full. 0 is a hard edge."
+      "description": "Soft edge: within this distance of the region's outline (ratio of the canvas's shorter side), fills and glazes fade out, and strokes and scattered shapes get sparser instead of being cut off. Sides along the canvas edge stay full. 0 is a hard edge."
     },
     "FillOp": {
       "type": "object",
@@ -115,7 +115,8 @@
           "$ref": "#/$defs/Color",
           "description": "Optional second color for a vertical gradient."
         },
-        "opacity": { "$ref": "#/$defs/Ratio", "default": 1 }
+        "opacity": { "$ref": "#/$defs/Ratio", "default": 1 },
+        "feather": { "$ref": "#/$defs/Feather" }
       }
     },
     "StrokeOp": {
@@ -151,7 +152,8 @@
         "op": { "const": "glaze" },
         "region": { "$ref": "#/$defs/RegionRef" },
         "color": { "$ref": "#/$defs/Color" },
-        "opacity": { "$ref": "#/$defs/Ratio" }
+        "opacity": { "$ref": "#/$defs/Ratio" },
+        "feather": { "$ref": "#/$defs/Feather" }
       }
     },
     "NoiseOp": {
