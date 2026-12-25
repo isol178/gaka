@@ -4,13 +4,26 @@ import type { Painting } from "./types.gen.ts";
 
 export type ValidationResult = { ok: true; painting: Painting } | { ok: false; errors: string[] };
 
-const ajv = new Ajv2020({ allErrors: true, strict: true });
+const ajv = new Ajv2020({ allErrors: true, strict: true, discriminator: true });
 const validateSchema = ajv.compile<Painting>(schema);
 
 export const DSL_SCHEMA = schema;
 
+/** The op names each list of ops accepts, for the message about an op that does not exist. */
+const refsOf = (branches: { $ref: string }[]): string[] =>
+  branches.map(({ $ref }) => {
+    const def = schema.$defs[$ref.replace("#/$defs/", "") as "FillOp"];
+    return def.properties.op.const;
+  });
+const OP_NAMES = refsOf(schema.$defs.Op.oneOf);
+const PAINT_OP_NAMES = refsOf(schema.$defs.TextOp.properties.paint.items.oneOf);
+
 function formatAjvError(e: ErrorObject): string {
   const at = e.instancePath === "" ? "(root)" : e.instancePath;
+  if (e.keyword === "discriminator") {
+    const names = at.includes("/paint/") ? PAINT_OP_NAMES : OP_NAMES;
+    return `${at}/op: must be one of ${JSON.stringify(names)}`;
+  }
   const extra =
     e.keyword === "additionalProperties"
       ? ` '${String((e.params as { additionalProperty: string }).additionalProperty)}'`
@@ -32,6 +45,16 @@ export function polygonArea(points: readonly { x: number; y: number }[]): number
   });
   return Math.abs(twice) / 2;
 }
+
+/** Smallest scatter shape (as a share of its own box) that still shows as a shape. */
+export const MIN_SHAPE_AREA = 0.01;
+
+const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at: string) =>
+  op.shape !== undefined && polygonArea(op.shape) < MIN_SHAPE_AREA
+    ? [
+        `${at}/shape: encloses almost no area; its points must span the 0 to 1 box, not canvas coordinates`,
+      ]
+    : [];
 
 /** Checks that cannot be expressed in JSON Schema (cross-references, geometry). */
 function semanticErrors(p: Painting): string[] {
@@ -56,8 +79,10 @@ function semanticErrors(p: Painting): string[] {
           `/layers/${li}/ops/${oi}/region: text needs a rectangular region; '${op.region}' is a polygon`,
         );
       }
+      errors.push(...shapeErrors(op, `/layers/${li}/ops/${oi}`));
       if (op.op !== "text") return;
       op.paint?.forEach((inner, pi) => {
+        errors.push(...shapeErrors(inner, `/layers/${li}/ops/${oi}/paint/${pi}`));
         if (inner.region !== undefined && !regions.has(inner.region)) {
           errors.push(
             `/layers/${li}/ops/${oi}/paint/${pi}/region: unknown region '${inner.region}'`,
@@ -72,7 +97,8 @@ function semanticErrors(p: Painting): string[] {
 /** Validates an already-parsed value against the DSL schema plus semantic rules. */
 export function validatePainting(value: unknown): ValidationResult {
   if (!validateSchema(value)) {
-    // oneOf failures produce one error per branch; keep the output short for model feedback.
+    // An op is checked only against the definition its "op" names (discriminator), so every error is
+    // about what was written. Keep the output short for model feedback.
     const errors = [...new Set((validateSchema.errors ?? []).map(formatAjvError))].slice(0, 20);
     return { ok: false, errors };
   }

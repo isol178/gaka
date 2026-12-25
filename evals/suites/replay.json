@@ -373,6 +373,28 @@
       "canvas": { "width": 1024, "height": 768, "seed": 42 },
       "imageTokenBudget": 500,
       "expect": { "status": "done", "iterations": 2, "painterImagesLast": ["current-reduced"] }
+    },
+    {
+      "id": "broken-scatter-is-rejected",
+      "kind": "replay-session",
+      "brief": "A ginkgo tree in autumn",
+      "cassette": "evals/cassettes/ginkgo-scatter-retry.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": { "status": "invalid_output", "iterations": 0 }
+    },
+    {
+      "id": "scatter-is-painted-after-a-retry",
+      "kind": "replay-session",
+      "brief": "A ginkgo tree in autumn",
+      "cassette": "evals/cassettes/ginkgo-scatter-retry.json",
+      "condition": "B",
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 1,
+        "finalLayers": ["sky", "ground", "tree"]
+      }
     }
   ]
 }

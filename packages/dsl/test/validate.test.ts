@@ -119,3 +119,38 @@ describe("parsePainting", () => {
     expect(r).toMatchObject({ ok: false, errors: [expect.stringMatching(/^invalid JSON/)] });
   });
 });
+
+describe("errors about ops", () => {
+  const errorsOf = (...ops: unknown[]) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 0 },
+      layers: [{ id: "a", ops }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it("checks an op only against the kind it names", () => {
+    expect(errorsOf({ op: "scatter", size: 0.1, count: 3, palette: ["#000000"] })).toEqual([
+      "/layers/0/ops/0: must have required property 'shape'",
+    ]);
+  });
+
+  it("lists the ops there are when the name is unknown or missing", () => {
+    const message = expect.stringMatching(/^\/layers\/0\/ops\/0\/op: must be one of .*"scatter"/);
+    expect(errorsOf({ op: "spray" })).toEqual([message]);
+    expect(errorsOf({ color: "#000000" })).toEqual([message]);
+  });
+
+  it("does not offer text inside letters", () => {
+    const text = { op: "text", region: "r", text: "a", font: "sans", size: 0.1, color: "#000000" };
+    const [error] = errorsOf({ ...text, paint: [{ op: "text" }] });
+    expect(error).toContain("/paint/0/op: must be one of");
+    expect(error).not.toContain('"text"');
+  });
+
+  it("reports one broken op among many without filling the list", () => {
+    const broken = Array.from({ length: 15 }, () => ({ op: "fill" }));
+    expect(errorsOf(...broken, { op: "glaze", color: "#000000" })).toHaveLength(16);
+  });
+});

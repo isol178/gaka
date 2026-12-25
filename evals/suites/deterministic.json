@@ -37,6 +37,11 @@
       "painting": "packages/dsl/test/fixtures/valid/lettered-poster.json"
     },
     {
+      "id": "render-deterministic-scattered-leaves",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/ginkgo-leaves.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",

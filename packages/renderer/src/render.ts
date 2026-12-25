@@ -1,4 +1,13 @@
-import type { FillOp, GlazeOp, NoiseOp, Op, Painting, StrokeOp, TextOp } from "@gaka/dsl";
+import type {
+  FillOp,
+  GlazeOp,
+  NoiseOp,
+  Op,
+  Painting,
+  ScatterOp,
+  StrokeOp,
+  TextOp,
+} from "@gaka/dsl";
 import { createRng, deriveSeed, type Rng } from "./prng.ts";
 import { fontOf, layoutText, type Measured, MIDDLE_TO_BASELINE, type TextLayout } from "./text.ts";
 
@@ -20,6 +29,7 @@ export interface Ctx2D {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   closePath(): void;
+  fill(): void;
   stroke(): void;
   clip(fillRule?: CanvasFillRule): void;
   save(): void;
@@ -153,7 +163,93 @@ const WIDTH = { fine: 0.003, medium: 0.008, broad: 0.02 } as const;
 const DENSITY = { low: 0.4, medium: 1, high: 2.5 } as const;
 const ANGLE = { horizontal: 0, vertical: Math.PI / 2, diagonal: -Math.PI / 4 } as const;
 
-function strokes(ctx: Ctx2D, rect: Rect, op: StrokeOp, rng: Rng, unit: number): void {
+/**
+ * For a feathered op: how likely a mark centred at a point is kept, from 0 on the outline (and
+ * outside it) to 1 at `feather` pixels inside. Sides along the canvas edge are not outlines: the
+ * picture is cut there, so paint must reach them in full.
+ */
+export function featherAt(
+  area: Area,
+  feather: number,
+  canvas: { width: number; height: number },
+): (x: number, y: number) => number {
+  const { x: left, y: top, w, h } = area.rect;
+  const corners = area.polygon ?? [
+    { x: left, y: top },
+    { x: left + w, y: top },
+    { x: left + w, y: top + h },
+    { x: left, y: top + h },
+  ];
+  const all = corners.map((a, i) => [a, corners[(i + 1) % corners.length] ?? a] as const);
+  const onEdge = (a: number, b: number, size: number) =>
+    (a <= 0.5 && b <= 0.5) || (a >= size - 0.5 && b >= size - 0.5);
+  const sides = all.filter(
+    ([a, b]) => !onEdge(a.x, b.x, canvas.width) && !onEdge(a.y, b.y, canvas.height),
+  );
+  return (x, y) => {
+    let inside = false;
+    for (const [a, b] of all) {
+      if (a.y <= y !== b.y <= y && x < a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x))
+        inside = !inside;
+    }
+    if (!inside) return 0;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const [a, b] of sides) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length2 = dx * dx + dy * dy;
+      const t =
+        length2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2));
+      nearest = Math.min(nearest, (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2);
+    }
+    return feather <= 0 ? 1 : Math.min(1, Math.sqrt(nearest) / feather);
+  };
+}
+
+/** Places tried for one shape before it is left out (a sliver of a region in a large box). */
+const SCATTER_TRIES = 200;
+
+function scatter(
+  ctx: Ctx2D,
+  area: Area,
+  op: ScatterOp,
+  rng: Rng,
+  canvas: Painting["canvas"],
+): void {
+  const { rect } = area;
+  const unit = Math.min(canvas.width, canvas.height);
+  const keep = featherAt(area, (op.feather ?? 0) * unit, canvas);
+  ctx.globalAlpha = op.opacity ?? 1;
+  for (let i = 0; i < op.count; i++) {
+    const scale = op.size * unit * (1 + (rng() - 0.5) * 2 * (op.sizeJitter ?? 0.3));
+    const turn = (op.angle ?? 0) + (rng() - 0.5) * 360 * (op.angleJitter ?? 1);
+    const color = op.palette[Math.floor(rng() * op.palette.length)] ?? op.palette[0];
+    // `count` is what is drawn: a place that is refused is drawn again somewhere else.
+    for (let tries = 0; tries < SCATTER_TRIES; tries++) {
+      const x = rect.x + rng() * rect.w;
+      const y = rect.y + rng() * rect.h;
+      if (rng() >= keep(x, y)) continue;
+      const cos = Math.cos((turn * Math.PI) / 180) * scale;
+      const sin = Math.sin((turn * Math.PI) / 180) * scale;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      op.shape.forEach((pt, n) => {
+        const px = x + (pt.x - 0.5) * cos - (pt.y - 0.5) * sin;
+        const py = y + (pt.x - 0.5) * sin + (pt.y - 0.5) * cos;
+        if (n === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+  }
+}
+
+function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Painting["canvas"]): void {
+  const { rect } = area;
+  const unit = Math.min(canvas.width, canvas.height);
+  const keep = op.feather ? featherAt(area, op.feather * unit, canvas) : undefined;
   const len = LENGTH[op.length ?? "medium"] * unit;
   const lineWidth = Math.max(1, WIDTH[op.width ?? "medium"] * unit);
   // Stroke count scales with area so density means the same thing at any resolution.
@@ -174,6 +270,8 @@ function strokes(ctx: Ctx2D, rect: Rect, op: StrokeOp, rng: Rng, unit: number): 
     const dx = (Math.cos(angle) * l) / 2;
     const dy = (Math.sin(angle) * l) / 2;
     ctx.strokeStyle = op.palette[Math.floor(rng() * op.palette.length)] ?? op.palette[0];
+    // Drawn only with a feather, so hard-edged strokes keep the random numbers they always had.
+    if (keep !== undefined && rng() >= keep(cx, cy)) continue;
     ctx.beginPath();
     ctx.moveTo(cx - dx, cy - dy);
     ctx.lineTo(cx + dx, cy + dy);
@@ -280,9 +378,10 @@ export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
 /** Paints one op that is not text over an area. */
 function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area, rng: Rng): void {
   const { rect } = area;
-  const unit = Math.min(p.canvas.width, p.canvas.height);
   ctx.save();
-  if (area.polygon !== undefined && op.op !== "noise") clipTo(ctx, area.polygon);
+  // Noise masks itself. Marks with a soft edge and scattered shapes may cross the outline.
+  const clipped = op.op === "stroke" ? !op.feather : op.op === "fill" || op.op === "glaze";
+  if (area.polygon !== undefined && clipped) clipTo(ctx, area.polygon);
   switch (op.op) {
     case "fill":
       fill(ctx, rect, op);
@@ -291,10 +390,13 @@ function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area,
       glaze(ctx, rect, op);
       break;
     case "stroke":
-      strokes(ctx, rect, op, rng, unit);
+      strokes(ctx, area, op, rng, p.canvas);
       break;
     case "noise":
       noise(ctx, area, op, rng);
+      break;
+    case "scatter":
+      scatter(ctx, area, op, rng, p.canvas);
       break;
   }
   ctx.restore();

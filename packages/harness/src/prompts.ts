@@ -31,6 +31,11 @@ Coordinates and sizes are ratios from 0 to 1. Colors are #rrggbb.
 Write words only with the text op; never draw letters with strokes, fills or polygons. Paint what lies behind
 the words first, and keep it calm enough to read them. A title can have character: a "heavy" or "hand" font,
 "paint" inside the letters that matches the picture, a little variation in "letters". Keep small text plain.
+Give foliage, clouds, mist and light on water a soft edge with "feather" on their strokes. A fill always
+has a hard edge, so under feathered strokes keep it well inside their region, or leave it out. Feather does
+not hide a rectangle: outline a tree crown or a cloud with several overlapping polygon regions. Use scatter
+for many small things whose shape matters, such as leaves, petals or birds, and draw that shape
+recognizably; do not place them one by one.
 
 DSL JSON Schema:
 ${JSON.stringify(DSL_SCHEMA)}

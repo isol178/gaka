@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
-import { type Layer, type Painting, type PolygonRegion, parsePainting } from "@gaka/dsl";
+import {
+  type Layer,
+  type Painting,
+  type PolygonRegion,
+  parsePainting,
+  type ScatterOp,
+  type StrokeOp,
+} from "@gaka/dsl";
 import { describe, expect, it } from "vitest";
 import { renderPainting } from "../src/node.ts";
-import { insideSpans } from "../src/render.ts";
+import { featherAt, insideSpans } from "../src/render.ts";
 
 function load(): Painting {
   const text = readFileSync(
@@ -109,7 +116,7 @@ describe("polygon regions", () => {
 });
 
 describe("insideSpans", () => {
-  const square = [
+  const square: ScatterOp["shape"] = [
     { x: 2, y: 2 },
     { x: 6, y: 2 },
     { x: 6, y: 6 },
@@ -120,5 +127,99 @@ describe("insideSpans", () => {
     expect(insideSpans(square, 3)).toEqual([[2, 6]]);
     expect(insideSpans(square, 1)).toEqual([]);
     expect(insideSpans(square, 6)).toEqual([]);
+  });
+});
+
+describe("soft edges and scattered shapes", () => {
+  const SIZE = 200;
+  const picture = (
+    op: Layer["ops"][number],
+    regions: NonNullable<Painting["regions"]>,
+  ): Painting => ({
+    version: "0.1",
+    canvas: { width: SIZE, height: SIZE, seed: 5 },
+    regions,
+    layers: [{ id: "a", ops: [op] }],
+  });
+  const box = { box: { x: 0.2, y: 0.2, w: 0.6, h: 0.6 } };
+  /** Share of painted pixels in a rectangle given in pixels. */
+  const inked = (p: Painting, x: number, y: number, w: number, h: number) => {
+    const { rgba } = renderPainting(p);
+    let n = 0;
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) if ((rgba[(j * SIZE + i) * 4] ?? 255) < 128) n++;
+    return n / (w * h);
+  };
+  const stroke = (feather?: number): StrokeOp => ({
+    op: "stroke",
+    region: "box",
+    length: "short",
+    width: "fine",
+    density: "medium",
+    palette: ["#000000"],
+    opacity: 1,
+    ...(feather === undefined ? {} : { feather }),
+  });
+  const square: ScatterOp["shape"] = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ];
+  const scatter = (count: number): ScatterOp => ({
+    op: "scatter",
+    region: "box",
+    shape: square,
+    size: 0.02,
+    count,
+    palette: ["#000000"],
+  });
+
+  it("thins strokes near the outline and leaves the middle alone", () => {
+    const hard = picture(stroke(), box);
+    const soft = picture(stroke(0.15), box);
+    expect(inked(soft, 40, 40, 120, 8)).toBeLessThan(inked(hard, 40, 40, 120, 8) / 2);
+    const middle = [80, 80, 40, 40] as const;
+    expect(inked(soft, ...middle)).toBeGreaterThan(inked(hard, ...middle) * 0.7);
+  });
+
+  it("treats a feather of 0 as no feather", () => {
+    expect(renderPainting(picture(stroke(0), box)).pixelHash).toBe(
+      renderPainting(picture(stroke(), box)).pixelHash,
+    );
+  });
+
+  it("measures from the outline, but not from sides along the canvas edge", () => {
+    const keep = featherAt({ rect: { x: 0, y: 0, w: 100, h: 50 } }, 10, {
+      width: 100,
+      height: 100,
+    });
+    expect(keep(1, 20)).toBe(1); // the left side is the canvas edge
+    expect(keep(50, 45)).toBeCloseTo(0.5);
+    expect(keep(50, 60)).toBe(0);
+  });
+
+  it("draws the number of shapes asked for, around the region", () => {
+    const one = picture({ ...scatter(1), sizeJitter: 0, angleJitter: 0 }, box);
+    expect(inked(one, 0, 0, SIZE, SIZE) * SIZE * SIZE).toBeCloseTo(16, -1); // 4 x 4 pixels
+    const many = picture(scatter(300), box);
+    expect(inked(many, 40, 40, 120, 120)).toBeGreaterThan(0.2);
+    expect(inked(many, 0, 0, SIZE, 30)).toBe(0);
+  });
+
+  it("scatters inside a polygon, deterministically", () => {
+    const tri = {
+      box: {
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.5, y: 0 },
+          { x: 1, y: 1 },
+        ] as PolygonRegion["points"],
+      },
+    };
+    const p = picture(scatter(300), tri);
+    expect(inked(p, 0, 0, 60, 60)).toBe(0);
+    expect(inked(p, 60, 120, 80, 80)).toBeGreaterThan(0.05);
+    expect(renderPainting(p).pixelHash).toBe(renderPainting(p).pixelHash);
   });
 });
