@@ -1,12 +1,21 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { REPO_ROOT, type SessionStatus } from "@gaka/harness";
+import { type Aspect, REPO_ROOT, type SessionStatus } from "@gaka/harness";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../../../evals/schema/suite.schema.json" with { type: "json" };
 
 export type Tier = "deterministic" | "replay" | "live";
 type Canvas = { width: number; height: number; seed: number };
 type Condition = "A" | "B" | "C";
+
+/** Who plays which role in a live session, and what the loop asks of them. */
+export interface LivePair {
+  planner?: string;
+  painter: string;
+  critic: string;
+  composition?: boolean;
+  requirements?: boolean;
+}
 
 export type Case =
   | { id: string; kind: "schema"; dir: string; expect: "valid" | "invalid" }
@@ -65,12 +74,24 @@ export type Case =
       id: string;
       kind: "live-session";
       brief: string;
-      pairs: { planner?: string; painter: string; critic: string }[];
+      pairs: LivePair[];
       judge?: string;
       conditions: Condition[];
       repeats?: number;
       canvas?: Canvas;
       maxIterations?: number;
+      maxRetries?: number;
+      imageTokenBudget?: number;
+    }
+  | {
+      id: string;
+      kind: "critic-probe";
+      painting: string;
+      brief: string;
+      critics: string[];
+      /** The aspects that name the problem put in on purpose. Without them the painting has none. */
+      problem?: Aspect[];
+      repeats?: number;
       maxRetries?: number;
       imageTokenBudget?: number;
     };

@@ -1,0 +1,120 @@
+{
+  "$schema": "../schema/suite.schema.json",
+  "id": "live-composition-probes",
+  "tier": "live",
+  "description": "Can the Critic name a composition problem put into a painting on purpose, and does it leave paintings without one alone? Costs money; run manually only.",
+  "cases": [
+    {
+      "id": "lighthouse",
+      "kind": "critic-probe",
+      "painting": "evals/probes/lighthouse.json",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "repeats": 3
+    },
+    {
+      "id": "lighthouse-at-the-edge",
+      "kind": "critic-probe",
+      "painting": "evals/probes/lighthouse-at-the-edge.json",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["focus", "balance", "spacing"],
+      "repeats": 3
+    },
+    {
+      "id": "lighthouse-with-a-rival-light",
+      "kind": "critic-probe",
+      "painting": "evals/probes/lighthouse-with-a-rival-light.json",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["focus", "flow"],
+      "repeats": 3
+    },
+    {
+      "id": "lighthouse-under-a-heavy-side",
+      "kind": "critic-probe",
+      "painting": "evals/probes/lighthouse-under-a-heavy-side.json",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["balance", "spacing", "focus"],
+      "repeats": 3
+    },
+    {
+      "id": "lighthouse-lost-in-the-sky",
+      "kind": "critic-probe",
+      "painting": "evals/probes/lighthouse-lost-in-the-sky.json",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["values", "focus"],
+      "repeats": 3
+    },
+    {
+      "id": "boat",
+      "kind": "critic-probe",
+      "painting": "evals/probes/boat.json",
+      "brief": "A small red fishing boat on a pale, still lake in the morning.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "repeats": 3
+    },
+    {
+      "id": "boat-at-the-edge",
+      "kind": "critic-probe",
+      "painting": "evals/probes/boat-at-the-edge.json",
+      "brief": "A small red fishing boat on a pale, still lake in the morning.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["focus", "balance", "spacing"],
+      "repeats": 3
+    },
+    {
+      "id": "boat-with-a-rival-sun",
+      "kind": "critic-probe",
+      "painting": "evals/probes/boat-with-a-rival-sun.json",
+      "brief": "A small red fishing boat on a pale, still lake in the morning.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["focus", "flow"],
+      "repeats": 3
+    },
+    {
+      "id": "boat-beside-a-heavy-side",
+      "kind": "critic-probe",
+      "painting": "evals/probes/boat-beside-a-heavy-side.json",
+      "brief": "A small red fishing boat on a pale, still lake in the morning.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["balance", "spacing", "focus"],
+      "repeats": 3
+    },
+    {
+      "id": "boat-lost-in-the-mist",
+      "kind": "critic-probe",
+      "painting": "evals/probes/boat-lost-in-the-mist.json",
+      "brief": "A small red fishing boat on a pale, still lake in the morning.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "problem": ["values", "focus"],
+      "repeats": 3
+    },
+    {
+      "id": "on-purpose-symmetry",
+      "kind": "critic-probe",
+      "painting": "evals/probes/on-purpose-symmetry.json",
+      "brief": "A red shrine gate standing in still water, seen straight on, in strict left-right symmetry.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "repeats": 3
+    },
+    {
+      "id": "on-purpose-empty-space",
+      "kind": "critic-probe",
+      "painting": "evals/probes/on-purpose-empty-space.json",
+      "brief": "A single crane in a wide, empty sky. Most of the picture is empty on purpose.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "repeats": 3
+    },
+    {
+      "id": "on-purpose-flat-pattern",
+      "kind": "critic-probe",
+      "painting": "evals/probes/on-purpose-flat-pattern.json",
+      "brief": "A flat, evenly repeated pattern of autumn leaves for wrapping paper. No depth and no single subject.",
+      "critics": ["gemini-4-carbon-gcp"],
+      "repeats": 3
+    }
+  ]
+}

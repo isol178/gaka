@@ -58,6 +58,7 @@ for (const suite of selected) {
     spentUsd,
     maxCostUsd: Number(values["max-cost-usd"]),
     cassetteDir: join(outDir, "cassettes"),
+    sessionDir: join(outDir, "sessions"),
   };
   for (const c of suite.cases) {
     if (values.case?.length && !values.case.includes(c.id)) continue;

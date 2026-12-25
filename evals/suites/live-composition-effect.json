@@ -1,0 +1,136 @@
+{
+  "$schema": "../schema/suite.schema.json",
+  "id": "live-composition-effect",
+  "tier": "live",
+  "description": "Does the composition critique, and then the Planner's requirements, make better paintings? Each pair adds one setting to the pair before it; compare neighbours blind with `pnpm eval:pairs`. Costs money; run manually only.",
+  "cases": [
+    {
+      "id": "lighthouse",
+      "kind": "live-session",
+      "brief": "A lighthouse on a rocky headland at dusk, its lamp just lit over a calm sea.",
+      "pairs": [
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp"
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true,
+          "requirements": true
+        }
+      ],
+      "conditions": ["B"],
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 11
+      },
+      "maxIterations": 3
+    },
+    {
+      "id": "night-market",
+      "kind": "live-session",
+      "brief": "A narrow street of food stalls at night, paper lanterns, and one cook at work in the steam.",
+      "pairs": [
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp"
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true,
+          "requirements": true
+        }
+      ],
+      "conditions": ["B"],
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 12
+      },
+      "maxIterations": 3
+    },
+    {
+      "id": "snow-fox",
+      "kind": "live-session",
+      "brief": "A red fox crossing a snowy field at the edge of a birch forest on a clear winter morning.",
+      "pairs": [
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp"
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true,
+          "requirements": true
+        }
+      ],
+      "conditions": ["B"],
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 13
+      },
+      "maxIterations": 3
+    },
+    {
+      "id": "teapot",
+      "kind": "live-session",
+      "brief": "A still life: a blue teapot, two pears and a folded white cloth on a wooden table by a window.",
+      "pairs": [
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp"
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true
+        },
+        {
+          "planner": "gemini-4-carbon-gcp",
+          "painter": "gemini-4-hydrogen-gcp",
+          "critic": "gemini-4-carbon-gcp",
+          "composition": true,
+          "requirements": true
+        }
+      ],
+      "conditions": ["B"],
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 14
+      },
+      "maxIterations": 3
+    }
+  ]
+}
