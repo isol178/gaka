@@ -42,11 +42,7 @@ the words first, and keep it calm enough to read them. A title can have characte
 "paint" inside the letters that matches the picture, a little variation in "letters". Keep small text plain.
 Give foliage, clouds, mist, shadows and light a soft edge with "feather", on the fills and glazes as well as
 the strokes; keep hard edges for things that have them, such as books or buildings. Feather does
-not hide a rectangle: outline a tree crown or a cloud with several overlapping regions with "smooth" outlines.
-Give round things an ellipse or a "smooth" polygon, never a few straight sides, and show their form with strokes
-whose "dir" is "outline": light ones in a region on the lit side, dark ones in a region on the shaded side (over a
-whole circle they look like a target). For cloth, paint each fold as a narrow "smooth" region of its own,
-light on one side and dark on the other, with "outline" strokes along it. Use scatter
+not hide a rectangle: outline a tree crown or a cloud with several overlapping polygon regions. Use scatter
 for many small things whose shape matters, such as leaves, petals or birds, and draw that shape
 recognizably; do not place them one by one.
 

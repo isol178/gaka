@@ -158,7 +158,7 @@ export interface StrokeOp {
    */
   region?: string;
   /**
-   * outline: strokes run along the region's outline and bend with it, around a round region and lengthwise in a narrow one. For the form of fruit, limbs, trunks and folds of cloth. Sides along the canvas edge are not followed.
+   * outline: strokes run along the region's outline and bend with it, around a round region and lengthwise in a narrow one. Sides along the canvas edge are not followed.
    */
   dir?: "horizontal" | "vertical" | "diagonal" | "random" | "outline";
   length?: "short" | "medium" | "long";
