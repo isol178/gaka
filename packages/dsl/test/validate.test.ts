@@ -90,6 +90,31 @@ describe("polygon regions", () => {
     expect(validatePainting(withRegion({ points: [...once, ...once] })).ok).toBe(false);
   });
 
+  it.each([
+    // 8 x 8 pixels on a common canvas: an eye or a nose, far less than a ten-thousandth of it.
+    [8, true],
+    [0.5, false],
+  ])("measures a polygon in pixels: %s px wide is valid: %s", (px, ok) => {
+    const canvas = { width: 1024, height: 768, seed: 1 };
+    const [w, h] = [px / canvas.width, px / canvas.height];
+    const eye = {
+      points: [
+        { x: 0.5, y: 0.5 },
+        { x: 0.5 + w, y: 0.5 },
+        { x: 0.5 + w, y: 0.5 + h },
+        { x: 0.5, y: 0.5 + h },
+      ],
+    };
+    const r = validatePainting({
+      version: "0.1",
+      canvas,
+      regions: { eye },
+      layers: [{ id: "fox", ops: [{ op: "fill", region: "eye", color: "#000000" }] }],
+    });
+    expect(r.ok).toBe(ok);
+    if (!r.ok) expect(r.errors[0]).toContain("0.25 square pixels, needs at least 1");
+  });
+
   it("rejects a region that mixes rectangle and polygon fields", () => {
     const mixed = {
       x: 0,

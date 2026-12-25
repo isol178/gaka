@@ -28,6 +28,7 @@
     "eval": "tsx packages/evals/src/cli.ts",
     "eval:offline": "tsx packages/evals/src/cli.ts run --tier deterministic --tier replay",
     "eval:live": "tsx packages/evals/src/cli.ts run --tier live",
+    "eval:pairs": "tsx packages/evals/src/pairs-cli.ts",
     "gaka": "tsx packages/harness/src/cli.ts",
     "site:build": "tsx scripts/build-site.ts",
     "py:format": "cd observer && uv run ruff format . && uv run ruff check --fix .",

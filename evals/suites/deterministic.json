@@ -11,6 +11,12 @@
       "expect": "valid"
     },
     {
+      "id": "schema-probes",
+      "kind": "schema",
+      "dir": "evals/probes",
+      "expect": "valid"
+    },
+    {
       "id": "schema-invalid-fixtures",
       "kind": "schema",
       "dir": "packages/dsl/test/fixtures/invalid",
