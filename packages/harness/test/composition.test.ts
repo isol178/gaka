@@ -12,6 +12,7 @@ import {
   type SessionConfig,
   type SessionEvent,
 } from "../src/index.ts";
+import { pngSize } from "../src/model/types.ts";
 import { CRITIC_COMPOSITION_SYSTEM, CRITIC_SYSTEM } from "../src/prompts.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
@@ -134,6 +135,44 @@ describe("composition in a session", () => {
   it("looks closer next time at the place of the first fix that names one", async () => {
     const { record } = await run("composition-finding", { observation: "C" });
     expect(record.iterations[1]?.imagesShown).toContain("focus");
+  });
+
+  it("looks closer at the fix the Planner adopted, not at one it put off", async () => {
+    const c = cassette("composition-finding");
+    const first = JSON.parse(c.critic[0]?.text ?? "");
+    // The first fix is put off; its place is wide and low, the adopted one's is 0.4 by 0.3.
+    first.fixes[0].where = { x: 0, y: 0, w: 0.9, h: 0.1 };
+    const critic = new ScriptedAdapter(profile("scripted"), [
+      { text: JSON.stringify(first) },
+      ...c.critic.slice(1),
+    ]);
+    await run("composition-finding", { observation: "C", critic });
+    const png = critic.requests[1]?.images?.find((im) => im.label === "focus")?.png;
+    expect(png && pngSize(png)).toEqual({
+      width: Math.round(CANVAS.width * 0.4),
+      height: Math.round(CANVAS.height * 0.3),
+    });
+  });
+
+  it("keeps a critique that answered the requirements over a later one that did not", async () => {
+    const { record } = await run("composition-slip-then-no-checks");
+    expect(record.status).toBe("done");
+    expect(record.iterations[1]).toMatchObject({
+      criticAttempts: 2,
+      critique: { done: true, checks: [{ id: "r1", result: "met" }] },
+    });
+  });
+
+  it("goes on with the critique in hand when asking again fails, but not without one", async () => {
+    const { record } = await run("composition-retry-fails");
+    expect(record.status).toBe("done");
+    expect(record.iterations[1]).toMatchObject({ criticAttempts: 2, critique: { done: true } });
+    expect(record.iterations[1]?.rejected.at(-1)).toEqual(["the call failed: 503 overloaded"]);
+
+    const critic = new ScriptedAdapter(profile("scripted"), [
+      { text: "", error: "503 overloaded" },
+    ]);
+    await expect(run("composition-finding", { critic })).rejects.toThrow("503 overloaded");
   });
 
   it("asks again about faulty notes, then goes on without them", async () => {

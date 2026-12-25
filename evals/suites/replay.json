@@ -815,6 +815,49 @@
         "requirements": ["none", ["r1"]],
         "gaze": [null, null]
       }
+    },
+    {
+      "id": "better-critique-is-kept-over-a-later-one",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-slip-then-no-checks.json",
+      "condition": "B",
+      "maxRetries": 1,
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "failed-retry-keeps-the-critique-in-hand",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-retry-fails.json",
+      "condition": "B",
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "minFinalScore": 8
+      }
+    },
+    {
+      "id": "put-off-fix-gets-no-close-look",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/composition-put-off-place.json",
+      "condition": "C",
+      "composition": true,
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail", "changed"]
+      }
     }
   ]
 }

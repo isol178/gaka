@@ -1,0 +1,30 @@
+{
+  "description": "The Critic answers the requirement but slips in the notes on composition; asked again, it gets those right and leaves the answer out. The first critique is the better one.",
+  "planner": [
+    {
+      "text": "```json\n{\"composition\": \"Low horizon at about y=0.62. A warm pale sky fills the top, two overlapping blue ridges sit across the middle with the darker one in front, and still water below mirrors the sky.\", \"palette\": [\"#f2d8b8\", \"#9db7d5\", \"#6b7d96\", \"#3b4a60\", \"#c9d8e8\"], \"layers\": [{\"id\": \"sky\", \"intent\": \"Vertical gradient from pale peach at the horizon to soft blue at the top, with faint horizontal strokes.\"}, {\"id\": \"mountains\", \"intent\": \"Two ridge polygons, the far one lighter and hazier, the near one darker with diagonal strokes.\"}, {\"id\": \"water\", \"intent\": \"Below the horizon: a glaze mirroring the sky colors with short horizontal strokes for ripples.\"}], \"doneWhen\": [\"The horizon sits in the lower half, not at the center\", \"The near ridge is clearly darker than the far ridge\", \"The water reflects the sky colors\"]}\n```"
+    },
+    {
+      "text": "{\"needs\": [{\"id\": \"n1\", \"need\": \"The quiet lake is what one sees first\", \"from\": [\"critic-2\"]}], \"requirements\": [{\"need\": \"n1\", \"priority\": \"must\", \"statement\": \"Nothing on the water stands out more than the ridges\", \"check\": \"In the thumbnail the water is one even area\", \"layers\": [\"water\"]}], \"keep\": [\"The two ridges and their overlap\"], \"triage\": [{\"finding\": \"critic-1\", \"decision\": \"defer\", \"reason\": \"Composition first\"}, {\"finding\": \"critic-2\", \"decision\": \"adopt\"}]}"
+    }
+  ],
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}, {\"op\": \"glaze\", \"region\": \"lake\", \"color\": \"#3b4a60\", \"opacity\": 0.15}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"composition\": {\"path\": [{\"what\": \"the bright strokes on the water\", \"x\": 0.7, \"y\": 0.8}, {\"what\": \"the near ridge\", \"x\": 0.3, \"y\": 0.56}, {\"what\": \"the pale horizon\", \"x\": 0.5, \"y\": 0.45}], \"rest\": \"nowhere; the strokes keep pulling the eye back\", \"problems\": [\"The strokes on the water stand out more than the lake and the ridges\"]}, \"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"aspect\": \"finish\", \"problem\": \"The gradient shows bands\", \"instruction\": \"Blend the sky.\"}, {\"layer\": \"water\", \"aspect\": \"focus\", \"where\": {\"x\": 0.55, \"y\": 0.65, \"w\": 0.4, \"h\": 0.3}, \"problem\": \"Hard bright strokes are the first thing seen\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"checks\": [{\"id\": \"r1\", \"result\": \"met\", \"evidence\": \"even water\"}], \"score\": 8, \"done\": true, \"fixes\": [], \"composition\": {\"path\": [{\"what\": \"the ridges\", \"x\": 1.4, \"y\": 0.5}]}}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": [], \"composition\": {\"path\": [{\"what\": \"the ridges\", \"x\": 0.4, \"y\": 0.5}]}}"
+    }
+  ]
+}
