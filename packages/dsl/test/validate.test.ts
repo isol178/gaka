@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parsePainting, polygonArea, validatePainting } from "../src/index.ts";
+import { filledArea, parsePainting, polygonArea, validatePainting } from "../src/index.ts";
 
 const fixtures = (kind: "valid" | "invalid") => {
   const dir = new URL(`./fixtures/${kind}/`, import.meta.url);
@@ -152,5 +152,32 @@ describe("errors about ops", () => {
   it("reports one broken op among many without filling the list", () => {
     const broken = Array.from({ length: 15 }, () => ({ op: "fill" }));
     expect(errorsOf(...broken, { op: "glaze", color: "#000000" })).toHaveLength(16);
+  });
+});
+
+describe("scatter shapes", () => {
+  const points = (...xy: [number, number][]) => xy.map(([x, y]) => ({ x, y }));
+  const bow = points([0, 0], [1, 1], [1, 0], [0, 1]);
+  const square = points([0, 0], [1, 0], [1, 1], [0, 1]);
+
+  it("measures what the nonzero rule paints", () => {
+    expect(filledArea(square)).toBeCloseTo(1);
+    expect(filledArea([...square].reverse())).toBeCloseTo(1);
+    expect(filledArea(bow)).toBeCloseTo(0.5);
+    expect(filledArea([...square, ...square])).toBeCloseTo(1); // twice around paints it once
+    expect(filledArea(points([0, 0], [0.5, 0.5], [1, 1]))).toBeCloseTo(0);
+  });
+
+  it.each([
+    ["accepts an outline that crosses itself", bow, true],
+    ["rejects points on one line", points([0, 0], [0.5, 0.5], [1, 1]), false],
+  ])("%s", (_name, shape, ok) => {
+    const op = { op: "scatter", shape, size: 0.1, count: 3, palette: ["#000000"] };
+    const painting = {
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 0 },
+      layers: [{ id: "a", ops: [op] }],
+    };
+    expect(validatePainting(painting).ok).toBe(ok);
   });
 });

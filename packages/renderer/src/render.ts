@@ -152,6 +152,9 @@ function fill(ctx: Ctx2D, rect: Rect, op: FillOp): void {
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 }
 
+/** Eases a fade: a straight ramp shows a line where it begins. */
+const smoothstep = (k: number) => k * k * (3 - 2 * k);
+
 /** Paints a fill or glaze that fades out towards the area's outline. */
 function softFill(
   ctx: Ctx2D,
@@ -166,14 +169,9 @@ function softFill(
   if (op.op === "fill") fill(sheet.ctx, whole, { ...op, opacity: 1 });
   else glaze(sheet.ctx, whole, { ...op, opacity: 1 });
   const img = sheet.ctx.getImageData(0, 0, w, h);
-  const keep = featherAt(area, feather, canvas);
-  for (let row = 0; row < h; row++) {
-    for (let col = 0; col < w; col++) {
-      const k = keep(x + col + 0.5, y + row + 0.5);
-      // Smoothstep: a straight ramp shows a line where the fade begins.
-      img.data[(row * w + col) * 4 + 3] = Math.round(255 * k * k * (3 - 2 * k));
-    }
-  }
+  keepMap(area, feather, canvas).forEach((k, i) => {
+    img.data[i * 4 + 3] = Math.round(255 * smoothstep(k));
+  });
   sheet.ctx.putImageData(img, 0, 0);
   ctx.globalAlpha = op.opacity ?? 1;
   ctx.drawImage(sheet.image as never, x, y);
@@ -190,51 +188,137 @@ const WIDTH = { fine: 0.003, medium: 0.008, broad: 0.02 } as const;
 const DENSITY = { low: 0.4, medium: 1, high: 2.5 } as const;
 const ANGLE = { horizontal: 0, vertical: Math.PI / 2, diagonal: -Math.PI / 4 } as const;
 
+type Side = readonly [Point, Point];
+
 /**
- * For a feathered op: how much of the paint at a point is kept (for marks, how likely one centred
- * there is), from 0 on the outline (and outside it) to 1 at `feather` pixels inside. Sides along the canvas edge are not outlines: the
- * picture is cut there, so paint must reach them in full.
+ * The sides of an area that count as its outline. Sides along the canvas edge do not: the picture
+ * is cut there, so paint must reach them in full.
  */
-export function featherAt(
-  area: Area,
-  feather: number,
-  canvas: { width: number; height: number },
-): (x: number, y: number) => number {
-  const { x: left, y: top, w, h } = area.rect;
+function outlineOf(area: Area, canvas: Painting["canvas"]): Side[] {
+  const { x, y, w, h } = area.rect;
   const corners = area.polygon ?? [
-    { x: left, y: top },
-    { x: left + w, y: top },
-    { x: left + w, y: top + h },
-    { x: left, y: top + h },
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
   ];
-  const all = corners.map((a, i) => [a, corners[(i + 1) % corners.length] ?? a] as const);
   const onEdge = (a: number, b: number, size: number) =>
     (a <= 0.5 && b <= 0.5) || (a >= size - 0.5 && b >= size - 0.5);
-  const sides = all.filter(
-    ([a, b]) => !onEdge(a.x, b.x, canvas.width) && !onEdge(a.y, b.y, canvas.height),
-  );
-  return (x, y) => {
-    let inside = false;
-    for (const [a, b] of all) {
-      if (a.y <= y !== b.y <= y && x < a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x))
-        inside = !inside;
-    }
-    if (!inside) return 0;
-    let nearest = Number.POSITIVE_INFINITY;
-    for (const [a, b] of sides) {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const length2 = dx * dx + dy * dy;
-      const t =
-        length2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2));
-      nearest = Math.min(nearest, (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2);
-    }
-    return feather <= 0 ? 1 : Math.min(1, Math.sqrt(nearest) / feather);
-  };
+  return corners
+    .map((a, i) => [a, corners[(i + 1) % corners.length] ?? a] as const)
+    .filter(([a, b]) => !onEdge(a.x, b.x, canvas.width) && !onEdge(a.y, b.y, canvas.height));
 }
 
-/** Places tried for one shape before it is left out (a sliver of a region in a large box). */
-const SCATTER_TRIES = 200;
+function distanceTo([a, b]: Side, x: number, y: number): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  const t =
+    length2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2));
+  return Math.sqrt((x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2);
+}
+
+const TILE = 16;
+
+/**
+ * Distance from each pixel centre of `box` to the nearest side, at most `limit`. Works tile by
+ * tile: a side much farther from a tile's centre than the nearest one cannot be the nearest to any
+ * pixel in it, so each pixel is measured against a few sides instead of all of them.
+ */
+function distanceMap(sides: readonly Side[], box: Rect, limit: number): Float32Array {
+  const map = new Float32Array(box.w * box.h).fill(limit);
+  for (let top = 0; top < box.h; top += TILE) {
+    for (let left = 0; left < box.w; left += TILE) {
+      const right = Math.min(box.w, left + TILE);
+      const bottom = Math.min(box.h, top + TILE);
+      const cx = box.x + (left + right) / 2;
+      const cy = box.y + (top + bottom) / 2;
+      const reach = Math.hypot(right - left, bottom - top) / 2;
+      const fromCentre = sides.map((side) => distanceTo(side, cx, cy));
+      const nearest = fromCentre.reduce((m, d) => Math.min(m, d), Number.POSITIVE_INFINITY);
+      if (nearest - reach >= limit) continue;
+      const near = sides.filter((_, i) => (fromCentre[i] ?? 0) <= nearest + 2 * reach);
+      for (let row = top; row < bottom; row++) {
+        for (let col = left; col < right; col++) {
+          let d = limit;
+          for (const side of near)
+            d = Math.min(d, distanceTo(side, box.x + col + 0.5, box.y + row + 0.5));
+          map[row * box.w + col] = d;
+        }
+      }
+    }
+  }
+  return map;
+}
+
+/** For each pixel of `box`, 1 when its centre is inside the polygon and 0 when it is not. */
+function insideMask(polygon: readonly Point[], box: Rect): Uint8Array {
+  const mask = new Uint8Array(box.w * box.h);
+  for (let row = 0; row < box.h; row++) {
+    for (const [s, e] of insideSpans(polygon, box.y + row)) {
+      const from = Math.max(0, s - box.x);
+      const to = Math.min(box.w, e - box.x);
+      if (to > from) mask.fill(1, row * box.w + from, row * box.w + to);
+    }
+  }
+  return mask;
+}
+
+/**
+ * How much of the paint is kept at each pixel of the area's rectangle (for marks, how likely one
+ * centred there is): 0 outside, rising from the outline to 1 at `feather` pixels inside. An area
+ * too narrow for that reaches 1 where it is deepest, so its middle is still painted in full.
+ */
+export function keepMap(area: Area, feather: number, canvas: Painting["canvas"]): Float32Array {
+  const { rect, polygon } = area;
+  const inside = polygon === undefined ? undefined : insideMask(polygon, rect);
+  const map =
+    feather > 0
+      ? distanceMap(outlineOf(area, canvas), rect, feather)
+      : new Float32Array(rect.w * rect.h).fill(1);
+  let deepest = 0;
+  map.forEach((d, i) => {
+    if (inside !== undefined && inside[i] === 0) map[i] = 0;
+    else if (d > deepest) deepest = d;
+  });
+  if (deepest > 0) for (let i = 0; i < map.length; i++) map[i] = (map[i] ?? 0) / deepest;
+  return map;
+}
+
+/** Picks random points in an area, each pixel as often as its value in `keep` says. */
+function pointPicker(area: Area, keep: Float32Array, rng: Rng): () => Point {
+  const { rect, polygon } = area;
+  const rows = new Float64Array(rect.h);
+  let total = 0;
+  for (let row = 0; row < rect.h; row++) {
+    let sum = 0;
+    for (let i = row * rect.w; i < (row + 1) * rect.w; i++) sum += keep[i] ?? 0;
+    rows[row] = sum;
+    total += sum;
+  }
+  /** Index whose share of the running sum holds `at`; the last one with a share if rounding overshoots. */
+  const find = (weights: Float64Array | Float32Array, at: number): number => {
+    let last = 0;
+    let left = at;
+    for (let i = 0; i < weights.length; i++) {
+      const weight = weights[i] ?? 0;
+      if (weight === 0) continue;
+      if (left < weight) return i;
+      left -= weight;
+      last = i;
+    }
+    return last;
+  };
+  return () => {
+    const [a, b, c, d] = [rng(), rng(), rng(), rng()] as const;
+    // A sliver between pixel centres holds no pixel; its corners stand in for it.
+    if (total === 0) return polygon?.[Math.floor(a * polygon.length)] ?? { x: rect.x, y: rect.y };
+    const row = find(rows, a * total);
+    const line = keep.subarray(row * rect.w, (row + 1) * rect.w);
+    const col = find(line, b * (rows[row] ?? 0));
+    return { x: rect.x + col + c, y: rect.y + row + d };
+  };
+}
 
 function scatter(
   ctx: Ctx2D,
@@ -243,40 +327,67 @@ function scatter(
   rng: Rng,
   canvas: Painting["canvas"],
 ): void {
-  const { rect } = area;
   const unit = Math.min(canvas.width, canvas.height);
-  const keep = featherAt(area, (op.feather ?? 0) * unit, canvas);
+  const pick = pointPicker(area, keepMap(area, (op.feather ?? 0) * unit, canvas), rng);
   ctx.globalAlpha = op.opacity ?? 1;
   for (let i = 0; i < op.count; i++) {
     const scale = op.size * unit * (1 + (rng() - 0.5) * 2 * (op.sizeJitter ?? 0.3));
     const turn = (op.angle ?? 0) + (rng() - 0.5) * 360 * (op.angleJitter ?? 1);
     const color = op.palette[Math.floor(rng() * op.palette.length)] ?? op.palette[0];
-    // `count` is what is drawn: a place that is refused is drawn again somewhere else.
-    for (let tries = 0; tries < SCATTER_TRIES; tries++) {
-      const x = rect.x + rng() * rect.w;
-      const y = rect.y + rng() * rect.h;
-      if (rng() >= keep(x, y)) continue;
-      const cos = Math.cos((turn * Math.PI) / 180) * scale;
-      const sin = Math.sin((turn * Math.PI) / 180) * scale;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      op.shape.forEach((pt, n) => {
-        const px = x + (pt.x - 0.5) * cos - (pt.y - 0.5) * sin;
-        const py = y + (pt.x - 0.5) * sin + (pt.y - 0.5) * cos;
-        if (n === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
+    const { x, y } = pick();
+    const cos = Math.cos((turn * Math.PI) / 180) * scale;
+    const sin = Math.sin((turn * Math.PI) / 180) * scale;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    op.shape.forEach((pt, n) => {
+      const px = x + (pt.x - 0.5) * cos - (pt.y - 0.5) * sin;
+      const py = y + (pt.x - 0.5) * sin + (pt.y - 0.5) * cos;
+      if (n === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fill();
   }
+}
+
+/**
+ * Paints feathered strokes over a polygon. They may cross the outline, but fade out within
+ * `feather` pixels of it, so that a small feather looks almost like the clipped, hard edge.
+ */
+function softStrokes(
+  ctx: Ctx2D,
+  area: Area & { polygon: Point[] },
+  op: StrokeOp,
+  rng: Rng,
+  feather: number,
+  canvas: Painting["canvas"],
+): void {
+  const { rect, polygon } = area;
+  const margin = Math.ceil(feather);
+  const x = Math.max(0, rect.x - margin);
+  const y = Math.max(0, rect.y - margin);
+  const w = Math.min(canvas.width, rect.x + rect.w + margin) - x;
+  const h = Math.min(canvas.height, rect.y + rect.h + margin) - y;
+  const box = { x, y, w, h };
+  const sheet = newSheet(w, h);
+  sheet.ctx.translate(-x, -y);
+  strokes(sheet.ctx, area, op, rng, canvas);
+  const img = sheet.ctx.getImageData(0, 0, w, h);
+  const inside = insideMask(polygon, box);
+  distanceMap(outlineOf(area, canvas), box, feather).forEach((d, i) => {
+    if (inside[i] === 1) return;
+    const alpha = i * 4 + 3;
+    img.data[alpha] = Math.round((img.data[alpha] ?? 0) * smoothstep(1 - d / feather));
+  });
+  sheet.ctx.putImageData(img, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(sheet.image as never, x, y);
 }
 
 function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Painting["canvas"]): void {
   const { rect } = area;
   const unit = Math.min(canvas.width, canvas.height);
-  const keep = op.feather ? featherAt(area, op.feather * unit, canvas) : undefined;
+  const keep = op.feather ? keepMap(area, op.feather * unit, canvas) : undefined;
   const len = LENGTH[op.length ?? "medium"] * unit;
   const lineWidth = Math.max(1, WIDTH[op.width ?? "medium"] * unit);
   // Stroke count scales with area so density means the same thing at any resolution.
@@ -298,7 +409,10 @@ function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Paintin
     const dy = (Math.sin(angle) * l) / 2;
     ctx.strokeStyle = op.palette[Math.floor(rng() * op.palette.length)] ?? op.palette[0];
     // Drawn only with a feather, so hard-edged strokes keep the random numbers they always had.
-    if (keep !== undefined && rng() >= keep(cx, cy)) continue;
+    if (keep !== undefined) {
+      const pixel = Math.floor(cy - rect.y) * rect.w + Math.floor(cx - rect.x);
+      if (rng() >= (keep[pixel] ?? 0)) continue;
+    }
     ctx.beginPath();
     ctx.moveTo(cx - dx, cy - dy);
     ctx.lineTo(cx + dx, cy + dy);
@@ -313,16 +427,7 @@ function noise(ctx: Ctx2D, area: Area, op: NoiseOp, rng: Rng): void {
   const amp = op.strength * 255;
   // putImageData ignores the clip, so a polygon is masked here. The RNG is drawn for every pixel
   // of the bounding box either way, so the grain inside does not depend on the outline's shape.
-  const inside = polygon === undefined ? undefined : new Uint8Array(rect.w * rect.h);
-  if (polygon !== undefined && inside !== undefined) {
-    for (let row = 0; row < rect.h; row++) {
-      for (const [s, e] of insideSpans(polygon, rect.y + row)) {
-        const from = Math.max(0, s - rect.x);
-        const to = Math.min(rect.w, e - rect.x);
-        if (to > from) inside.fill(1, row * rect.w + from, row * rect.w + to);
-      }
-    }
-  }
+  const inside = polygon === undefined ? undefined : insideMask(polygon, rect);
   for (let i = 0; i < d.length; i += 4) {
     const n = (rng() - 0.5) * 2 * amp;
     if (inside !== undefined && inside[i / 4] === 0) continue;
@@ -406,7 +511,7 @@ export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
 function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area, rng: Rng): void {
   const { rect } = area;
   ctx.save();
-  // Noise masks itself. Marks with a soft edge and scattered shapes may cross the outline.
+  // Noise and soft edges mask themselves. Scattered shapes may cross the outline.
   const clipped = op.op !== "noise" && op.op !== "scatter" && !op.feather;
   const unit = Math.min(p.canvas.width, p.canvas.height);
   if (area.polygon !== undefined && clipped) clipTo(ctx, area.polygon);
@@ -420,7 +525,9 @@ function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area,
       else glaze(ctx, rect, op);
       break;
     case "stroke":
-      strokes(ctx, area, op, rng, p.canvas);
+      if (op.feather && area.polygon !== undefined)
+        softStrokes(ctx, { rect, polygon: area.polygon }, op, rng, op.feather * unit, p.canvas);
+      else strokes(ctx, area, op, rng, p.canvas);
       break;
     case "noise":
       noise(ctx, area, op, rng);

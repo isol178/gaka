@@ -49,8 +49,50 @@ export function polygonArea(points: readonly { x: number; y: number }[]): number
 /** Smallest scatter shape (as a share of its own box) that still shows as a shape. */
 export const MIN_SHAPE_AREA = 0.01;
 
+/**
+ * Area a polygon paints with the nonzero rule, which is how scatter shapes are filled. The shoelace
+ * formula does not do here: the lobes of an outline that crosses itself (a bow) cancel out.
+ */
+export function filledArea(points: readonly { x: number; y: number }[]): number {
+  const sides = points
+    .map((a, i) => [a, points[(i + 1) % points.length] ?? a] as const)
+    .filter(([a, b]) => a.y !== b.y);
+  const xAt = ([a, b]: (typeof sides)[number], y: number) =>
+    a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x);
+  // Between two neighbouring heights where a side ends or two sides cross, the painted width
+  // changes linearly, so its value halfway times the height is exact.
+  const heights = points.map((pt) => pt.y);
+  sides.forEach((s, i) => {
+    for (const t of sides.slice(i + 1)) {
+      const top = Math.max(Math.min(s[0].y, s[1].y), Math.min(t[0].y, t[1].y));
+      const bottom = Math.min(Math.max(s[0].y, s[1].y), Math.max(t[0].y, t[1].y));
+      if (top >= bottom) continue;
+      const before = xAt(s, top) - xAt(t, top);
+      const after = xAt(s, bottom) - xAt(t, bottom);
+      if (before * after < 0) heights.push(top + (before / (before - after)) * (bottom - top));
+    }
+  });
+  heights.sort((m, n) => m - n);
+  let area = 0;
+  heights.slice(1).forEach((bottom, i) => {
+    const top = heights[i] ?? bottom;
+    const y = (top + bottom) / 2;
+    if (y <= top || y >= bottom) return;
+    const crossings = sides
+      .filter(([a, b]) => a.y < y !== b.y < y)
+      .map((s) => ({ x: xAt(s, y), turn: s[0].y < s[1].y ? 1 : -1 }))
+      .sort((m, n) => m.x - n.x);
+    let winding = 0;
+    crossings.forEach((c, n) => {
+      winding += c.turn;
+      if (winding !== 0) area += ((crossings[n + 1]?.x ?? c.x) - c.x) * (bottom - top);
+    });
+  });
+  return area;
+}
+
 const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at: string) =>
-  op.shape !== undefined && polygonArea(op.shape) < MIN_SHAPE_AREA
+  op.shape !== undefined && filledArea(op.shape) < MIN_SHAPE_AREA
     ? [
         `${at}/shape: encloses almost no area; its points must span the 0 to 1 box, not canvas coordinates`,
       ]

@@ -9,7 +9,7 @@ import {
 } from "@gaka/dsl";
 import { describe, expect, it } from "vitest";
 import { renderPainting } from "../src/node.ts";
-import { featherAt, insideSpans } from "../src/render.ts";
+import { insideSpans, keepMap } from "../src/render.ts";
 
 function load(): Painting {
   const text = readFileSync(
@@ -227,13 +227,91 @@ describe("soft edges and scattered shapes", () => {
   });
 
   it("measures from the outline, but not from sides along the canvas edge", () => {
-    const keep = featherAt({ rect: { x: 0, y: 0, w: 100, h: 50 } }, 10, {
-      width: 100,
-      height: 100,
+    const canvas = { width: 100, height: 100, seed: 0 };
+    const keep = keepMap({ rect: { x: 0, y: 0, w: 100, h: 50 } }, 10, canvas);
+    expect(keep[20 * 100 + 1]).toBe(1); // the left side is the canvas edge
+    expect(keep[45 * 100 + 50]).toBeCloseTo(0.45); // the pixel's centre is 4.5 from the outline
+  });
+
+  it("measures the distance to the nearest of many sides", () => {
+    const canvas = { width: 200, height: 200, seed: 0 };
+    const polygon = Array.from({ length: 90 }, (_, i) => {
+      const r = i % 2 === 0 ? 90 : 60;
+      const turn = (i / 90) * 2 * Math.PI;
+      return { x: 100 + r * Math.cos(turn), y: 100 + r * Math.sin(turn) };
     });
-    expect(keep(1, 20)).toBe(1); // the left side is the canvas edge
-    expect(keep(50, 45)).toBeCloseTo(0.5);
-    expect(keep(50, 60)).toBe(0);
+    const rect = { x: 10, y: 10, w: 180, h: 180 };
+    const keep = keepMap({ rect, polygon }, 20, canvas);
+    const toSides = (x: number, y: number) =>
+      Math.min(
+        ...polygon.map((a, i) => {
+          const b = polygon[(i + 1) % polygon.length] ?? a;
+          const [dx, dy] = [b.x - a.x, b.y - a.y];
+          const t = ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy);
+          const c = Math.min(1, Math.max(0, t));
+          return Math.hypot(x - a.x - c * dx, y - a.y - c * dy);
+        }),
+      );
+    let checked = 0;
+    keep.forEach((k, i) => {
+      if (k === 0) return;
+      const d = toSides(rect.x + (i % rect.w) + 0.5, rect.y + Math.floor(i / rect.w) + 0.5);
+      if (Math.abs(k - Math.min(1, d / 20)) > 1e-5) throw new Error(`pixel ${i}: ${k}, ${d}`);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(10_000);
+  });
+
+  it("paints the middle of a region narrower than its feather in full", () => {
+    const strip = { box: { x: 0.45, y: 0, w: 0.1, h: 1 } };
+    const op = { op: "fill", region: "box", color: "#000000", feather: 0.2 } as const;
+    const { rgba } = renderPainting(picture(op, strip));
+    const red = (x: number) => rgba[(100 * SIZE + x) * 4] ?? -1;
+    expect(red(100)).toBe(0);
+    expect(red(90)).toBeGreaterThan(230); // it still fades
+  });
+
+  it("lets strokes cross a polygon's outline by no more than the feather", () => {
+    const left = {
+      box: {
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.6, y: 0 },
+          { x: 0.6, y: 1 },
+          { x: 0, y: 1 },
+        ] as PolygonRegion["points"],
+      },
+    };
+    const long = { ...stroke(0.05), length: "long", width: "broad", density: "high" } as const;
+    const { rgba } = renderPainting(picture(long, left));
+    const darkest = (x: number) =>
+      Math.min(...Array.from({ length: SIZE }, (_, y) => rgba[(y * SIZE + x) * 4] ?? 0));
+    expect(darkest(122)).toBeLessThan(128); // over the outline at 120
+    expect(darkest(127)).toBeGreaterThan(darkest(122)); // fading
+    for (let x = 130; x < SIZE; x++) expect(darkest(x)).toBe(255);
+  });
+
+  it.each([0, 0.1])("draws every shape in a thin diagonal polygon (feather %d)", (feather) => {
+    const strip = {
+      box: {
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.01, y: 0 },
+          { x: 1, y: 0.99 },
+          { x: 1, y: 1 },
+          { x: 0.99, y: 1 },
+          { x: 0, y: 0.01 },
+        ] as PolygonRegion["points"],
+      },
+    };
+    // Faint enough that overlapping shapes add up instead of hiding each other.
+    const op = { ...scatter(100), sizeJitter: 0, angleJitter: 0, opacity: 0.02, feather };
+    const { rgba } = renderPainting(picture(op, strip));
+    let ink = 0;
+    for (let i = 0; i < rgba.length; i += 4) ink += 255 - (rgba[i] ?? 255);
+    const shapes = ink / (16 * 255 * 0.02);
+    expect(shapes).toBeGreaterThan(85); // a few are cut by the canvas edge
+    expect(shapes).toBeLessThan(115);
   });
 
   it("draws the number of shapes asked for, around the region", () => {
