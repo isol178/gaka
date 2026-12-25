@@ -55,7 +55,8 @@ describe("session events", () => {
     const events: SessionEvent[] = [];
     const record = await runSession(plannedConfig({ onEvent: (e) => events.push(e) }));
 
-    expect(events.map((e) => e.type)).toEqual([
+    // Usage events come with every reply; the tests in usage.test.ts follow them.
+    expect(events.filter((e) => e.type !== "usage").map((e) => e.type)).toEqual([
       "start",
       "planning",
       "planned",

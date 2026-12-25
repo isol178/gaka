@@ -100,7 +100,7 @@ describe("renderRecap", () => {
     const md = renderRecap(record);
     expect(md).not.toContain("## 計画");
     expect(md).not.toContain("| Planner |");
-    expect(md).not.toContain("費用:");
+    expect(md).toContain("- モデル: Painter scripted / Critic scripted");
   });
 
   it("says why it stopped and skips empty sections when nothing was painted", () => {

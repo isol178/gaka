@@ -24,6 +24,7 @@ import {
   type SessionEvent,
   type SessionRecord,
   toCassette,
+  usageOfCalls,
 } from "@gaka/harness";
 import { renderPainting } from "@gaka/renderer/node";
 import { JudgeError, judge } from "./judge.ts";
@@ -355,6 +356,12 @@ async function runOne(
       };
       if (e.status) check(record.status === e.status, `status ${record.status} != ${e.status}`);
       if (style) check(record.style?.text === style.text, "the style memo was not recorded");
+      // Every case: the recorded calls add up to the usage, whatever the loop did.
+      const fromCalls = usageOfCalls(record.calls ?? []);
+      check(
+        JSON.stringify(fromCalls) === JSON.stringify(record.usage),
+        `calls add up to ${JSON.stringify(fromCalls)}, not the usage ${JSON.stringify(record.usage)}`,
+      );
       if (e.planned !== undefined)
         check(
           (record.plan !== undefined) === e.planned,
