@@ -3,7 +3,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Progress } from "./progress.ts";
-import { versionName } from "./rewind.ts";
+import { canRewind, versionName } from "./rewind.ts";
 
 export const NOTES_FILE = "notes.jsonl";
 /** Longest note accepted, in characters. A note goes into the Painter's prompt as it is. */
@@ -58,6 +58,7 @@ export function appendRewind(
   const progress: Partial<Progress> = existsSync(file)
     ? (JSON.parse(readFileSync(file, "utf8")) as Partial<Progress>)
     : {};
+  if (!canRewind(progress)) throw new Error("この実行には、もう描き直しがありません");
   const finished = progress.scores?.length ?? 0;
   if (base === 0 ? progress.parent === undefined : base > finished) {
     const names = [

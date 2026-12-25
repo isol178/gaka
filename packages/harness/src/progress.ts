@@ -1,5 +1,6 @@
 // Progress while a session runs (roadmap item 2): a line per step for the terminal, and
 // latest.png + progress.json in the run directory for anything that wants to watch the painting.
+import { randomUUID } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Painting } from "@gaka/dsl";
@@ -9,10 +10,18 @@ import { iterationImage } from "./recap.ts";
 import { isRewound, versionName } from "./rewind.ts";
 import type { ParentRef, SessionEvent, SessionStatus } from "./session.ts";
 
-export type ProgressPhase = "starting" | "planning" | "painting" | "critiquing" | SessionStatus;
+export type ProgressPhase =
+  | "starting"
+  | "planning"
+  | "painting"
+  | "critiquing"
+  | "choosing_final"
+  | SessionStatus;
 
 /** The contents of progress.json. Rewritten on every event; a watcher polls it. */
 export interface Progress {
+  /** Different for every run, also in a reused folder, so a page can tell two runs apart. */
+  runId: string;
   brief: string;
   phase: ProgressPhase;
   /** The iteration being worked on, or the last one finished once the session has ended. 0 before painting. */
@@ -63,6 +72,7 @@ function writeAtomic(path: string, data: string | Buffer): void {
  */
 export function progressWriter(outDir: string): (event: SessionEvent) => void {
   const state: Progress = {
+    runId: randomUUID(),
     brief: "",
     phase: "starting",
     iteration: 0,
@@ -126,6 +136,9 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         }
         state.lastIterationImage = iterationImage(event.iteration.index);
         break;
+      case "choosing_final":
+        state.phase = "choosing_final";
+        break;
       case "end":
         state.phase = event.record.status;
         state.iteration = event.record.iterations.length;
@@ -177,6 +190,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
           }`;
     case "stroke":
     case "painted":
+    case "choosing_final":
       return undefined;
     case "planning":
       return "計画を立てています…";

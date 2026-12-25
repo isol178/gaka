@@ -26,7 +26,12 @@ import {
 } from "./plan-review.ts";
 import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
-import { formatVersionQuestion, parseVersionAnswer, type VersionQuestion } from "./rewind.ts";
+import {
+  formatVersionQuestion,
+  isRunning,
+  parseVersionAnswer,
+  type VersionQuestion,
+} from "./rewind.ts";
 import {
   type LargeChange,
   runSession,
@@ -91,6 +96,19 @@ if (positionals[0] === "note") {
     second === undefined &&
     existsSync(first) &&
     statSync(first).isDirectory();
+  // A mistyped folder must not become an instruction for whichever run is newest.
+  if (
+    values.base !== undefined &&
+    first !== undefined &&
+    second === undefined &&
+    !onlyRun &&
+    /^\S*[/\\]\S*$|^\d{4}-\d{2}-\d{2}T/.test(first)
+  ) {
+    console.error(
+      `gaka note: ${first} というフォルダはありません。指示の文なら、実行のフォルダも付けてください`,
+    );
+    process.exit(2);
+  }
   const [runArg, textArg] = second !== undefined || onlyRun ? [first, second] : [undefined, first];
   const runDir = runArg ?? newestRun(join(REPO_ROOT, "runs"));
   if (runDir === undefined || (textArg === undefined && values.base === undefined)) {
@@ -104,7 +122,7 @@ if (positionals[0] === "note") {
   const phase = existsSync(progressFile)
     ? (JSON.parse(readFileSync(progressFile, "utf8")) as Progress).phase
     : undefined;
-  if (phase === undefined || !["starting", "planning", "painting", "critiquing"].includes(phase)) {
+  if (!isRunning(phase)) {
     console.error(`${runDir} は実行中ではないので、指示を入れられません`);
     process.exit(1);
   }
@@ -230,6 +248,8 @@ const approve = attended ? askPerson : undefined;
  * Ctrl+D gives no answer (the newest version stands); Ctrl+C stops the run before more is billed.
  */
 async function askVersion(question: VersionQuestion): Promise<number | undefined> {
+  // The replies are paid for; keep them even if the terminal is closed instead of answering.
+  saveCassette(`waiting for a person to pick a version (${question.purpose})`);
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   const closed = new Promise<undefined>((resolve, reject) => {
     rl.once("SIGINT", () => {
@@ -322,6 +342,19 @@ const painter = new RecordingAdapter(createAdapter(painterProfile));
 const critic = new RecordingAdapter(createAdapter(criticProfile));
 const planner = plannerProfile ? new RecordingAdapter(createAdapter(plannerProfile)) : undefined;
 
+/** Writes the replies so far, so the run can be replayed. */
+function saveCassette(status: string): void {
+  const cassette = toCassette(
+    `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
+      `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
+      `critic ${criticProfile.id}, condition ${values.condition}, status ${status}` +
+      // A replay without the comparisons would read their replies as critiques.
+      `${values["no-compare"] ? "" : "; replay with compare: true"}.`,
+    { ...(planner ? { planner } : {}), painter, critic },
+  );
+  writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
+}
+
 // Progress goes to stderr (one line per step) and to latest.png + progress.json in outDir, so the
 // painting can be followed while it is made; stdout keeps only the final JSON.
 mkdirSync(outDir, { recursive: true });
@@ -376,15 +409,7 @@ try {
   error = err.message;
 }
 
-const cassette = toCassette(
-  `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
-    `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
-    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}` +
-    // A replay without the comparisons would read their replies as critiques.
-    `${values["no-compare"] ? "" : "; replay with compare: true"}.`,
-  { ...(planner ? { planner } : {}), painter, critic },
-);
-writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
+saveCassette(record.status);
 
 const cost =
   (plannerProfile ? costUsd(plannerProfile, record.usage.planner) : 0) +

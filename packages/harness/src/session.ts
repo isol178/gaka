@@ -201,6 +201,8 @@ export type SessionEvent =
   | { type: "base"; iteration: number; base: number; by: "person" }
   /** A person asked for a version that does not exist; the request is ignored. */
   | { type: "base_missing"; iteration: number; base: number }
+  /** No revision follows; a person is being asked which version is the finished painting. */
+  | { type: "choosing_final" }
   /** The session is over; session.json is already written when an outDir is set. */
   | { type: "end"; record: SessionRecord; error?: string };
 
@@ -1067,10 +1069,13 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       }
       if (i < iterations) {
         // Settle the version to go on from before asking about its fixes, so a person is never
-        // asked about fixes that will not be carried out.
-        readNotes();
-        let next = pickedBase(inbox, (n) => versions.has(n)).base;
-        let asked = false;
+        // asked about fixes that will not be carried out. A note may pick another version while a
+        // question is open, so the notes are read again after each one, until nothing changes.
+        const settled = () => {
+          readNotes();
+          return pickedBase(inbox, (n) => versions.has(n)).base ?? answered;
+        };
+        let next = settled();
         if (
           next === undefined &&
           comparison?.verdict === "worse" &&
@@ -1078,16 +1083,21 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           !overBudget()
         ) {
           answered = await askVersion("revise", iteration);
-          next = answered;
-          asked = true;
+          next = settled();
         }
-        const start = versions.get(next ?? i);
-        const fixes = start === undefined ? [] : fixesOf(start);
-        const reasons = start === undefined ? [] : isLargeChange(start.painting, fixes);
-        if (reasons.length > 0) {
+        let declined = false;
+        for (;;) {
+          const start = versions.get(next ?? i);
+          if (start === undefined) break;
+          const fixes = fixesOf(start);
+          const reasons = isLargeChange(start.painting, fixes);
+          if (reasons.length === 0) break;
           const change: LargeChange = { iteration: i + 1, fixes, reasons };
           const approved = cfg.approve === undefined ? true : await cfg.approve(change);
-          asked ||= cfg.approve !== undefined;
+          if (cfg.approve !== undefined) next = settled();
+          // A yes was about fixes that are no longer the next ones: ask about the new ones. A no
+          // stops the run whichever version was picked.
+          if (approved && (next ?? i) !== start.index) continue;
           const decision: Decision = {
             ...change,
             approved,
@@ -1095,13 +1105,13 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           };
           record.decisions = [...(record.decisions ?? []), decision];
           emit({ type: "decision", decision });
-          if (!approved) {
-            record.status = "declined";
-            break;
-          }
+          declined = !approved;
+          break;
         }
-        // More notes may have come in while a question was open.
-        if (asked) readNotes();
+        if (declined) {
+          record.status = "declined";
+          break;
+        }
       }
     }
   } catch (err) {
@@ -1127,6 +1137,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     failure === undefined &&
     cfg.chooseVersion !== undefined
   ) {
+    emit({ type: "choosing_final" });
     try {
       const final = versions.get((await askVersion("final", last)) ?? -1);
       if (final !== undefined) {

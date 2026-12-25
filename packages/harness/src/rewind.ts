@@ -6,6 +6,7 @@ import type { Painting } from "@gaka/dsl";
 import type { Critique } from "./critique.ts";
 import type { ImageInput } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
+import type { Progress } from "./progress.ts";
 
 /** A finished version, with everything a revision that starts from it needs. */
 export interface Version {
@@ -54,6 +55,21 @@ export function pickedBase(
     ...(base !== undefined ? { base } : {}),
     ...(missing !== undefined ? { missing } : {}),
   };
+}
+
+/** Phases of progress.json during which a run still reads notes. */
+const RUNNING = new Set<Progress["phase"]>(["starting", "planning", "painting", "critiquing"]);
+
+export function isRunning(phase: Progress["phase"] | undefined): boolean {
+  return phase !== undefined && RUNNING.has(phase);
+}
+
+/** Whether another revision may still come, so picking a version for it makes sense. */
+export function canRewind(p: Partial<Progress>): boolean {
+  return (
+    isRunning(p.phase) &&
+    !(p.iteration !== undefined && p.iteration >= (p.maxIterations ?? Infinity))
+  );
 }
 
 /** What a person is asked when a revision came out worse than the version it was painted from. */

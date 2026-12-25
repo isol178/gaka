@@ -174,6 +174,46 @@ describe("going back to an earlier version", () => {
     expect(changes.map((c) => c.fixes.map((f) => f.layer))).toEqual([["sky", "water"]]);
   });
 
+  it("asks again when a note picks another version during the question about fixes", async () => {
+    const c = cassette("landscape-rewind");
+    // Version 1 wants fixes in two layers here, so both versions need a yes.
+    const fixes = ["sky", "water"].map((l) => ({ layer: l, instruction: `v1 ${l}` }));
+    const replies = [{ text: JSON.stringify({ score: 6, done: false, fixes }) }];
+    const critic = () =>
+      new ScriptedAdapter(profile("scripted"), [...replies, ...c.critic.slice(1)]);
+    const go = async (answer: (change: LargeChange) => boolean, pickAt: "approve" | "choose") => {
+      let sent: PersonNote[] = [];
+      const changes: LargeChange[] = [];
+      const { record } = await run({
+        critic: critic(),
+        notes: () => sent.splice(0),
+        chooseVersion: async () => {
+          if (pickAt === "choose") sent = [{ base: 1, at }];
+          return 2;
+        },
+        approve: async (change) => {
+          changes.push(change);
+          if (pickAt === "approve" && changes.length === 2) sent = [{ base: 1, at }];
+          return answer(change);
+        },
+      });
+      return { record, asked: changes.slice(1).map((ch) => ch.fixes[0]?.instruction) };
+    };
+    const during = await go(() => true, "approve");
+    expect(during.asked).toEqual(["Bring the dawn light back.", "v1 sky"]);
+    expect(during.record.iterations[2]?.base).toBe(1);
+    // Only fixes that were carried out are recorded as approved.
+    expect(during.record.decisions?.map((d) => d.fixes[0]?.instruction)).toEqual([
+      "v1 sky",
+      "v1 sky",
+    ]);
+    const chosen = await go(() => true, "choose");
+    expect(chosen.asked).toEqual(["v1 sky"]);
+    const no = await go((ch) => ch.fixes[0]?.instruction === "v1 sky", "approve");
+    expect(no.record.status).toBe("declined");
+    expect(no.asked).toHaveLength(1);
+  });
+
   it("uses a version picked in a note while the question was open", async () => {
     let sent: PersonNote[] = [];
     const { record } = await run({
@@ -320,6 +360,26 @@ describe("asking a running run to go back", () => {
     expect(appendRewind(branch, 0).base).toBe(0);
   });
 
+  it("is refused once no revision can follow", async () => {
+    const last = running(2, { iteration: 3, maxIterations: 3 });
+    expect(() => appendRewind(last, 1)).toThrow("もう描き直しがありません");
+    expect(appendRewind(running(2, { iteration: 2, maxIterations: 3 }), 1).base).toBe(1);
+
+    // While the finished version is being asked about, progress.json says so.
+    const dir = tempDir();
+    let phase = "";
+    await run({
+      maxIterations: 2,
+      onEvent: progressWriter(dir),
+      chooseVersion: async () => {
+        phase = JSON.parse(readFileSync(join(dir, "progress.json"), "utf8")).phase;
+        expect(() => appendRewind(dir, 1)).toThrow("もう描き直しがありません");
+        return 1;
+      },
+    });
+    expect(phase).toBe("choosing_final");
+  });
+
   it("works through gaka note --base", () => {
     const dir = running(2);
     const cli = (...args: string[]) =>
@@ -330,6 +390,11 @@ describe("asking a running run to go back", () => {
       );
     expect(cli(dir, "--base", "1").status).toBe(0);
     expect(cli(dir, "Darker sky", "--base", "2").status).toBe(0);
+    for (const typo of [`${dir}-typo`, "runs/typo", "2026-12-25T10-44-41-649Z"]) {
+      const r = cli(typo, "--base", "1");
+      expect(r.status, typo).toBe(2);
+      expect(r.stderr).toContain("というフォルダはありません");
+    }
     const missing = cli(dir, "--base", "5");
     expect(missing.status).toBe(2);
     expect(missing.stderr).toContain("反復 5 はありません");
@@ -337,7 +402,7 @@ describe("asking a running run to go back", () => {
   });
 
   it("works through the watch page", async () => {
-    const dir = running(2);
+    const dir = running(2, { runId: "this-run" });
     const s = await startWatchServer({ runDir: dir, runsDir: dir, port: 0 });
     servers.push(s);
     const post = (body: unknown) =>
@@ -346,9 +411,12 @@ describe("asking a running run to go back", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    expect((await post({ base: 1 })).status).toBe(201);
-    const bad = await post({ base: 9 });
+    expect((await post({ base: 1, run: "this-run" })).status).toBe(201);
+    const bad = await post({ base: 9, run: "this-run" });
     expect(bad.status).toBe(400);
+    // A button left over from another run must not rewind this one.
+    expect((await post({ base: 1, run: "earlier-run" })).status).toBe(409);
+    expect((await post({ base: 1 })).status).toBe(409);
     expect(await bad.json()).toMatchObject({ error: expect.stringContaining("反復 9 は") });
     expect(noteInbox(dir)()).toMatchObject([{ base: 1 }]);
   });

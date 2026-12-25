@@ -5,7 +5,7 @@ import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
-import { versionName } from "../rewind.ts";
+import { canRewind, versionName } from "../rewind.ts";
 
 /** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
 const FRAME_MS = 300;
@@ -16,6 +16,7 @@ const PHASE_LABEL: Record<Progress["phase"], string> = {
   planning: "計画を立てています",
   painting: "描いています",
   critiquing: "Critic が見ています",
+  choosing_final: "完成とする版を端末で尋ねています",
   done: "完成",
   max_iterations: "反復の上限で終了",
   target_score: "目標点に届いて終了",
@@ -127,7 +128,7 @@ function showNotes(p: Progress | undefined): void {
 }
 
 /** Sends an instruction, or a version to paint from next, to the running run. */
-async function send(body: { text?: string; base?: number }): Promise<boolean> {
+async function send(body: { text?: string; base?: number; run?: string }): Promise<boolean> {
   try {
     const res = await fetch("notes", {
       method: "POST",
@@ -159,9 +160,6 @@ $<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
   });
 });
 
-/** Phases during which another revision may still come, so a version can be picked. */
-const ACTIVE = new Set<Progress["phase"]>(["starting", "planning", "painting", "critiquing"]);
-
 const COMPARED_LABEL = {
   better: "良くなった",
   worse: "悪くなった",
@@ -188,7 +186,8 @@ function showProgress(p: Progress): void {
     const against = base == null ? "前の版より" : versionName(base, "より");
     const compared = verdict ? `、${against}: ${COMPARED_LABEL[verdict]}` : "";
     const img = document.createElement("img");
-    img.src = `run/iter-${String(n).padStart(2, "0")}.png`;
+    // The run in the address keeps the browser from reusing another run's picture.
+    img.src = `run/iter-${String(n).padStart(2, "0")}.png?run=${p.runId}`;
     img.alt = `反復 ${n}（${p.scores[n - 1]} 点${compared}）`;
     img.title = img.alt;
     const caption = document.createElement("figcaption");
@@ -197,12 +196,12 @@ function showProgress(p: Progress): void {
     pick.type = "button";
     pick.textContent = "この版から描き直す";
     pick.setAttribute("aria-label", `反復 ${n} から描き直す`);
-    pick.addEventListener("click", () => void send({ base: n }));
+    pick.addEventListener("click", () => void send({ base: n, run: p.runId }));
     const figure = document.createElement("figure");
     figure.append(img, caption, pick);
     strip.append(figure);
   }
-  for (const pick of strip.querySelectorAll("button")) pick.hidden = !ACTIVE.has(p.phase);
+  for (const pick of strip.querySelectorAll("button")) pick.hidden = !canRewind(p);
   if (p.finalIteration !== undefined)
     $("phase").textContent += `・完成とした版: ${versionName(p.finalIteration)}`;
   document.title = `Gaka: ${PHASE_LABEL[p.phase]}`;
@@ -221,8 +220,10 @@ async function poll(): Promise<void> {
     } else if (progress !== lastProgress) {
       const p = JSON.parse(progress) as Progress;
       // A different run (gaka watch follows the newest one) starts with a clean strip.
-      if (lastProgress !== "" && (JSON.parse(lastProgress) as Progress).brief !== p.brief) {
+      if (lastProgress !== "" && (JSON.parse(lastProgress) as Progress).runId !== p.runId) {
         $("iterations").replaceChildren();
+        $("note-status").textContent = "";
+        sent.length = 0;
       }
       lastProgress = progress;
       showProgress(p);
