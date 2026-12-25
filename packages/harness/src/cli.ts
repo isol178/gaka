@@ -4,7 +4,7 @@
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
-//        pnpm gaka paint --planner <profile> --approve-plan ...   (approve the plan before painting)
+//        pnpm gaka paint --approve-plan ...   (approve the plan before painting)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -26,6 +26,7 @@ import {
 } from "./plan-review.ts";
 import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
+import { requirementLine } from "./requirements.ts";
 import {
   formatVersionQuestion,
   isRunning,
@@ -69,6 +70,7 @@ const { values, positionals } = parseArgs({
     style: { type: "string" },
     "no-style": { type: "boolean", default: false },
     "no-compare": { type: "boolean", default: false },
+    "no-planner": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
   },
 });
@@ -159,8 +161,8 @@ if (values.base !== undefined) {
 // 巻き戻しと分岐 (roadmap item 4): --from starts from an earlier run's iteration.
 let start: LoadedStart | undefined;
 if (positionals[0] === "paint" && values.from !== undefined) {
-  if (values.planner !== undefined) {
-    console.error("gaka paint --from keeps the earlier run's plan, so it takes no --planner");
+  if (values["approve-plan"]) {
+    console.error("gaka paint --from keeps the earlier run's plan, so there is none to approve");
     process.exit(2);
   }
   try {
@@ -181,13 +183,13 @@ const brief = values.brief ?? start?.brief;
 if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
-      "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
+      "[--planner <profile-id> | --no-planner] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
       "       [--max-layers N] [--max-ops N]  (no limit by default)\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
-      "       [--approve-plan]  (with --planner: show the plan and wait for approval before painting)\n" +
+      "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
       '       gaka note [runDir] --base <iteration> ["<instruction>"]\n' +
@@ -231,7 +233,12 @@ const limits = {
 async function askPerson(change: LargeChange): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
-    const fixes = change.fixes.map((f) => `  - ${f.layer}: ${f.instruction}`).join("\n");
+    const fixes = (
+      change.requirements?.map(requirementLine) ??
+      change.fixes.map((f) => `${f.layer}: ${f.instruction}`)
+    )
+      .map((line) => `  - ${line}`)
+      .join("\n");
     const answer = await rl.question(
       `反復 ${change.iteration} で構図を大きく変えます（${change.reasons.join("、")}）。\n${fixes}\n続けますか？ [Y/n] `,
     );
@@ -245,7 +252,7 @@ const approve = attended ? askPerson : undefined;
 
 /**
  * Asks which version to go on from, or which one is finished, after a revision came out worse.
- * Ctrl+D gives no answer (the newest version stands); Ctrl+C stops the run before more is billed.
+ * Ctrl+D gives no answer, like leaving it to the Planner (without one, the newest version stands); Ctrl+C stops the run before more is billed.
  */
 async function askVersion(question: VersionQuestion): Promise<number | undefined> {
   // The replies are paid for; keep them even if the terminal is closed instead of answering.
@@ -270,6 +277,7 @@ async function askVersion(question: VersionQuestion): Promise<number | undefined
       ]);
       if (typed === undefined) return undefined;
       const picked = parseVersionAnswer(typed, question);
+      if (picked === "planner") return undefined;
       if (picked !== undefined) return picked;
       console.error("その版はありません。上の番号から選んでください");
     }
@@ -280,8 +288,8 @@ async function askVersion(question: VersionQuestion): Promise<number | undefined
 
 // 計画の承認 (roadmap item 7): show the Planner's plan and wait for a person before painting.
 if (values["approve-plan"]) {
-  if (values.planner === undefined) {
-    console.error("gaka paint --approve-plan shows the Planner's plan, so it needs --planner");
+  if (values["no-planner"]) {
+    console.error("gaka paint --approve-plan shows the Planner's plan, so it needs a Planner");
     process.exit(2);
   }
   if (!process.stdin.isTTY) {
@@ -317,7 +325,13 @@ const get = (id: string) => {
 };
 const painterProfile = get(values.painter);
 const criticProfile = get(values.critic);
-const plannerProfile = values.planner ? get(values.planner) : undefined;
+// The Planner plans the painting and sets the requirements of each revision. It is on by default,
+// with the Painter's model, so findings never go to the Painter unsorted (ADR 0006).
+if (values.planner !== undefined && values["no-planner"]) {
+  console.error("--planner and --no-planner cannot be used together");
+  process.exit(2);
+}
+const plannerProfile = values["no-planner"] ? undefined : get(values.planner ?? values.painter);
 const outDir =
   values.out ?? join(REPO_ROOT, "runs", new Date().toISOString().replace(/[:.]/g, "-"));
 
@@ -349,7 +363,8 @@ function saveCassette(status: string): void {
       `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
       `critic ${criticProfile.id}, condition ${values.condition}, status ${status}` +
       // A replay without the comparisons would read their replies as critiques.
-      `${values["no-compare"] ? "" : "; replay with compare: true"}.`,
+      `${values["no-compare"] ? "" : "; replay with compare: true"}` +
+      `${plannerProfile ? "; replay with requirements: true" : ""}.`,
     { ...(planner ? { planner } : {}), painter, critic },
   );
   writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
@@ -386,7 +401,7 @@ try {
     },
     painter,
     critic,
-    ...(planner ? { planner } : {}),
+    ...(planner ? { planner, requirements: true } : {}),
     maxIterations,
     maxRetries: Number(values.retries),
     observation: values.condition as ObservationCondition,

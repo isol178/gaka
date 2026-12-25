@@ -2,8 +2,11 @@ import { extractJson } from "@gaka/dsl";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../schema/critique.schema.json" with { type: "json" };
 import type { Box } from "./observe.ts";
+import type { Check } from "./requirements.ts";
 
 export interface Critique {
+  /** Whether each requirement of the revision is met. Absent when there were none. */
+  checks?: Check[];
   score: number;
   done: boolean;
   fixes: { layer: string; instruction: string }[];

@@ -338,6 +338,10 @@ describe("the question on the terminal", () => {
     expect(parseVersionAnswer("", q)).toBe(3);
     expect(parseVersionAnswer(" B ", q)).toBe(2);
     expect(parseVersionAnswer("0", q)).toBe(0);
+    expect(parseVersionAnswer("p", q)).toBeUndefined();
+    const withPlanner = { ...q, planner: true };
+    expect(formatVersionQuestion(withPlanner)).toContain("p で Planner に任せる");
+    expect(parseVersionAnswer("p", withPlanner)).toBe("planner");
     for (const bad of ["9", "-1", "1.5", "はい"])
       expect(parseVersionAnswer(bad, q)).toBeUndefined();
   });

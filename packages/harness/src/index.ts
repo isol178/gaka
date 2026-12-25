@@ -1,6 +1,7 @@
 export * from "./branch.ts";
 export * from "./compare.ts";
 export * from "./critique.ts";
+export * from "./labels.ts";
 export * from "./model/http.ts";
 export * from "./model/profiles.ts";
 export * from "./model/recording.ts";
@@ -14,6 +15,7 @@ export * from "./plan.ts";
 export * from "./plan-review.ts";
 export * from "./progress.ts";
 export * from "./recap.ts";
+export * from "./requirements.ts";
 export * from "./rewind.ts";
 export * from "./session.ts";
 export * from "./stream.ts";

@@ -16,7 +16,13 @@ import {
   ZERO_USAGE,
 } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
-import { type Observation, type ObservationCondition, observe, painterView } from "./observe.ts";
+import {
+  type Observation,
+  type ObservationCondition,
+  observe,
+  painterView,
+  plannerViews,
+} from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
   cleanVerdict,
@@ -32,12 +38,30 @@ import {
   criticPrompt,
   PAINTER_SYSTEM,
   PLANNER_SYSTEM,
+  type PlannerVersion,
   painterFirstPrompt,
   painterRevisePrompt,
   plannerPrompt,
   plannerRevisePrompt,
+  REQUIREMENTS_SYSTEM,
+  requirementsPrompt,
   retryPrompt,
 } from "./prompts.ts";
+import {
+  type Agenda,
+  checkErrors,
+  type Definition,
+  expectedChanges,
+  type FailedDefinition,
+  type Finding,
+  numberOf,
+  openFinding,
+  parseDefinition,
+  type Requirement,
+  type Unsettled,
+  unsettled,
+  withPlainChecks,
+} from "./requirements.ts";
 import { baseOf, fixesOf, pickedBase, type Version, type VersionQuestion } from "./rewind.ts";
 import { partialPainting } from "./stream.ts";
 import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
@@ -48,10 +72,17 @@ export interface SessionConfig {
   painter: ModelAdapter;
   critic: ModelAdapter;
   /**
-   * Optional Planner (concept section 8). When set, it is called once before painting; its plan
+   * Optional Planner (concept section 8). When set, it is called once before painting (and before
+   * each revision with `requirements`); its plan
    * sets the first painting's layers (revisions may add more), guides the Painter's palette and gives the Critic its completion criteria.
    */
   planner?: ModelAdapter;
+  /**
+   * Ask the Planner before each revision to turn the findings into requirements (ADR 0006). It also
+   * picks the version to paint from, unless a person did. Needs a planner. When the Planner gives no
+   * usable answer, the Critic's fixes go to the Painter as they do without this.
+   */
+  requirements?: boolean;
   maxIterations: number;
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
@@ -79,7 +110,7 @@ export interface SessionConfig {
   approve?: (change: LargeChange) => Promise<boolean>;
   /**
    * Start from an iteration of an earlier run instead of a blank canvas (roadmap item 4). The
-   * Planner is not asked: the layers of the earlier plan, if any, must still stay. `canvas` should be the
+   * Planner is not asked for a new plan: the layers of the earlier plan, if any, must still stay. `canvas` should be the
    * starting painting's canvas, so the same version always renders the same picture.
    */
   from?: StartFrom;
@@ -98,7 +129,8 @@ export interface SessionConfig {
   /**
    * Asked when a revision came out worse than the version it was painted from: which version to
    * paint from next or, after the last one, which version is the finished painting. Resolve an
-   * iteration number, or undefined to go on with the newest version. Not asked when a note already
+   * iteration number, or undefined to leave it open: the Planner then decides if it sets
+   * requirements, and otherwise the newest version is used. Not asked when a note already
    * picked a version. Without it, as in an unattended run, the newest version is always used.
    */
   chooseVersion?: (question: VersionQuestion) => Promise<number | undefined>;
@@ -123,6 +155,8 @@ export interface StartFrom {
   note?: string;
   /** The earlier run's plan, so the planned layers still hold. */
   plan?: Plan;
+  /** Requirements that version does not meet and findings put off, for the Planner. */
+  unsettled?: Unsettled;
   /** The run and iteration this starts from, kept in the record so a recap can trace the line. */
   parent?: { run: string; iteration: number };
 }
@@ -159,6 +193,8 @@ export interface LargeChange {
   fixes: Critique["fixes"];
   /** Why the change counts as large, in words for the person. */
   reasons: string[];
+  /** What the change has to achieve, when the Planner set requirements; `fixes` then only lists the layers. */
+  requirements?: Requirement[];
 }
 
 /** What happened at a large change, kept in the record and in the recap. */
@@ -197,8 +233,12 @@ export type SessionEvent =
   | { type: "decision"; decision: Decision }
   /** Notes from a person are going to the Painter for iteration `iteration`. */
   | { type: "notes"; iteration: number; notes: PersonNote[] }
-  /** A person picked the version iteration `iteration` is painted from. */
-  | { type: "base"; iteration: number; base: number; by: "person" }
+  /** The Planner has been asked for the requirements of iteration `iteration`. */
+  | { type: "defining"; iteration: number }
+  /** The requirements iteration `iteration` is painted to meet, or why there are none. */
+  | { type: "defined"; iteration: number; definition: Definition | FailedDefinition }
+  /** Someone picked the version iteration `iteration` is painted from. */
+  | { type: "base"; iteration: number; base: number; by: "person" | "planner" }
   /** A person asked for a version that does not exist; the request is ignored. */
   | { type: "base_missing"; iteration: number; base: number }
   /** No revision follows; a person is being asked which version is the finished painting. */
@@ -235,7 +275,11 @@ export interface IterationRecord {
   /** The version this one was painted from, when someone picked it. Absent: the one before it. */
   base?: number;
   /** Who picked `base`. */
-  baseBy?: "person";
+  baseBy?: "person" | "planner";
+  /** The requirements this version was painted to meet, or why the Planner gave none. */
+  definition?: Definition | FailedDefinition;
+  /** What this version leaves to later rounds. Absent when the Planner sets no requirements. */
+  unsettled?: Unsettled;
   /** How this version compares with the one it was painted from. Absent when not compared. */
   comparison?: Comparison;
   /** Images the Painter was shown for this iteration. Absent when there were none. */
@@ -275,7 +319,19 @@ export interface SessionRecord {
   style?: StyleMemo;
 }
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; errors: string[] };
+/** What the Planner decided before a revision. Empty when it was not asked. */
+interface Prepared {
+  definition?: Definition | FailedDefinition;
+  /** The version it picked, when there was a choice. */
+  base?: number;
+  /** What a person asked for on the way to the version it left behind. */
+  carried?: Finding[];
+}
+
+type Parsed<T> =
+  | { ok: true; value: T }
+  /** `usable`: what to go on with if no later reply is better. */
+  | { ok: false; errors: string[]; usable?: T };
 
 /**
  * Thrown when a session aborts on an unexpected error (network, provider, observer). Carries the
@@ -312,6 +368,10 @@ async function callWithRetry<T>(
 }> {
   const rejected: string[][] = [];
   let prompt = req.prompt;
+  let usable: { value: T } | undefined;
+  /** Without a valid reply, a usable one is still better than none. */
+  const giveUp = (failed: "refused" | "invalid_output" | "budget", attempts: number) =>
+    usable !== undefined ? { ...usable, attempts, rejected } : { failed, attempts, rejected };
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     let soFar = "";
     const res = await model.complete({
@@ -327,7 +387,7 @@ async function callWithRetry<T>(
         : {}),
     });
     onUsage(res.usage);
-    if (res.stopReason === "refusal") return { failed: "refused", attempts: attempt, rejected };
+    if (res.stopReason === "refusal") return giveUp("refused", attempt);
     const parsed: Parsed<T> =
       res.stopReason === "max_tokens"
         ? {
@@ -339,11 +399,11 @@ async function callWithRetry<T>(
         : parse(res.text);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, rejected };
     rejected.push(parsed.errors);
-    if (attempt <= maxRetries && !canRetry(res.usage))
-      return { failed: "budget", attempts: attempt, rejected };
+    if (parsed.usable !== undefined) usable = { value: parsed.usable };
+    if (attempt <= maxRetries && !canRetry(res.usage)) return giveUp("budget", attempt);
     prompt = retryPrompt(req.prompt, parsed.errors);
   }
-  return { failed: "invalid_output", attempts: maxRetries + 1, rejected };
+  return giveUp("invalid_output", maxRetries + 1);
 }
 
 /** Every op of a painting, with the ones painted inside letters. */
@@ -741,15 +801,31 @@ async function compareVersions(
   return { verdict: verdictOf(votes), votes };
 }
 
-function parseCritiqueResult(text: string): Parsed<Critique> {
-  const r = parseCritique(text);
-  return r.ok ? { ok: true, value: r.critique } : r;
+function parseCritiqueResult(requirements: Requirement[]) {
+  return (text: string): Parsed<Critique> => {
+    const r = parseCritique(text);
+    if (!r.ok) return r;
+    if (requirements.length === 0) {
+      // Nothing was asked, so there is nothing to check.
+      const { checks: _, ...critique } = r.critique;
+      return { ok: true, value: critique };
+    }
+    const errors = checkErrors(requirements, r.critique);
+    return errors.length > 0
+      ? { ok: false, errors, usable: withPlainChecks(requirements, r.critique) }
+      : { ok: true, value: r.critique };
+  };
 }
 
 export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   const from = cfg.from;
   if (from !== undefined && from.critique === undefined && from.note === undefined) {
     throw new Error("runSession: from needs a critique or a note to say what to change first");
+  }
+  /** The Planner, when it sets requirements before each revision. */
+  const analyst = cfg.requirements ? cfg.planner : undefined;
+  if (cfg.requirements && analyst === undefined) {
+    throw new Error("runSession: requirements needs a planner");
   }
   // A painting may get text at any time. Without the fonts that would throw after a paid reply.
   registerFonts();
@@ -802,6 +878,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       purpose,
       iteration: worse.index,
       base: baseOf(worse),
+      ...(analyst !== undefined && purpose === "revise" ? { planner: true } : {}),
       reasons: worse.comparison?.votes.map((v) => v.reason) ?? [],
       versions: [...versions.values()].map((v) => ({
         index: v.index,
@@ -810,6 +887,29 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     });
     return answer !== undefined && versions.has(answer) ? answer : undefined;
   };
+
+  /** What the Planner decided for the next revision. */
+  let prepared: Prepared = {};
+  /** What a branch takes over from the run it started from. */
+  const inherited: Unsettled = from?.unsettled ?? { deferred: [], open: [] };
+  /** The highest number used for each kind of id, so none is used twice in a run. */
+  const lastOf = (prefix: string, ids: string[]) =>
+    Math.max(0, ...ids.filter((id) => id.startsWith(prefix)).map(numberOf));
+  const inheritedIds = inherited.deferred.map((f) => f.id);
+  let critics = lastOf("critic-", inheritedIds);
+  let persons = lastOf("person-", inheritedIds);
+  let requirementCount = lastOf(
+    "r",
+    inherited.open.map((o) => o.requirement.id),
+  );
+  /** Numbers the Critic's fixes, so each can be followed through the run. */
+  const criticFindings = (fixes: Critique["fixes"]): Finding[] =>
+    fixes.map((f) => ({
+      id: `critic-${++critics}`,
+      by: "critic",
+      text: f.instruction,
+      layer: f.layer,
+    }));
 
   let failure: unknown;
   let plan: Plan | undefined = from?.plan;
@@ -838,6 +938,12 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         critique: from.critique,
         note: from.note,
         requests: [],
+        findings:
+          from.note !== undefined
+            ? [{ id: `person-${++persons}`, by: "person", text: from.note }]
+            : criticFindings(from.critique?.fixes ?? []),
+        asked: [],
+        unsettled: inherited,
       });
     }
     if (cfg.planner !== undefined && from === undefined) {
@@ -874,20 +980,236 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     const iterations =
       cfg.planner !== undefined && from === undefined && plan === undefined ? 0 : cfg.maxIterations;
     let costliestIteration = 0;
+    /** The same without the Planner's part, which is already paid when the Painter is next. */
+    let costliestPainting = 0;
     const budget = cfg.limits?.budgetUsd;
+    /** Spend when the iteration being worked on began, the Planner's part of it included. */
+    let spentBefore = spentUsd(cfg, record.usage);
     // Stop before an iteration that would likely go past the budget. The estimate is the
     // costliest iteration so far (nothing is known before the first one).
-    const overBudget = () =>
-      budget !== undefined && spentUsd(cfg, record.usage) + costliestIteration > budget;
-    for (let i = 1; i <= iterations; i++) {
-      const spentBefore = spentUsd(cfg, record.usage);
+    const overBudget = () => budget !== undefined && spentBefore + costliestIteration > budget;
+
+    /** The notes for the next revision, as findings. */
+    const newRequests = (notes: PersonNote[]): Finding[] =>
+      notes
+        .flatMap((n) => n.text ?? [])
+        .map((text, n) => ({ id: `person-${persons + n + 1}`, by: "person", text }));
+    /** Everything the Planner has to decide on if the next version is painted from this one. */
+    const agendaOf = (v: Version, carried: Finding[] = []): Agenda => ({
+      open: v.unsettled.open,
+      findings: [
+        ...v.unsettled.open.map(openFinding),
+        ...v.unsettled.deferred,
+        ...v.findings,
+        ...carried,
+        ...newRequests(inbox),
+      ],
+    });
+    /** Asks the Planner for the requirements of the version after `newest`. */
+    const define = async (
+      planner: ModelAdapter,
+      newest: number,
+      byPerson: number | undefined,
+    ): Promise<Prepared | "budget"> => {
+      const current = versions.get(byPerson ?? newest);
+      if (current === undefined) return {};
+      const it = record.iterations.find((x) => x.index === current.index);
+      // The version before is offered unless a person chose, or the Critic found this one better.
+      const previous =
+        byPerson === undefined && it !== undefined && it.comparison?.verdict !== "better"
+          ? versions.get(baseOf(it))
+          : undefined;
+      const agenda = {
+        current: agendaOf(current),
+        // Unlike a person, the Planner cannot repeat what was asked for on the way to the version
+        // it leaves behind, so that comes along.
+        ...(previous !== undefined ? { previous: agendaOf(previous, current.asked) } : {}),
+      };
+      const offered = [
+        { key: "current" as const, v: current, findings: agenda.current.findings },
+        ...(previous !== undefined
+          ? [
+              {
+                key: "previous" as const,
+                v: previous,
+                findings: agenda.previous?.findings ?? [],
+              },
+            ]
+          : []),
+      ];
+      const images = plannerViews(
+        offered.map(({ key, v }) => ({ label: key, png: v.png })),
+        planner.profile,
+        cfg.imageTokenBudget,
+      );
+      emit({ type: "defining", iteration: newest + 1 });
+      let calls = 0;
+      const ask = callWithRetry(
+        planner,
+        {
+          system: REQUIREMENTS_SYSTEM,
+          prompt: withStyle(
+            requirementsPrompt({
+              brief: cfg.brief,
+              plan,
+              iteration: newest + 1,
+              maxIterations: cfg.maxIterations,
+              versions: offered.map(
+                ({ key, v, findings }): PlannerVersion => ({
+                  key,
+                  score: v.critique?.score,
+                  layers: v.painting.layers.map((l) => l.id),
+                  changed: v.changed,
+                  metrics: v.metrics,
+                  findings,
+                }),
+              ),
+              pickedByPerson: byPerson !== undefined,
+              comparison: it?.comparison && {
+                verdict: it.comparison.verdict,
+                reasons: it.comparison.votes.map((v) => v.reason),
+              },
+              checked: (it?.critique.checks ?? []).flatMap(({ id, result, evidence }) => {
+                const made = it?.definition;
+                const requirement =
+                  made && !("failed" in made)
+                    ? made.requirements.find((r) => r.id === id)
+                    : undefined;
+                return requirement === undefined ? [] : [{ requirement, result, evidence }];
+              }),
+              requests: current.requests,
+              size: limitsInForce(cfg.limits, current.painting),
+              imageLabels: images.map((im) => im.label),
+            }),
+            cfg.style,
+          ),
+          ...(images.length > 0 ? { images } : {}),
+        },
+        parseDefinition({ ...agenda, lastNumber: requirementCount }),
+        cfg.maxRetries,
+        (u) => {
+          calls++;
+          record.usage.planner = addUsage(record.usage.planner, u);
+        },
+        undefined,
+        retryWithinBudget(cfg, record, planner),
+      );
+      let reply: Awaited<typeof ask>;
+      try {
+        reply = await ask;
+      } catch (err) {
+        // A provider that is down for the Planner must not end a run that can go on without it.
+        const error = err instanceof Error ? err.message : String(err);
+        return { definition: { failed: "error", error, attempts: calls + 1, rejected: [] } };
+      }
+      if (reply.failed === "budget") return "budget";
+      const { attempts, rejected } = reply;
+      if (reply.value === undefined)
+        return { definition: { failed: reply.failed ?? "invalid_output", attempts, rejected } };
+      const { base, ...definition } = reply.value;
+      return {
+        definition: { ...definition, attempts, rejected },
+        // Recorded only when there was a choice.
+        ...(previous !== undefined
+          ? { base: base === "previous" ? previous.index : current.index }
+          : {}),
+        ...(base === "previous" ? { carried: current.asked } : {}),
+      };
+    };
+    /**
+     * Settles what the version after `newest` is painted from and what it has to achieve, asking the
+     * people and the Planner concerned. False when the run stops here; the status then says why.
+     *
+     * The version comes before the fixes, so a person is never asked about fixes that will not be
+     * carried out. A note may pick another version while a question is open, so the notes are read
+     * again after each one, until nothing changes.
+     */
+    const prepare = async (newest: number): Promise<boolean> => {
+      const settled = () => {
+        readNotes();
+        return pickedBase(inbox, (n) => versions.has(n)).base ?? answered;
+      };
+      let next = settled();
+      const last = record.iterations.at(-1);
+      if (
+        next === undefined &&
+        last?.comparison?.verdict === "worse" &&
+        cfg.chooseVersion !== undefined &&
+        !overBudget()
+      ) {
+        answered = await askVersion("revise", last);
+        next = settled();
+      }
+      /** What the last call for this revision cost, to judge whether another one fits. */
+      let lastCall: number | undefined;
+      const fits = (more: number) =>
+        budget === undefined || spentUsd(cfg, record.usage) + more <= budget;
+      for (;;) {
+        const seen = inbox.length;
+        if (analyst !== undefined) {
+          // Asked again only because a person sent something new; that is paid for too.
+          const before = spentUsd(cfg, record.usage);
+          const made =
+            overBudget() || (lastCall !== undefined && !fits(lastCall + costliestPainting))
+              ? "budget"
+              : await define(analyst, newest, next);
+          lastCall = spentUsd(cfg, record.usage) - before;
+          // The Planner is paid now: check that the painting it prepared still fits.
+          if (made === "budget" || !fits(costliestPainting)) {
+            record.status = "budget";
+            return false;
+          }
+          prepared = made;
+          next = settled();
+          if (inbox.length !== seen) continue;
+          if (made.definition !== undefined)
+            emit({ type: "defined", iteration: newest + 1, definition: made.definition });
+        }
+        const start = versions.get(next ?? prepared.base ?? newest);
+        if (start === undefined) return true;
+        const { definition } = prepared;
+        const requirements =
+          definition !== undefined && !("failed" in definition)
+            ? definition.requirements
+            : undefined;
+        const fixes = requirements !== undefined ? expectedChanges(requirements) : fixesOf(start);
+        const reasons = isLargeChange(start.painting, fixes);
+        if (reasons.length === 0) return true;
+        const change: LargeChange = {
+          iteration: newest + 1,
+          fixes,
+          reasons,
+          ...(requirements !== undefined ? { requirements } : {}),
+        };
+        const approved = cfg.approve === undefined ? true : await cfg.approve(change);
+        if (cfg.approve !== undefined) next = settled();
+        // A yes was about something that is no longer next: ask about what is. A no stops the run
+        // whichever version was picked.
+        const moved =
+          analyst !== undefined ? inbox.length !== seen : (next ?? newest) !== start.index;
+        if (approved && moved) continue;
+        const decision: Decision = {
+          ...change,
+          approved,
+          by: cfg.approve === undefined ? "auto" : "person",
+        };
+        record.decisions = [...(record.decisions ?? []), decision];
+        emit({ type: "decision", decision });
+        if (!approved) record.status = "declined";
+        return approved;
+      }
+    };
+    // A branch has something to revise right away.
+    const ready = analyst === undefined || from === undefined || (await prepare(0));
+    for (let i = 1; ready && i <= iterations; i++) {
       if (overBudget()) {
         record.status = "budget";
         break;
       }
+      const spentOnPlanning = spentUsd(cfg, record.usage) - spentBefore;
       // Notes a person sent while the run goes; read only once there is a painting to revise.
       // Before later revisions they were read at the end of the last iteration.
-      if (i === 1 && versions.size > 0) readNotes();
+      if (i === 1 && versions.size > 0 && analyst === undefined) readNotes();
       const taken = inbox;
       inbox = [];
       if (taken.length > 0) emit({ type: "notes", iteration: i, notes: taken });
@@ -896,12 +1218,25 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const wanted = pickedBase(taken, (n) => versions.has(n));
       if (wanted.missing !== undefined)
         emit({ type: "base_missing", iteration: i, base: wanted.missing });
-      const picked = wanted.base ?? answered;
+      const byPerson = wanted.base ?? answered;
       answered = undefined;
-      if (picked !== undefined) emit({ type: "base", iteration: i, base: picked, by: "person" });
-      const base = versions.get(picked ?? i - 1);
+      const { definition, base: byPlanner, carried = [] } = prepared;
+      prepared = {};
+      const picked =
+        byPerson !== undefined
+          ? { base: byPerson, baseBy: "person" as const }
+          : byPlanner !== undefined
+            ? { base: byPlanner, baseBy: "planner" as const }
+            : undefined;
+      if (picked !== undefined)
+        emit({ type: "base", iteration: i, base: picked.base, by: picked.baseBy });
+      const defined =
+        definition !== undefined && !("failed" in definition) ? definition : undefined;
+      const requirements = defined?.requirements ?? [];
+      const base = versions.get(picked?.base ?? i - 1);
       const notes = [
         ...(base?.note !== undefined ? [base.note] : []),
+        ...carried.map((f) => f.text),
         ...taken.flatMap((n) => (n.text === undefined ? [] : [n.text])),
       ];
       const requests = [...(base?.requests ?? []), ...notes];
@@ -922,6 +1257,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 notes,
                 limitsInForce(cfg.limits, base.painting),
                 view.length > 0,
+                defined,
               ),
           cfg.style,
         ),
@@ -991,6 +1327,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             size: limitsInForce(cfg.limits, painting),
             plan,
             requests,
+            requirements,
           }),
           cfg.style,
         ),
@@ -999,7 +1336,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const critiqued = await callWithRetry(
         cfg.critic,
         criticReq,
-        parseCritiqueResult,
+        parseCritiqueResult(requirements),
         cfg.maxRetries,
         (u) => {
           record.usage.critic = addUsage(record.usage.critic, u);
@@ -1020,6 +1357,21 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             : await compareVersions(cfg, record, base.view, currentView, requests)
           : undefined;
 
+      const critique = critiqued.value;
+      const asked = [...carried, ...newRequests(taken)];
+      const left: Unsettled =
+        defined !== undefined
+          ? unsettled(defined, critique.checks ?? [], base?.unsettled.open ?? [])
+          : {
+              // Without requirements what was open stays open, and what a person asked for still
+              // has to become one.
+              deferred: [
+                ...(base?.unsettled.deferred ?? []),
+                ...(base?.findings.filter((f) => f.by === "person") ?? []),
+                ...asked,
+              ],
+              open: base?.unsettled.open ?? [],
+            };
       const iteration: IterationRecord = {
         index: i,
         painting,
@@ -1030,8 +1382,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         metrics: obs.metrics,
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
-        critique: critiqued.value,
-        ...(picked !== undefined ? { base: picked, baseBy: "person" as const } : {}),
+        critique,
+        ...(picked ?? {}),
+        ...(definition !== undefined ? { definition } : {}),
+        ...(analyst !== undefined ? { unsettled: left } : {}),
         ...(comparison !== undefined ? { comparison } : {}),
         ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
         ...(base !== undefined && view.length === 0 && cfg.painter.profile.vision
@@ -1047,7 +1401,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       }
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
-      const critique = critiqued.value;
+      persons += taken.filter((n) => n.text !== undefined).length;
+      requirementCount = Math.max(requirementCount, ...requirements.map((r) => numberOf(r.id)));
       versions.set(i, {
         index: i,
         painting,
@@ -1056,8 +1411,16 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         view: currentView,
         critique,
         requests,
+        metrics: obs.metrics,
+        changed,
+        findings: criticFindings(critique.fixes),
+        asked,
+        unsettled: left,
       });
-      costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);
+      const spentNow = spentUsd(cfg, record.usage);
+      costliestIteration = Math.max(costliestIteration, spentNow - spentBefore);
+      costliestPainting = Math.max(costliestPainting, spentNow - spentBefore - spentOnPlanning);
+      spentBefore = spentNow;
       if (critique.done) {
         record.status = "done";
         break;
@@ -1067,52 +1430,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = "target_score";
         break;
       }
-      if (i < iterations) {
-        // Settle the version to go on from before asking about its fixes, so a person is never
-        // asked about fixes that will not be carried out. A note may pick another version while a
-        // question is open, so the notes are read again after each one, until nothing changes.
-        const settled = () => {
-          readNotes();
-          return pickedBase(inbox, (n) => versions.has(n)).base ?? answered;
-        };
-        let next = settled();
-        if (
-          next === undefined &&
-          comparison?.verdict === "worse" &&
-          cfg.chooseVersion !== undefined &&
-          !overBudget()
-        ) {
-          answered = await askVersion("revise", iteration);
-          next = settled();
-        }
-        let declined = false;
-        for (;;) {
-          const start = versions.get(next ?? i);
-          if (start === undefined) break;
-          const fixes = fixesOf(start);
-          const reasons = isLargeChange(start.painting, fixes);
-          if (reasons.length === 0) break;
-          const change: LargeChange = { iteration: i + 1, fixes, reasons };
-          const approved = cfg.approve === undefined ? true : await cfg.approve(change);
-          if (cfg.approve !== undefined) next = settled();
-          // A yes was about fixes that are no longer the next ones: ask about the new ones. A no
-          // stops the run whichever version was picked.
-          if (approved && (next ?? i) !== start.index) continue;
-          const decision: Decision = {
-            ...change,
-            approved,
-            by: cfg.approve === undefined ? "auto" : "person",
-          };
-          record.decisions = [...(record.decisions ?? []), decision];
-          emit({ type: "decision", decision });
-          declined = !approved;
-          break;
-        }
-        if (declined) {
-          record.status = "declined";
-          break;
-        }
-      }
+      if (i < iterations && !(await prepare(i))) break;
     }
   } catch (err) {
     failure = err;

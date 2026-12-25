@@ -206,7 +206,11 @@
       "cassette": "evals/cassettes/landscape-compared.json",
       "condition": "B",
       "compare": true,
-      "expect": { "status": "done", "iterations": 2, "comparisonLast": "better" }
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "comparisonLast": "better"
+      }
     },
     {
       "id": "a-pick-that-follows-the-image-order-is-a-tie",
@@ -215,7 +219,11 @@
       "cassette": "evals/cassettes/landscape-compared-split.json",
       "condition": "B",
       "compare": true,
-      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "comparisonLast": "tie"
+      }
     },
     {
       "id": "a-failed-comparison-does-not-shift-later-replies",
@@ -224,7 +232,11 @@
       "cassette": "evals/cassettes/landscape-comparison-error.json",
       "condition": "B",
       "compare": true,
-      "expect": { "status": "done", "iterations": 3, "comparisonLast": "better" }
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "comparisonLast": "better"
+      }
     },
     {
       "id": "identical-versions-tie-without-asking",
@@ -233,7 +245,11 @@
       "cassette": "evals/cassettes/landscape-unchanged.json",
       "condition": "B",
       "compare": true,
-      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "comparisonLast": "tie"
+      }
     },
     {
       "id": "blind-critic-does-not-compare",
@@ -243,7 +259,11 @@
       "condition": "B",
       "compare": true,
       "critic": "scripted-blind",
-      "expect": { "status": "done", "iterations": 2, "comparisonLast": "none" }
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "comparisonLast": "none"
+      }
     },
     {
       "id": "text-too-large-for-its-frame-is-rejected",
@@ -251,9 +271,16 @@
       "brief": "秋の古本市のポスター",
       "cassette": "evals/cassettes/poster-text-overflow.json",
       "condition": "B",
-      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "canvas": {
+        "width": 360,
+        "height": 480,
+        "seed": 11
+      },
       "maxRetries": 0,
-      "expect": { "status": "invalid_output", "iterations": 0 }
+      "expect": {
+        "status": "invalid_output",
+        "iterations": 0
+      }
     },
     {
       "id": "text-is-set-after-a-retry-at-a-smaller-size",
@@ -261,9 +288,17 @@
       "brief": "秋の古本市のポスター",
       "cassette": "evals/cassettes/poster-text-overflow.json",
       "condition": "B",
-      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "canvas": {
+        "width": 360,
+        "height": 480,
+        "seed": 11
+      },
       "maxRetries": 1,
-      "expect": { "status": "done", "iterations": 1, "finalLayers": ["background", "text"] }
+      "expect": {
+        "status": "done",
+        "iterations": 1,
+        "finalLayers": ["background", "text"]
+      }
     },
     {
       "id": "branch-from-iteration-with-note",
@@ -315,8 +350,13 @@
       "cassette": "evals/cassettes/landscape-plan-revised.json",
       "condition": "B",
       "planReviews": [
-        { "verdict": "revise", "note": "Make the sky darker at the top." },
-        { "verdict": "approve" }
+        {
+          "verdict": "revise",
+          "note": "Make the sky darker at the top."
+        },
+        {
+          "verdict": "approve"
+        }
       ],
       "expect": {
         "status": "done",
@@ -332,7 +372,11 @@
       "brief": "A quiet mountain lake at dawn",
       "cassette": "evals/cassettes/landscape-planned.json",
       "condition": "B",
-      "planReviews": [{ "verdict": "reject" }],
+      "planReviews": [
+        {
+          "verdict": "reject"
+        }
+      ],
       "expect": {
         "status": "plan_rejected",
         "planned": true,
@@ -347,8 +391,11 @@
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "B",
       "painter": "scripted-priced",
-      "budgetUsd": 0.000001,
-      "expect": { "status": "budget", "iterations": 0 }
+      "budgetUsd": 1e-6,
+      "expect": {
+        "status": "budget",
+        "iterations": 0
+      }
     },
     {
       "id": "empty-keys-mean-nothing-to-change",
@@ -370,9 +417,17 @@
       "brief": "A quiet mountain lake at dawn",
       "cassette": "evals/cassettes/landscape-retry.json",
       "condition": "B",
-      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "canvas": {
+        "width": 1024,
+        "height": 768,
+        "seed": 42
+      },
       "imageTokenBudget": 500,
-      "expect": { "status": "done", "iterations": 2, "painterImagesLast": ["current-reduced"] }
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "painterImagesLast": ["current-reduced"]
+      }
     },
     {
       "id": "broken-scatter-is-rejected",
@@ -381,7 +436,10 @@
       "cassette": "evals/cassettes/ginkgo-scatter-retry.json",
       "condition": "B",
       "maxRetries": 0,
-      "expect": { "status": "invalid_output", "iterations": 0 }
+      "expect": {
+        "status": "invalid_output",
+        "iterations": 0
+      }
     },
     {
       "id": "scatter-is-painted-after-a-retry",
@@ -485,6 +543,229 @@
         "comparisonLast": "worse",
         "finalIteration": 1,
         "minFinalScore": 6
+      }
+    },
+    {
+      "id": "findings-share-one-need",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-merged.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]],
+        "openFindingsLast": ["critic-1", "critic-2"],
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
+      "id": "deferred-finding-comes-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-deferred.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1", "critic-3"]
+      }
+    },
+    {
+      "id": "undecided-finding-is-sent-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-gap.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]]
+      }
+    },
+    {
+      "id": "unusable-requirements-fall-back-to-the-critic",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-gap.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", "failed"],
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
+      "id": "person-request-cannot-be-deferred",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-person.json",
+      "condition": "B",
+      "requirements": true,
+      "notes": ["Make the sky darker."],
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]],
+        "openFindingsLast": ["critic-1", "person-1"],
+        "notesLast": ["Make the sky darker."]
+      }
+    },
+    {
+      "id": "planner-goes-back-to-the-version-before",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-planner-goes-back.json",
+      "condition": "B",
+      "requirements": true,
+      "compare": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1"],
+        "changedLayersLast": ["water"]
+      }
+    },
+    {
+      "id": "person-pick-binds-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-person-goes-back.json",
+      "condition": "B",
+      "requirements": true,
+      "compare": true,
+      "chosenVersions": [1],
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1"]
+      }
+    },
+    {
+      "id": "unmet-requirement-reaches-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-unmet.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "requirements": ["none", ["r1"], ["r1"]],
+        "openFindingsLast": ["r1", "critic-2"]
+      }
+    },
+    {
+      "id": "budget-stops-before-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-merged.json",
+      "condition": "B",
+      "requirements": true,
+      "painter": "scripted-priced",
+      "budgetUsd": 0.005,
+      "expect": {
+        "status": "budget",
+        "iterations": 1,
+        "planned": true
+      }
+    },
+    {
+      "id": "person-request-survives-going-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-request-carried.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 1,
+      "notes": ["Make the sky darker."],
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "requirements": ["none", ["r1", "r2"], ["r3", "r4"]],
+        "openFindingsLast": ["critic-1", "person-1"]
+      }
+    },
+    {
+      "id": "going-back-restores-what-was-open",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-version-state.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 4,
+        "bases": [null, null, 2, 2],
+        "requirements": ["none", ["r1"], ["r1"], ["r1"]],
+        "openFindingsLast": ["r1", "critic-2"]
+      }
+    },
+    {
+      "id": "unclear-checks-keep-the-painting",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-unclear-checks.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 1,
+      "maxIterations": 2,
+      "expect": {
+        "status": "max_iterations",
+        "iterations": 2,
+        "requirements": ["none", ["r1"]],
+        "changedLayersLast": ["water"]
+      }
+    },
+    {
+      "id": "newer-request-replaces-the-older-after-a-failed-round",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-changed-request.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 0,
+      "notes": [
+        "Make the sky darker.",
+        {
+          "text": "No, make the sky brighter.",
+          "before": 3
+        }
+      ],
+      "expect": {
+        "status": "done",
+        "iterations": 4,
+        "requirements": ["none", ["r1", "r2"], "failed", ["r3"]],
+        "openFindingsLast": ["r1", "person-2", "critic-3"]
+      }
+    },
+    {
+      "id": "planner-error-falls-back-to-the-critic",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-planner-error.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", "failed"],
+        "changedLayersLast": ["water"]
       }
     }
   ]

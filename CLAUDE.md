@@ -8,7 +8,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 |---|---|---|
 | `packages/dsl` | 筆致 DSL の JSON Schema（正典）、生成型、検証 | TS |
 | `packages/renderer` | 決定的な Canvas 2D レンダラー、シード付き PRNG。`@gaka/renderer/node` は Node 専用 | TS |
-| `packages/harness` | （Planner →）Painter → Validator → Renderer → Observer → Critic のループ、モデルアダプター、CLI | TS |
+| `packages/harness` | Planner → Painter → Validator → Renderer → Observer → Critic のループ（Planner は省略可）、モデルアダプター、CLI | TS |
 | `packages/evals` | 3層の Evals ランナー（deterministic / replay / live） | TS |
 | `observer/` | 数値指標・サムネイル・クロップ・差分領域。CLI は JSON を返す | Python (uv) |
 | `config/models/` | モデルの能力プロファイル（ファイル名 = id） | JSON |

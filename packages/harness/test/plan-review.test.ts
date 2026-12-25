@@ -183,10 +183,11 @@ describe("gaka paint --approve-plan", () => {
   };
 
   it("needs a planner, and a terminal to answer on", () => {
-    const noPlanner = cli();
+    const noPlanner = cli("--no-planner");
     expect(noPlanner.status).toBe(2);
-    expect(noPlanner.stderr).toContain("needs --planner");
-    const noTerminal = cli("--planner", "scripted");
+    expect(noPlanner.stderr).toContain("needs a Planner");
+    // The Painter's model plans when no other is named.
+    const noTerminal = cli();
     expect(noTerminal.status).toBe(2);
     expect(noTerminal.stderr).toContain("needs a terminal");
   });

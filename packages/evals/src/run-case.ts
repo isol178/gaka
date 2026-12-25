@@ -76,7 +76,11 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
     finalScore: record.finalScore ?? null,
     retries:
       Math.max(0, record.plannerAttempts - 1) +
-      iters.reduce((n, it) => n + it.painterAttempts - 1 + it.criticAttempts - 1, 0),
+      iters.reduce(
+        (n, it) =>
+          n + it.painterAttempts - 1 + it.criticAttempts - 1 + (it.definition?.attempts ?? 1) - 1,
+        0,
+      ),
     inputTokens:
       record.usage.planner.inputTokens +
       record.usage.painter.inputTokens +
@@ -168,6 +172,7 @@ async function runOne(
         ...(notes !== undefined ? { notes: notes.read, onEvent: notes.onEvent } : {}),
         ...(style ? { style } : {}),
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
+        ...(c.requirements !== undefined ? { requirements: c.requirements } : {}),
         ...(c.chosenVersions !== undefined
           ? {
               chooseVersion: async () => {
@@ -237,6 +242,23 @@ async function runOne(
         check(
           JSON.stringify(bases) === JSON.stringify(e.bases),
           `bases ${JSON.stringify(bases)} != ${JSON.stringify(e.bases)}`,
+        );
+      }
+      if (e.requirements) {
+        const ids = record.iterations.map(({ definition: d }) =>
+          d === undefined ? "none" : "failed" in d ? "failed" : d.requirements.map((r) => r.id),
+        );
+        check(
+          JSON.stringify(ids) === JSON.stringify(e.requirements),
+          `requirements ${JSON.stringify(ids)} != ${JSON.stringify(e.requirements)}`,
+        );
+      }
+      if (e.openFindingsLast) {
+        const d = record.iterations.at(-1)?.definition;
+        const ids = d === undefined || "failed" in d ? [] : d.findings.map((f) => f.id);
+        check(
+          JSON.stringify(ids) === JSON.stringify(e.openFindingsLast),
+          `openFindings ${JSON.stringify(ids)} != ${JSON.stringify(e.openFindingsLast)}`,
         );
       }
       if (e.finalIteration !== undefined)
