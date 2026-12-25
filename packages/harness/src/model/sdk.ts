@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { AnthropicVertex, type ClientOptions as VertexOptions } from "@anthropic-ai/vertex-sdk";
 import { FinishReason, GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import {
@@ -22,25 +23,47 @@ function requireKey(profile: CapabilityProfile, env: NodeJS.ProcessEnv): string 
   return key;
 }
 
+/** Project and location for a profile that goes through Agent Platform. */
+function requireGoogleCloud(
+  profile: CapabilityProfile,
+  env: NodeJS.ProcessEnv,
+): { project: string; location: string } | undefined {
+  if (profile.googleCloud === undefined) return undefined;
+  const { projectEnv, location } = profile.googleCloud;
+  const project = env[projectEnv];
+  if (!project) throw new Error(`profile '${profile.id}' needs env ${projectEnv}`);
+  return { project, location };
+}
+
 export interface SdkOptions {
   env?: NodeJS.ProcessEnv;
   /** Injected for tests; production uses the global fetch. */
   fetch?: typeof fetch;
+  /** Injected for tests; production uses Application Default Credentials. */
+  googleAuthClient?: NonNullable<VertexOptions["authClient"]>;
 }
 
 export class AnthropicAdapter implements ModelAdapter {
-  private readonly client: Anthropic;
+  private readonly client: Pick<Anthropic, "messages"> | Pick<AnthropicVertex, "messages">;
 
   constructor(
     readonly profile: CapabilityProfile,
     opts: SdkOptions = {},
   ) {
     const env = opts.env ?? process.env;
-    this.client = new Anthropic({
-      apiKey: requireKey(profile, env),
-      ...(profile.baseUrl ? { baseURL: profile.baseUrl } : {}),
-      ...(opts.fetch ? { fetch: opts.fetch } : {}),
-    });
+    const cloud = requireGoogleCloud(profile, env);
+    this.client = cloud
+      ? new AnthropicVertex({
+          projectId: cloud.project,
+          region: cloud.location,
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+          ...(opts.googleAuthClient ? { authClient: opts.googleAuthClient } : {}),
+        })
+      : new Anthropic({
+          apiKey: requireKey(profile, env),
+          ...(profile.baseUrl ? { baseURL: profile.baseUrl } : {}),
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        });
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
@@ -169,8 +192,18 @@ export class GoogleAdapter implements ModelAdapter {
     opts: SdkOptions = {},
   ) {
     const env = opts.env ?? process.env;
+    const cloud = requireGoogleCloud(profile, env);
     this.client = new GoogleGenAI({
-      apiKey: requireKey(profile, env),
+      // An explicit project makes the SDK ignore GEMINI_API_KEY / GOOGLE_API_KEY in the environment.
+      ...(cloud
+        ? {
+            enterprise: true,
+            ...cloud,
+            ...(opts.googleAuthClient
+              ? { googleAuthOptions: { authClient: opts.googleAuthClient } }
+              : {}),
+          }
+        : { enterprise: false, apiKey: requireKey(profile, env) }),
       httpOptions: {
         ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}),
         ...(opts.fetch ? { fetch: opts.fetch } : {}),

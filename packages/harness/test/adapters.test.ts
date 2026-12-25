@@ -7,6 +7,8 @@ import {
   OpenAIAdapter,
   OpenAICompatibleAdapter,
   parseProfile,
+  requiredEnv,
+  type SdkOptions,
 } from "../src/index.ts";
 import { profile, profiles } from "./helpers.ts";
 
@@ -60,7 +62,15 @@ const openaiProfile = parseProfile({
   apiKeyEnv: "OPENAI_API_KEY",
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Stands in for Application Default Credentials so tests never look for real ones. */
+const googleAuthClient = {
+  getRequestHeaders: async () => new Headers({ authorization: "Bearer adc" }),
+} as unknown as NonNullable<SdkOptions["googleAuthClient"]>;
 
 describe("capability profiles", () => {
   it("every config/models/*.json is valid and named after its id", () => {
@@ -257,6 +267,80 @@ describe("GoogleAdapter (SDK)", () => {
       fetch,
     });
     expect((await g.complete({ system: "", prompt: "" })).stopReason).toBe("refusal");
+  });
+});
+
+describe("Google Cloud Agent Platform", () => {
+  const env = { GOOGLE_CLOUD_PROJECT: "proj" };
+
+  it("sends Claude requests to the project's global endpoint without the Anthropic key", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "prepaid");
+    const fetch = fetchReturning(anthropicMessage());
+    const a = new AnthropicAdapter(profile("claude-opus-5-5-gcp"), {
+      env,
+      fetch,
+      googleAuthClient,
+    });
+    const res = await a.complete({ system: "s", prompt: "p", images: [{ label: "full", png }] });
+    const sent = sentBody(fetch);
+    expect(sent.url).toBe(
+      "https://aiplatform.googleapis.com/v1/projects/proj/locations/global/publishers/anthropic/models/claude-opus-5-5:rawPredict",
+    );
+    expect(sent.headers.get("authorization")).toBe("Bearer adc");
+    expect(sent.headers.has("x-api-key")).toBe(false);
+    expect(sent.body.system).toBe("s");
+    expect(res).toEqual({
+      text: "{}",
+      stopReason: "end",
+      usage: { inputTokens: 10, outputTokens: 2, imageTokens: 1334 },
+    });
+  });
+
+  it("sends Gemini requests to the project's global endpoint without the Gemini key", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "prepaid");
+    const fetch = fetchReturning(geminiResponse("STOP"));
+    const g = new GoogleAdapter(profile("gemini-4-carbon-gcp"), { env, fetch, googleAuthClient });
+    const res = await g.complete({ system: "s", prompt: "p", images: [{ label: "full", png }] });
+    const sent = sentBody(fetch);
+    expect(sent.url).toMatch(
+      /^https:\/\/aiplatform\.googleapis\.com\/.*projects\/proj\/locations\/global\/publishers\/google\/models\/gemini-4-carbon:generateContent$/,
+    );
+    expect(sent.headers.get("authorization")).toBe("Bearer adc");
+    expect(sent.headers.has("x-goog-api-key")).toBe(false);
+    expect(res).toEqual({
+      text: "{}",
+      stopReason: "end",
+      usage: { inputTokens: 7, outputTokens: 7, imageTokens: 437 },
+    });
+  });
+
+  it("keeps API-key profiles on the Gemini API when the shell selects Agent Platform", async () => {
+    vi.stubEnv("GOOGLE_GENAI_USE_ENTERPRISE", "true");
+    const fetch = fetchReturning(geminiResponse("STOP"));
+    const g = new GoogleAdapter(profile("gemini-4-carbon"), {
+      env: { GEMINI_API_KEY: "k" },
+      fetch,
+    });
+    await g.complete({ system: "", prompt: "p" });
+    expect(sentBody(fetch).url).toContain("generativelanguage.googleapis.com");
+  });
+
+  it.each(["claude-opus-5-5-gcp", "gemini-4-carbon-gcp"])(
+    "%s fails fast when the project env var is missing",
+    (id) => {
+      expect(requiredEnv(profile(id))).toEqual(["GOOGLE_CLOUD_PROJECT"]);
+      expect(() => createAdapter(profile(id), {})).toThrow(/GOOGLE_CLOUD_PROJECT/);
+    },
+  );
+
+  it.each([
+    { apiKeyEnv: "ANTHROPIC_API_KEY" },
+    { baseUrl: "https://example.com" },
+    { adapter: "openai" },
+  ])("rejects a profile that combines googleCloud with %o", (extra) => {
+    expect(() => parseProfile({ ...profile("claude-opus-5-5-gcp"), ...extra })).toThrow(
+      /invalid capability profile/,
+    );
   });
 });
 
