@@ -44,7 +44,6 @@ export interface Painting {
   };
   /**
    * @minItems 1
-   * @maxItems 8
    */
   layers: [Layer, ...Layer[]];
 }
@@ -78,7 +77,6 @@ export interface RectRegion {
 export interface PolygonRegion {
   /**
    * @minItems 3
-   * @maxItems 64
    */
   points: [Point, Point, Point, ...Point[]];
 }
@@ -96,9 +94,6 @@ export interface Point {
  */
 export interface Layer {
   id: Identifier;
-  /**
-   * @maxItems 64
-   */
   ops: Op[];
 }
 /**

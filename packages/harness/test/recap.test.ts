@@ -40,6 +40,21 @@ async function plannedRun(outDir?: string): Promise<SessionRecord> {
 }
 
 describe("renderRecap", () => {
+  it("names removed layers and the size limits", async () => {
+    const record = await plannedRun();
+    const [first, second] = record.iterations;
+    if (first === undefined || second === undefined) throw new Error("expected two iterations");
+    const layers = first.painting.layers.slice(0, 2) as unknown as typeof first.painting.layers;
+    const md = renderRecap({
+      ...record,
+      iterations: [first, { ...second, painting: { ...first.painting, layers } }],
+      limits: { maxLayers: 5, maxOps: 90, spentUsd: 0 },
+    });
+    expect(md).toContain("| なし（消した: water） |");
+    expect(md).toContain("- レイヤー数の上限: 5");
+    expect(md).toContain("- 命令数の上限: 90");
+  });
+
   it("summarises the result, the plan, each iteration and the spend", async () => {
     const record = await plannedRun();
     const md = renderRecap(record, {

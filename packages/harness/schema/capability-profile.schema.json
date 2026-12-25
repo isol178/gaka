@@ -32,6 +32,7 @@
     "imageTokensPerMegapixel": { "type": "number", "minimum": 0 },
     "imageTokensMinPerImage": { "type": "integer", "minimum": 0 },
     "contextTokens": { "type": "integer", "minimum": 1 },
+    "maxOutputTokens": { "type": "integer", "minimum": 1 },
     "pricing": {
       "type": "object",
       "additionalProperties": false,

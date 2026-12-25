@@ -54,6 +54,8 @@ const { values, positionals } = parseArgs({
     auto: { type: "boolean", default: false },
     "budget-usd": { type: "string" },
     "target-score": { type: "string" },
+    "max-layers": { type: "string" },
+    "max-ops": { type: "string" },
     from: { type: "string" },
     note: { type: "string" },
     style: { type: "string" },
@@ -142,6 +144,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id>] [--condition A|B|C] [--iterations N] [--out dir]\n" +
       "       [--auto --budget-usd <USD>] [--target-score <0-10>]\n" +
+      "       [--max-layers N] [--max-ops N]  (no limit by default)\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--approve-plan]  (with --planner: show the plan and wait for approval before painting)\n" +
@@ -170,7 +173,15 @@ if (
   console.error("--budget-usd must be above 0 and --target-score between 0 and 10");
   process.exit(2);
 }
+const maxLayers = values["max-layers"] === undefined ? undefined : Number(values["max-layers"]);
+const maxOps = values["max-ops"] === undefined ? undefined : Number(values["max-ops"]);
+if ([maxLayers, maxOps].some((n) => n !== undefined && !(Number.isInteger(n) && n >= 1))) {
+  console.error("--max-layers and --max-ops must be whole numbers of 1 or more");
+  process.exit(2);
+}
 const limits = {
+  ...(maxLayers !== undefined ? { maxLayers } : {}),
+  ...(maxOps !== undefined ? { maxOps } : {}),
   ...(budgetUsd !== undefined ? { budgetUsd } : {}),
   ...(targetScore !== undefined ? { targetScore } : {}),
 };

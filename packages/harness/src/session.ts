@@ -43,7 +43,7 @@ export interface SessionConfig {
   critic: ModelAdapter;
   /**
    * Optional Planner (concept section 8). When set, it is called once before painting; its plan
-   * fixes the layer ids, guides the Painter's palette and gives the Critic its completion criteria.
+   * sets the first painting's layers (revisions may add more), guides the Painter's palette and gives the Critic its completion criteria.
    */
   planner?: ModelAdapter;
   maxIterations: number;
@@ -73,7 +73,7 @@ export interface SessionConfig {
   approve?: (change: LargeChange) => Promise<boolean>;
   /**
    * Start from an iteration of an earlier run instead of a blank canvas (roadmap item 4). The
-   * Planner is not asked: the earlier plan, if any, still fixes the layers. `canvas` should be the
+   * Planner is not asked: the layers of the earlier plan, if any, must still stay. `canvas` should be the
    * starting painting's canvas, so the same version always renders the same picture.
    */
   from?: StartFrom;
@@ -115,7 +115,18 @@ export interface ParentRef {
   note?: string;
 }
 
-export interface SessionLimits {
+/**
+ * Optional caps on how elaborate a painting may get, to keep replies (and their cost) small.
+ * There are none by default.
+ */
+export interface SizeLimits {
+  /** Layers in the painting. */
+  maxLayers?: number;
+  /** Ops across all layers. */
+  maxOps?: number;
+}
+
+export interface SessionLimits extends SizeLimits {
   /** Stop before starting an iteration that is expected to take the spend past this, in USD. */
   budgetUsd?: number;
   /** Stop once the Critic scores the painting at least this, even if it does not call it done. */
@@ -288,7 +299,24 @@ async function callWithRetry<T>(
   return { attempts: maxRetries + 1, rejected };
 }
 
-function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
+const opCount = (p: Painting): number => p.layers.reduce((n, l) => n + l.ops.length, 0);
+
+/**
+ * Errors for a painting past the size limits. A branch can start from a painting that is already
+ * over them; it may stay as big as it was, but not grow.
+ */
+function sizeErrors(next: Painting, size: SizeLimits = {}, before?: Painting): string[] {
+  const errors: string[] = [];
+  const check = (what: string, n: number, was: number, max?: number) => {
+    const cap = max === undefined ? undefined : Math.max(max, was);
+    if (cap !== undefined && n > cap) errors.push(`/layers: ${n} ${what}; at most ${cap} allowed`);
+  };
+  check("layers", next.layers.length, before?.layers.length ?? 0, size.maxLayers);
+  check("ops across all layers", opCount(next), before ? opCount(before) : 0, size.maxOps);
+  return errors;
+}
+
+function parseFullPainting(canvas: Painting["canvas"], plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
@@ -306,6 +334,8 @@ function parseFullPainting(canvas: Painting["canvas"], plan?: Plan) {
         };
       }
     }
+    const tooBig = sizeErrors(r.painting, size);
+    if (tooBig.length > 0) return { ok: false, errors: tooBig };
     // The harness owns the canvas (size + seed) so runs stay reproducible and comparable.
     return { ok: true, value: { ...r.painting, canvas } };
   };
@@ -317,6 +347,12 @@ export function changedLayers(prev: Painting | undefined, next: Painting): strin
   if (prev === undefined) return next.layers.map((l) => l.id);
   const before = new Map(prev.layers.map((l) => [l.id, JSON.stringify(l)]));
   return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+}
+
+/** Ids of the layers the next painting no longer has. */
+export function removedLayers(prev: Painting | undefined, next: Painting): string[] {
+  const ids = new Set(next.layers.map((l) => l.id));
+  return (prev?.layers ?? []).map((l) => l.id).filter((id) => !ids.has(id));
 }
 
 /**
@@ -398,16 +434,36 @@ export function dropUnusedRegions(painting: Painting): Painting {
   return { ...painting, regions };
 }
 
-/** Replaces every layer in the reply, or none: one bad layer sends the whole reply back. */
-function parseLayerReplacements(current: Painting, plan?: Plan) {
+const isIdList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((id) => typeof id === "string");
+
+/**
+ * Takes out the layers a revision removes and puts the rest in its order (back to front). Layers
+ * the order does not name stay in front, so a reply that is still arriving can be shown too.
+ */
+export function arrangeLayers(painting: Painting, value: unknown): Painting {
+  const { remove, order } = (value ?? {}) as { remove?: unknown; order?: unknown };
+  const gone = new Set(isIdList(remove) ? remove : []);
+  const rank = new Map((isIdList(order) ? order : []).map((id, i) => [id, i]));
+  const at = (l: Layer) => rank.get(l.id) ?? Number.MAX_SAFE_INTEGER;
+  const layers = painting.layers.filter((l) => !gone.has(l.id));
+  if (rank.size > 0) layers.sort((a, b) => at(a) - at(b));
+  return { ...painting, layers: layers as unknown as Painting["layers"] };
+}
+
+/** Applies a revision reply as a whole, or not at all: one bad part sends the whole reply back. */
+function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const layers = replyLayers(json.value);
+    const { remove = [], order } = (json.value ?? {}) as { remove?: unknown; order?: unknown };
+    const layers = replyLayers(json.value) ?? [];
+    if (!isIdList(remove)) return { ok: false, errors: ["/remove: must be a list of layer ids"] };
+    if (order !== undefined && !isIdList(order))
+      return { ok: false, errors: ["/order: must be a list of layer ids"] };
     if (
-      layers === undefined ||
-      layers.length === 0 ||
-      layers.some((l) => typeof l !== "object" || l === null)
+      layers.some((l) => typeof l !== "object" || l === null) ||
+      (layers.length === 0 && remove.length === 0 && order === undefined)
     ) {
       return {
         ok: false,
@@ -416,29 +472,41 @@ function parseLayerReplacements(current: Painting, plan?: Plan) {
     }
     const base = addRegions(current, json.value);
     const errors: string[] = base.ok ? [] : [...base.errors];
-    const planned = plan?.layers.map((l) => l.id);
     const seen = new Set<unknown>();
     layers.forEach((layer, i) => {
       const id = (layer as { id?: unknown }).id;
       if (seen.has(id)) errors.push(`/layers/${i}/id: ${JSON.stringify(id)} appears twice`);
       seen.add(id);
-      if (planned !== undefined && !planned.some((p) => p === id)) {
-        errors.push(
-          `/layers/${i}/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(planned)}`,
-        );
-      }
     });
+    for (const id of remove) {
+      if (seen.has(id)) errors.push(`/remove: '${id}' is also in "layers"`);
+      else if (!current.layers.some((l) => l.id === id)) errors.push(`/remove: no layer '${id}'`);
+      if (plan?.layers.some((l) => l.id === id))
+        errors.push(`/remove: '${id}' is a planned layer and must stay; rewrite it instead`);
+    }
     if (!base.ok || errors.length > 0) return { ok: false, errors };
-    const r = validatePainting((layers as Layer[]).reduce(replaceLayer, base.value));
-    return r.ok
-      ? { ok: true, value: dropUnusedRegions(r.painting) }
-      : { ok: false, errors: r.errors };
+    const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), json.value);
+    const r = validatePainting(next);
+    if (!r.ok) return { ok: false, errors: r.errors };
+    const ids = r.painting.layers.map((l) => l.id);
+    if (order !== undefined && !isDeepStrictEqual(order, ids)) {
+      errors.push(`/order: must list each of these layers once: ${JSON.stringify(ids)}`);
+    }
+    errors.push(...sizeErrors(r.painting, size, current));
+    if (errors.length > 0) return { ok: false, errors };
+    return { ok: true, value: dropUnusedRegions(r.painting) };
   };
 }
 
-function parsePlanResult(text: string): Parsed<Plan> {
-  const r = parsePlan(text);
-  return r.ok ? { ok: true, value: r.plan } : r;
+function parsePlanResult(size?: SizeLimits) {
+  return (text: string): Parsed<Plan> => {
+    const r = parsePlan(text);
+    if (!r.ok) return r;
+    const n = r.plan.layers.length;
+    if (size?.maxLayers !== undefined && n > size.maxLayers)
+      return { ok: false, errors: [`/layers: ${n} layers; at most ${size.maxLayers} allowed`] };
+    return { ok: true, value: r.plan };
+  };
 }
 
 /**
@@ -478,9 +546,12 @@ async function reviewPlan(
       planner,
       {
         system: PLANNER_SYSTEM,
-        prompt: withStyle(plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note), cfg.style),
+        prompt: withStyle(
+          plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note, cfg.limits),
+          cfg.style,
+        ),
       },
-      parsePlanResult,
+      parsePlanResult(cfg.limits),
       cfg.maxRetries,
       (u) => {
         record.usage.planner = addUsage(record.usage.planner, u);
@@ -556,9 +627,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.planner,
         {
           system: PLANNER_SYSTEM,
-          prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas), cfg.style),
+          prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas, cfg.limits), cfg.style),
         },
-        parsePlanResult,
+        parsePlanResult(cfg.limits),
         cfg.maxRetries,
         (u) => {
           record.usage.planner = addUsage(record.usage.planner, u);
@@ -603,7 +674,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         system: PAINTER_SYSTEM,
         prompt: withStyle(
           painting === undefined || (lastCritique === undefined && notes.length === 0)
-            ? painterFirstPrompt(cfg.brief, cfg.canvas, plan)
+            ? painterFirstPrompt(cfg.brief, cfg.canvas, plan, cfg.limits)
             : painterRevisePrompt(
                 cfg.brief,
                 painting,
@@ -612,6 +683,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
                 plan,
                 notes,
+                cfg.limits,
               ),
           cfg.style,
         ),
@@ -640,8 +712,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.painter,
         painterReq,
         painting === undefined
-          ? parseFullPainting(cfg.canvas, plan)
-          : parseLayerReplacements(painting, plan),
+          ? parseFullPainting(cfg.canvas, plan, cfg.limits)
+          : parseRevision(painting, plan, cfg.limits),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);

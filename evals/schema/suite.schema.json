@@ -120,6 +120,16 @@
             }
           }
         },
+        "maxLayers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on the painting's layers, like gaka paint --max-layers. No cap when omitted."
+        },
+        "maxOps": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on ops across all layers, like gaka paint --max-ops. No cap when omitted."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."
@@ -154,6 +164,11 @@
             "minFinalScore": { "type": "number" },
             "maxImageTokens": { "type": "integer" },
             "imagesShownLast": { "type": "array", "items": { "type": "string" } },
+            "finalLayers": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Layer ids of the final painting, back to front."
+            },
             "changedLayersLast": {
               "type": "array",
               "items": { "type": "string" },

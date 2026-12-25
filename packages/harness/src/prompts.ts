@@ -1,5 +1,6 @@
 import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
 import { PLAN_SCHEMA, type Plan } from "./plan.ts";
+import type { SizeLimits } from "./session.ts";
 
 // Plain instructions + the schema + one small example: no model-specific prompt tricks (7.1).
 const EXAMPLE = {
@@ -34,17 +35,32 @@ ${JSON.stringify(DSL_SCHEMA)}
 Example painting:
 ${JSON.stringify(EXAMPLE)}`;
 
-export function painterFirstPrompt(brief: string, canvas: Painting["canvas"], plan?: Plan): string {
+/** The size limits as one line for the model, or nothing when there are none. */
+function sizeLine(size: SizeLimits): string {
+  const parts = [
+    ...(size.maxLayers !== undefined ? [`at most ${size.maxLayers} layers`] : []),
+    ...(size.maxOps !== undefined ? [`at most ${size.maxOps} ops across all layers`] : []),
+  ];
+  return parts.length === 0 ? "" : `Size limit for the whole painting: ${parts.join(", ")}.\n`;
+}
+
+export function painterFirstPrompt(
+  brief: string,
+  canvas: Painting["canvas"],
+  plan?: Plan,
+  size: SizeLimits = {},
+): string {
   if (plan === undefined) {
     return `Brief: ${brief}
 Canvas: ${JSON.stringify(canvas)} (use exactly this canvas).
-Plan up to 3 layers (background, midground, subject) and return the full painting JSON.`;
+${sizeLine(size)}Choose the layers yourself, back to front, as many as the painting needs (for example background,
+midground, subject), and return the full painting JSON.`;
   }
   return `Brief: ${brief}
 Canvas: ${JSON.stringify(canvas)} (use exactly this canvas).
 ${planBlock(plan)}
 Follow the plan: use exactly the planned layer ids in that order and stay close to its palette.
-Return the full painting JSON.`;
+${sizeLine(size)}Return the full painting JSON.`;
 }
 
 function planBlock(plan: Plan): string {
@@ -62,6 +78,7 @@ export function painterRevisePrompt(
    * before the Critic's fixes.
    */
   notes: string[] = [],
+  size: SizeLimits = {},
 ): string {
   const critic =
     fixes.length === 0
@@ -84,10 +101,15 @@ ${critic}Rewrite every layer needed to carry out the person's request.`;
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
 
-${ask} Reply with {"regions": {<new regions only>}, "layers": [<each complete new layer object>]}.
-Each layer replaces the existing layer with the same id. Leave out layers that stay as they are.
-Existing regions cannot change. When a shape itself is wrong (an outline, a hard edge), add a region
-under a new name and use it in the rewritten layers. Omit "regions" when you add none.`;
+${ask} Reply with one JSON object, using only the keys you need, in this order:
+{"regions": {<new regions only>}, "remove": [<layer ids>], "order": [<layer ids>], "layers": [<each complete new layer object>]}
+- "layers": a layer with an existing id replaces that layer; a new id adds a layer. Leave out layers that stay as they are.
+- "order": every layer id after the change, back to front. Give it when a new layer belongs behind another one
+  or to reorder layers; without it, new layers go in front.
+- "remove": layers to delete because the painting is better without them.${plan === undefined ? "" : " Planned layers must stay."}
+- "regions": existing regions cannot change. When a shape itself is wrong (an outline, a hard edge), add a region
+  under a new name and use it in the rewritten layers.
+${sizeLine(size)}`;
 }
 
 export function retryPrompt(previousPrompt: string, errors: string[]): string {
@@ -101,7 +123,7 @@ Fix these problems and reply with JSON only.`;
 export const CRITIC_SYSTEM = `You are the Critic in a painting harness. Judge how well the painting fulfils the brief.
 Be strict: a score of 7 or more means a viewer would call it a finished, pleasing painting.
 Reply with exactly one JSON object:
-{"score": 0-10, "done": boolean, "fixes": [{"layer": "<layer id>", "instruction": "<concrete change>"}] (at most 3, most important first),
+{"score": 0-10, "done": boolean, "fixes": [{"layer": "<layer id, or a new id for something that needs its own layer>", "instruction": "<concrete change>"}] (at most 3, most important first),
  "focus": {"x","y","w","h"} (optional: a region you want to inspect at high resolution next time)}`;
 
 export function criticPrompt(input: {
@@ -131,7 +153,7 @@ ${plan.doneWhen.map((d) => `- ${d}`).join("\n")}`;
 }
 
 export const PLANNER_SYSTEM = `You are the Planner in a painting harness. You do not paint. You decide the composition,
-the palette, up to 3 layers (back to front) and the criteria for calling the painting finished.
+the palette, the layers (back to front, as many as the painting needs) and the criteria for calling the painting finished.
 A Painter then paints with your plan in a small DSL: flat or gradient fills, translucent glazes,
 brush strokes and noise texture, each limited to a rectangular or polygon region given as 0..1 ratios.
 Keep the plan achievable with those tools, and make each criterion something a Critic can check by looking.
@@ -140,10 +162,14 @@ Reply with exactly one JSON value and nothing else.
 Plan JSON Schema:
 ${JSON.stringify(PLAN_SCHEMA)}`;
 
-export function plannerPrompt(brief: string, canvas: Painting["canvas"]): string {
+export function plannerPrompt(
+  brief: string,
+  canvas: Painting["canvas"],
+  size: SizeLimits = {},
+): string {
   return `Brief: ${brief}
 Canvas: ${canvas.width}x${canvas.height} pixels.
-Return the plan JSON.`;
+${sizeLine(size)}Return the plan JSON.`;
 }
 
 /** Asks the Planner to rework its plan after the person asked for a change (roadmap item 7). */
@@ -152,6 +178,7 @@ export function plannerRevisePrompt(
   canvas: Painting["canvas"],
   plan: Plan,
   note: string,
+  size: SizeLimits = {},
 ): string {
   return `Brief: ${brief}
 Canvas: ${canvas.width}x${canvas.height} pixels.
@@ -160,5 +187,5 @@ ${JSON.stringify(plan)}
 The person read this plan before any painting and asks for this change:
 ${note}
 Rework the plan to follow the person's request, keeping what they did not ask to change.
-Return the full plan JSON.`;
+${sizeLine(size)}Return the full plan JSON.`;
 }

@@ -149,6 +149,11 @@ async function runOne(
         c.style === undefined
           ? undefined
           : checkStyle({ source: `${c.id} (suite)`, text: c.style });
+      const limits = {
+        ...(c.targetScore !== undefined ? { targetScore: c.targetScore } : {}),
+        ...(c.maxLayers !== undefined ? { maxLayers: c.maxLayers } : {}),
+        ...(c.maxOps !== undefined ? { maxOps: c.maxOps } : {}),
+      };
       const record = await runSession({
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
@@ -165,7 +170,7 @@ async function runOne(
         maxRetries: c.maxRetries ?? 2,
         observation: c.condition,
         imageTokenBudget: c.imageTokenBudget ?? 4000,
-        ...(c.targetScore !== undefined ? { limits: { targetScore: c.targetScore } } : {}),
+        ...(Object.keys(limits).length > 0 ? { limits } : {}),
       });
       const metrics = sessionMetrics(record);
       const e = c.expect;
@@ -205,6 +210,13 @@ async function runOne(
           Number(metrics.imageTokens) <= e.maxImageTokens,
           `imageTokens ${metrics.imageTokens} > ${e.maxImageTokens}`,
         );
+      if (e.finalLayers) {
+        const ids = record.finalPainting?.layers.map((l) => l.id) ?? [];
+        check(
+          JSON.stringify(ids) === JSON.stringify(e.finalLayers),
+          `finalLayers ${JSON.stringify(ids)} != ${JSON.stringify(e.finalLayers)}`,
+        );
+      }
       if (e.changedLayersLast) {
         const last = record.iterations.at(-1)?.painting;
         const before = record.iterations.at(-2)?.painting ?? start?.from.painting;

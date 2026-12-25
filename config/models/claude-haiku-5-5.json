@@ -7,5 +7,6 @@
   "vision": true,
   "imageTokensPerMegapixel": 1334,
   "contextTokens": 1000000,
+  "maxOutputTokens": 128000,
   "pricing": { "inputPerMTok": 0.1, "outputPerMTok": 0.5 }
 }

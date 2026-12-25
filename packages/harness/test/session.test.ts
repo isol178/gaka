@@ -10,6 +10,7 @@ import {
   runSession,
   ScriptedAdapter,
   SessionError,
+  type SessionLimits,
 } from "../src/index.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
@@ -133,7 +134,7 @@ describe("dropUnusedRegions", () => {
 
 describe("multi-layer revisions", () => {
   const c = cassette("landscape-multi-layer");
-  const revise = async (reply: unknown) => {
+  const revise = async (reply: unknown, limits?: SessionLimits) => {
     const painter = new ScriptedAdapter(profile("scripted"), [
       ...c.painter.slice(0, 1),
       { text: JSON.stringify(reply) },
@@ -147,6 +148,7 @@ describe("multi-layer revisions", () => {
       maxRetries: 0,
       observation: "B",
       imageTokenBudget: 10_000,
+      ...(limits ? { limits } : {}),
     });
   };
   const good = JSON.parse(c.painter[2]?.text ?? "{}") as { layers: { id: string }[] };
@@ -185,7 +187,35 @@ describe("multi-layer revisions", () => {
     expect(after?.layers.slice(0, 2)).toEqual(before?.layers.slice(0, 2));
   });
 
+  const mist = { id: "mist", ops: [{ op: "glaze", color: "#ffffff", opacity: 0.1 }] };
+  const ids = (r: Awaited<ReturnType<typeof revise>>) => r.finalPainting?.layers.map((l) => l.id);
+
+  it("adds a layer where the order puts it, or in front without one", async () => {
+    const order = ["sky", "mist", "mountains", "water"];
+    expect(ids(await revise({ order, layers: [mist] }))).toEqual(order);
+    expect(ids(await revise({ layers: [mist] }))).toEqual(["sky", "mountains", "water", "mist"]);
+  });
+
+  it("removes and reorders layers without rewriting any", async () => {
+    const record = await revise({ remove: ["mountains"], order: ["water", "sky"] });
+    expect(ids(record)).toEqual(["water", "sky"]);
+    expect(record.finalPainting?.regions).not.toHaveProperty("nearRidge");
+  });
+
+  it("has no size limit unless one is set", async () => {
+    const layers = Array.from({ length: 40 }, (_, i) => ({ ...mist, id: `mist${i}` }));
+    const big = { id: "sky", ops: Array.from({ length: 200 }, () => mist.ops[0]) };
+    expect((await revise({ layers: [big, ...layers] })).finalPainting?.layers).toHaveLength(43);
+    expect((await revise({ layers }, { maxLayers: 42 })).status).toBe("invalid_output");
+    expect((await revise({ layers: [big] }, { maxOps: 100 })).status).toBe("invalid_output");
+    expect((await revise({ layers: [mist] }, { maxLayers: 4, maxOps: 100 })).status).toBe("done");
+  });
+
   it.each([
+    ["an order that misses a layer", { order: ["sky", "water"], layers: [mist] }],
+    ["an unknown layer to remove", { remove: ["fog"] }],
+    ["a layer both removed and rewritten", { remove: ["water"], layers: [good.layers[1]] }],
+    ["every layer removed", { remove: ["sky", "mountains", "water"] }],
     ["no layers", { layers: [] }],
     ["the same layer twice", { layers: [good.layers[0], good.layers[0]] }],
     ["an existing region changed", { ...good, regions: { lake: { x: 0, y: 0.5, w: 1, h: 0.5 } } }],

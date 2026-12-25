@@ -142,6 +142,37 @@
       }
     },
     {
+      "id": "revision-adds-a-layer-in-between",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 0,
+        "changedLayersLast": ["mist"],
+        "finalLayers": ["sky", "mountains", "mist", "water"]
+      }
+    },
+    {
+      "id": "layer-limit-sends-the-reply-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "maxLayers": 3,
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 1,
+        "changedLayersLast": ["mountains"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

@@ -28,6 +28,8 @@ export type Case =
       note?: string;
       notes?: string[];
       style?: string;
+      maxLayers?: number;
+      maxOps?: number;
       planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
       expect: {
         status?: SessionStatus;
@@ -39,6 +41,7 @@ export type Case =
         maxImageTokens?: number;
         imagesShownLast?: string[];
         changedLayersLast?: string[];
+        finalLayers?: string[];
       };
     }
   | {
