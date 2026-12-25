@@ -53,6 +53,11 @@
       "painting": "packages/dsl/test/fixtures/valid/fruit-on-cloth.json"
     },
     {
+      "id": "render-deterministic-sunset-gradients",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/sunset-gradients.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",

@@ -1,6 +1,6 @@
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import schema from "../schema/gaka-dsl.schema.json" with { type: "json" };
-import type { Painting, Region } from "./types.gen.ts";
+import type { Op, Painting, Region } from "./types.gen.ts";
 
 export type ValidationResult = { ok: true; painting: Painting } | { ok: false; errors: string[] };
 
@@ -103,6 +103,22 @@ const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at:
       ]
     : [];
 
+/** Colors given twice in a fill or glaze, and settings of the other type of gradient. */
+function colorErrors(op: Op, at: string): string[] {
+  if (op.op !== "fill" && op.op !== "glaze") return [];
+  const { color, gradient } = op;
+  if (gradient === undefined) return [];
+  const errors: string[] = [];
+  if (color !== undefined || ("colorTo" in op && op.colorTo !== undefined))
+    errors.push(`${at}: 'gradient' replaces 'color' and 'colorTo'; use one or the other`);
+  const foreign =
+    gradient.type === "linear" ? (["cx", "cy", "rx", "ry"] as const) : (["angle"] as const);
+  for (const key of foreign)
+    if (gradient[key] !== undefined)
+      errors.push(`${at}/gradient/${key}: does not apply to a ${gradient.type} gradient`);
+  return errors;
+}
+
 /** Square pixels a region covers, or undefined for a rectangle, which always paints something. */
 function regionPixels(region: Region, { width, height }: Painting["canvas"]): number | undefined {
   if ("points" in region) return filledArea(region.points, "evenodd") * width * height;
@@ -159,9 +175,11 @@ function semanticErrors(p: Painting): string[] {
         );
       }
       errors.push(...shapeErrors(op, `/layers/${li}/ops/${oi}`));
+      errors.push(...colorErrors(op, `/layers/${li}/ops/${oi}`));
       if (op.op !== "text") return;
       op.paint?.forEach((inner, pi) => {
         errors.push(...shapeErrors(inner, `/layers/${li}/ops/${oi}/paint/${pi}`));
+        errors.push(...colorErrors(inner, `/layers/${li}/ops/${oi}/paint/${pi}`));
         if (inner.region !== undefined && !regions.has(inner.region)) {
           errors.push(
             `/layers/${li}/ops/${oi}/paint/${pi}/region: unknown region '${inner.region}'`,
@@ -178,7 +196,10 @@ export function validatePainting(value: unknown): ValidationResult {
   if (!validateSchema(value)) {
     // An op is checked only against the definition its "op" names (discriminator), so every error is
     // about what was written. Keep the output short for model feedback.
-    const found = (validateSchema.errors ?? []).filter((e) => aboutTheRegionMeant(e, value));
+    // An "if" error only repeats that its "then" failed, which is reported by itself.
+    const found = (validateSchema.errors ?? []).filter(
+      (e) => e.keyword !== "if" && aboutTheRegionMeant(e, value),
+    );
     const errors = [...new Set(found.map(formatAjvError))].slice(0, 20);
     return { ok: false, errors };
   }

@@ -2,6 +2,7 @@ import type {
   EllipseRegion,
   FillOp,
   GlazeOp,
+  Gradient,
   NoiseOp,
   Op,
   Painting,
@@ -12,6 +13,10 @@ import type {
 } from "@gaka/dsl";
 import { createRng, deriveSeed, type Rng } from "./prng.ts";
 import { fontOf, layoutText, type Measured, MIDDLE_TO_BASELINE, type TextLayout } from "./text.ts";
+
+interface CanvasGradientLike {
+  addColorStop(offset: number, color: string): void;
+}
 
 /**
  * The subset of CanvasRenderingContext2D the renderer relies on. Both the browser context and
@@ -42,14 +47,15 @@ export interface Ctx2D {
   globalCompositeOperation: GlobalCompositeOperation;
   drawImage(image: never, x: number, y: number): void;
   restore(): void;
-  createLinearGradient(
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradientLike;
+  createRadialGradient(
     x0: number,
     y0: number,
+    r0: number,
     x1: number,
     y1: number,
-  ): {
-    addColorStop(offset: number, color: string): void;
-  };
+    r1: number,
+  ): CanvasGradientLike;
   getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
   putImageData(data: { data: Uint8ClampedArray }, x: number, y: number): void;
 }
@@ -217,15 +223,78 @@ export function insideSpans(polygon: readonly Point[], py: number): [number, num
   return spans;
 }
 
-function fill(ctx: Ctx2D, rect: Rect, op: FillOp): void {
-  ctx.globalAlpha = op.opacity ?? 1;
-  if (op.colorTo === undefined) {
-    ctx.fillStyle = op.color;
+/** Where a gradient without a place of its own goes: the box around the area, canvas edge or not. */
+function fitBox({ rect, polygon }: Area): Rect {
+  if (polygon === undefined) return rect;
+  const xs = polygon.map((pt) => pt.x);
+  const ys = polygon.map((pt) => pt.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** Fills the area's rectangle with a gradient. */
+function paintGradient(
+  ctx: Ctx2D,
+  area: Area,
+  gradient: Gradient,
+  canvas: Painting["canvas"],
+): void {
+  const { rect } = area;
+  const box = fitBox(area);
+  const unit = Math.min(canvas.width, canvas.height);
+  const cx = gradient.cx === undefined ? box.x + box.w / 2 : gradient.cx * canvas.width;
+  const cy = gradient.cy === undefined ? box.y + box.h / 2 : gradient.cy * canvas.height;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(rect.x, rect.y);
+  ctx.lineTo(rect.x + rect.w, rect.y);
+  ctx.lineTo(rect.x + rect.w, rect.y + rect.h);
+  ctx.lineTo(rect.x, rect.y + rect.h);
+  ctx.closePath();
+  let g: CanvasGradientLike;
+  if (gradient.type === "linear") {
+    const angle = ((gradient.angle ?? 90) * Math.PI) / 180;
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    // Just long enough for the first and last stops to fall on the corners of the box.
+    const half = (Math.abs(ux) * box.w + Math.abs(uy) * box.h) / 2;
+    g = ctx.createLinearGradient(cx - ux * half, cy - uy * half, cx + ux * half, cy + uy * half);
   } else {
+    // The path is already laid down, so this stretches the circle and not the rectangle.
+    ctx.translate(cx, cy);
+    ctx.scale(
+      gradient.rx === undefined ? box.w / 2 : gradient.rx * unit,
+      gradient.ry === undefined ? box.h / 2 : gradient.ry * unit,
+    );
+    g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  }
+  for (const { at, color, opacity = 1 } of [...gradient.stops].sort((m, n) => m.at - n.at)) {
+    const alpha = Math.round(opacity * 255)
+      .toString(16)
+      .padStart(2, "0");
+    g.addColorStop(at, `${color}${alpha}`);
+  }
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Paints a fill or a glaze over the area's rectangle. */
+function wash(ctx: Ctx2D, area: Area, op: FillOp | GlazeOp, canvas: Painting["canvas"]): void {
+  const { rect } = area;
+  ctx.globalAlpha = op.opacity ?? 1;
+  if (op.gradient !== undefined) {
+    paintGradient(ctx, area, op.gradient, canvas);
+    return;
+  }
+  if (op.op === "fill" && op.colorTo !== undefined && op.color !== undefined) {
     const g = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.h);
     g.addColorStop(0, op.color);
     g.addColorStop(1, op.colorTo);
     ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = op.color;
   }
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 }
@@ -243,22 +312,17 @@ function softFill(
 ): void {
   const { x, y, w, h } = area.rect;
   const sheet = newSheet(w, h);
-  const whole = { x: 0, y: 0, w, h };
-  if (op.op === "fill") fill(sheet.ctx, whole, { ...op, opacity: 1 });
-  else glaze(sheet.ctx, whole, { ...op, opacity: 1 });
+  sheet.ctx.translate(-x, -y);
+  wash(sheet.ctx, area, { ...op, opacity: 1 }, canvas);
   const img = sheet.ctx.getImageData(0, 0, w, h);
   keepMap(area, feather, canvas).forEach((k, i) => {
-    img.data[i * 4 + 3] = Math.round(255 * smoothstep(k));
+    // The stops of a gradient may be see-through already.
+    const alpha = i * 4 + 3;
+    img.data[alpha] = Math.round((img.data[alpha] ?? 0) * smoothstep(k));
   });
   sheet.ctx.putImageData(img, 0, 0);
   ctx.globalAlpha = op.opacity ?? 1;
   ctx.drawImage(sheet.image as never, x, y);
-}
-
-function glaze(ctx: Ctx2D, rect: Rect, op: GlazeOp): void {
-  ctx.globalAlpha = op.opacity;
-  ctx.fillStyle = op.color;
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 }
 
 const LENGTH = { short: 0.02, medium: 0.06, long: 0.15 } as const;
@@ -678,12 +742,9 @@ function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area,
   if (area.polygon !== undefined && clipped) clipTo(ctx, area.polygon);
   switch (op.op) {
     case "fill":
-      if (op.feather) softFill(ctx, area, op, op.feather * unit, p.canvas);
-      else fill(ctx, rect, op);
-      break;
     case "glaze":
       if (op.feather) softFill(ctx, area, op, op.feather * unit, p.canvas);
-      else glaze(ctx, rect, op);
+      else wash(ctx, area, op, p.canvas);
       break;
     case "stroke":
       if (op.feather && area.polygon !== undefined)

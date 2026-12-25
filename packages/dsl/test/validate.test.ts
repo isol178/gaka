@@ -286,3 +286,71 @@ describe("ellipse regions", () => {
     expect(errorsOf("sky").length).toBeGreaterThan(0);
   });
 });
+
+describe("gradients", () => {
+  const stops = [
+    { at: 0, color: "#000000" },
+    { at: 1, color: "#ffffff", opacity: 0.5 },
+  ];
+  const errorsOf = (op: object) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      layers: [{ id: "a", ops: [op] }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it.each([
+    [{ op: "fill", gradient: { type: "linear", angle: 30, stops } }],
+    [{ op: "glaze", opacity: 0.5, gradient: { type: "radial", cx: 0.2, rx: 1.5, stops } }],
+  ])("accepts %j", (op) => {
+    expect(errorsOf(op)).toEqual([]);
+  });
+
+  it("needs a color or a gradient, and not both", () => {
+    const at = "/layers/0/ops/0";
+    const gradient = { type: "linear", stops };
+    expect(errorsOf({ op: "fill" })).toEqual([`${at}: must have required property 'color'`]);
+    expect(errorsOf({ op: "glaze", opacity: 1 })).toHaveLength(1);
+    expect(errorsOf({ op: "fill", color: "#000000", gradient })).toHaveLength(1);
+    expect(errorsOf({ op: "fill", colorTo: "#000000" })).toHaveLength(1);
+  });
+
+  it("rejects settings of the other type and a single stop", () => {
+    expect(errorsOf({ op: "fill", gradient: { type: "linear", cx: 0.5, stops } })).toEqual([
+      "/layers/0/ops/0/gradient/cx: does not apply to a linear gradient",
+    ]);
+    expect(errorsOf({ op: "fill", gradient: { type: "radial", angle: 0, stops } })).toHaveLength(1);
+    const one = { type: "radial", stops: stops.slice(1) };
+    expect(errorsOf({ op: "fill", gradient: one })[0]).toMatch(/gradient\/stops/);
+  });
+
+  it("checks the paint inside letters too", () => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      regions: { t: { x: 0, y: 0, w: 1, h: 1 } },
+      layers: [
+        {
+          id: "a",
+          ops: [
+            {
+              op: "text",
+              region: "t",
+              text: "a",
+              font: "sans",
+              size: 0.2,
+              color: "#000000",
+              paint: [{ op: "fill" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(r).toMatchObject({
+      ok: false,
+      errors: [expect.stringContaining("/paint/0: must have required property 'color'")],
+    });
+  });
+});

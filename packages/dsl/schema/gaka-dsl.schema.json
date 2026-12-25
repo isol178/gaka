@@ -141,18 +141,74 @@
       "default": 0,
       "description": "Soft edge: within this distance of the region's outline (ratio of the canvas's shorter side), fills and glazes fade out, and strokes and scattered shapes get sparser instead of being cut off. Sides along the canvas edge stay full. 0 is a hard edge."
     },
-    "FillOp": {
+    "Gradient": {
+      "description": "Colors that change across the region: along a straight line, or outwards from a center. Before the first stop and past the last one, their colors go on.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["op", "color"],
+      "required": ["type", "stops"],
+      "properties": {
+        "type": { "enum": ["linear", "radial"] },
+        "stops": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/GradientStop" }
+        },
+        "angle": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "default": 90,
+          "description": "linear only. Direction from the first stop to the last, in degrees clockwise: 0 left to right, 90 top to bottom."
+        },
+        "cx": {
+          "$ref": "#/$defs/Ratio",
+          "description": "radial only. Center, as canvas coordinates like a region's. Default: the middle of the region."
+        },
+        "cy": { "$ref": "#/$defs/Ratio" },
+        "rx": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2,
+          "description": "radial only. Horizontal distance from the center to the last stop, as a ratio of the canvas's shorter side. Default: half the region's width."
+        },
+        "ry": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2,
+          "description": "Vertical distance, also a ratio of the canvas's shorter side. Default: half the region's height."
+        }
+      }
+    },
+    "GradientStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "color"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Ratio",
+          "description": "Place along the gradient: 0 start or center, 1 end or rim."
+        },
+        "color": { "$ref": "#/$defs/Color" },
+        "opacity": { "$ref": "#/$defs/Ratio", "default": 1 }
+      }
+    },
+    "FillOp": {
+      "description": "Needs either color or gradient.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "if": { "properties": { "gradient": false } },
+      "then": { "required": ["color"], "properties": { "color": true } },
       "properties": {
         "op": { "const": "fill" },
         "region": { "$ref": "#/$defs/RegionRef" },
         "color": { "$ref": "#/$defs/Color" },
         "colorTo": {
           "$ref": "#/$defs/Color",
-          "description": "Optional second color for a vertical gradient."
+          "description": "Optional second color for a plain vertical gradient from color."
         },
+        "gradient": { "$ref": "#/$defs/Gradient" },
         "opacity": { "$ref": "#/$defs/Ratio", "default": 1 },
         "feather": { "$ref": "#/$defs/Feather" }
       }
@@ -184,13 +240,17 @@
       }
     },
     "GlazeOp": {
+      "description": "Needs either color or gradient.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["op", "color", "opacity"],
+      "required": ["op", "opacity"],
+      "if": { "properties": { "gradient": false } },
+      "then": { "required": ["color"], "properties": { "color": true } },
       "properties": {
         "op": { "const": "glaze" },
         "region": { "$ref": "#/$defs/RegionRef" },
         "color": { "$ref": "#/$defs/Color" },
+        "gradient": { "$ref": "#/$defs/Gradient" },
         "opacity": { "$ref": "#/$defs/Ratio" },
         "feather": { "$ref": "#/$defs/Feather" }
       }
