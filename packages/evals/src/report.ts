@@ -21,6 +21,12 @@ const NUMERIC_KEYS = [
   "imageTokens",
   "painterImageTokens",
   "costUsd",
+  "repeatedFixes",
+  "requirementsChecked",
+  "requirementsMet",
+  "plannerWentBack",
+  "plannerFailed",
+  "compositionFixes",
 ];
 
 export function summarize(runId: string, tiers: string[], results: CaseResult[]): Summary {

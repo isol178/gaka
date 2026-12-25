@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
+  type Aspect,
   baseOf,
   type CapabilityProfile,
   changedLayers,
@@ -26,7 +27,7 @@ import {
 } from "@gaka/harness";
 import { renderPainting } from "@gaka/renderer/node";
 import { JudgeError, judge } from "./judge.ts";
-import { type Case, repoPath } from "./suite.ts";
+import { type Case, type LivePair, repoPath } from "./suite.ts";
 
 export interface CaseResult {
   suite: string;
@@ -49,6 +50,8 @@ export interface RunContext {
   maxCostUsd: number;
   /** Where live runs save their replies as replay cassettes. Not saved when unset. */
   cassetteDir?: string;
+  /** Where live runs save every version of the painting and the session record. Not saved when unset. */
+  sessionDir?: string;
 }
 
 function profileOf(ctx: RunContext, id: string): CapabilityProfile {
@@ -93,6 +96,155 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
     painterImageTokens: record.usage.painter.imageTokens,
     planned: record.plan !== undefined,
   };
+}
+
+/** What a live run says about the way it was revised, beyond the cost and the scores. */
+export function revisionMetrics(record: SessionRecord): CaseResult["metrics"] {
+  const iters = record.iterations;
+  const checks = iters.flatMap((it) => it.critique.checks ?? []);
+  return {
+    // The Critic words a finding differently each time, so a fix for the same layer twice in a row
+    // stands in for the same finding coming back.
+    repeatedFixes: iters.slice(1).reduce((n, it, k) => {
+      const before = new Set(iters[k]?.critique.fixes.map((f) => f.layer));
+      return n + it.critique.fixes.filter((f) => before.has(f.layer)).length;
+    }, 0),
+    requirementsChecked: checks.length,
+    requirementsMet: checks.filter((c) => c.result === "met").length,
+    plannerWentBack: iters.filter((it) => it.baseBy === "planner" && it.base !== it.index - 1)
+      .length,
+    plannerFailed: iters.filter((it) => it.definition && "failed" in it.definition).length,
+  };
+}
+
+/** The matrix cell a live run belongs to: its variant without the repeat number. */
+export function liveCell(pair: LivePair, condition: string): string {
+  const planner = pair.planner ? `${pair.planner}>` : "";
+  const settings = `${pair.composition ? "+composition" : ""}${pair.requirements ? "+requirements" : ""}`;
+  return `${planner}${pair.painter}/${pair.critic}${settings}/${condition}`;
+}
+
+/** A variant as a file name. */
+export function fileStem(variant: string): string {
+  return variant.replace(/[^A-Za-z0-9._-]+/g, "_");
+}
+
+function saveCassette(
+  ctx: RunContext,
+  caseId: string,
+  variant: string,
+  status: string,
+  roles: Parameters<typeof toCassette>[1],
+): void {
+  if (!ctx.cassetteDir) return;
+  const dir = join(ctx.cassetteDir, ctx.suite, caseId);
+  mkdirSync(dir, { recursive: true });
+  const cassette = toCassette(
+    `Recorded by live eval ${ctx.suite}/${caseId} [${variant}]: status ${status}.`,
+    roles,
+  );
+  writeFileSync(join(dir, `${fileStem(variant)}.json`), `${JSON.stringify(cassette, null, 2)}\n`);
+}
+
+function outDirOf(ctx: RunContext, caseId: string, variant: string): { outDir?: string } {
+  if (!ctx.sessionDir) return {};
+  return { outDir: join(ctx.sessionDir, ctx.suite, caseId, fileStem(variant)) };
+}
+
+const COMPOSITION_ASPECTS: ReadonlySet<string | undefined> = new Set([
+  "focus",
+  "flow",
+  "balance",
+  "values",
+  "spacing",
+  "depth",
+] satisfies Aspect[]);
+
+/** Shows real Critics a fixed painting once per repeat; nothing is painted. */
+async function probeCritics(
+  c: Extract<Case, { kind: "critic-probe" }>,
+  ctx: RunContext,
+): Promise<Omit<CaseResult, "suite" | "caseId" | "durationMs">[]> {
+  const painting = loadPainting(c.painting);
+  const out: Omit<CaseResult, "suite" | "caseId" | "durationMs">[] = [];
+  for (const id of c.critics) {
+    const profile = profileOf(ctx, id);
+    const missing = missingEnv(ctx, profile);
+    for (let rep = 1; rep <= (c.repeats ?? 1); rep++) {
+      const variant = `${id}#${rep}`;
+      const skipped =
+        ctx.spentUsd >= ctx.maxCostUsd
+          ? `cost guard: $${ctx.spentUsd.toFixed(2)} spent`
+          : missing.length > 0
+            ? `missing env ${missing.join(", ")}`
+            : !profile.vision
+              ? "the Critic does not accept images"
+              : undefined;
+      if (skipped !== undefined) {
+        out.push({ variant, pass: false, skipped, errors: [], metrics: {} });
+        continue;
+      }
+      const critic = new RecordingAdapter(createAdapter(profile, ctx.env));
+      // The painter has one reply, the painting under test, so the session ends after its critique.
+      // Three iterations are announced so that the Critic judges it as an early version.
+      const painter = new RecordingAdapter(
+        new ScriptedAdapter(profileOf(ctx, "scripted"), [{ text: JSON.stringify(painting) }]),
+      );
+      let record: SessionRecord;
+      const errors: string[] = [];
+      try {
+        record = await runSession({
+          brief: c.brief,
+          canvas: painting.canvas,
+          painter,
+          critic,
+          composition: true,
+          maxIterations: 3,
+          maxRetries: c.maxRetries ?? 2,
+          observation: "B",
+          imageTokenBudget: c.imageTokenBudget ?? 4000,
+          ...outDirOf(ctx, c.id, variant),
+        });
+      } catch (err) {
+        if (!(err instanceof SessionError)) {
+          out.push({ variant, pass: false, errors: [(err as Error).message], metrics: {} });
+          continue;
+        }
+        record = err.record;
+        if (record.iterations.length === 0) errors.push(err.message);
+      }
+      saveCassette(ctx, c.id, variant, record.status, { painter, critic });
+      const cost = costUsd(profile, record.usage.critic);
+      ctx.spentUsd += cost;
+      // A Critic that was not shown the painting cannot have missed anything in it.
+      const seen = record.iterations[0]?.imagesShown.includes("thumbnail");
+      if (seen === false) errors.push("the painting did not fit in imageTokenBudget");
+      const critique = seen ? record.iterations[0]?.critique : undefined;
+      if (critique === undefined && errors.length === 0) errors.push(`status ${record.status}`);
+      const fixes = critique?.fixes ?? [];
+      const metrics: CaseResult["metrics"] = {
+        costUsd: Number(cost.toFixed(4)),
+        // A Critic that never answered in a usable way found nothing, but that is an error, not a miss.
+        ...(critique === undefined
+          ? {}
+          : {
+              ...(c.problem
+                ? { found: fixes.some((f) => f.aspect && c.problem?.includes(f.aspect)) }
+                : {}),
+              compositionFixes: fixes.filter((f) => COMPOSITION_ASPECTS.has(f.aspect)).length,
+              readsComposition: critique.composition !== undefined,
+              score: critique.score,
+              // For a person to check that a matching aspect is really about the problem.
+              fixes: fixes
+                .map((f) => `[${f.aspect ?? "?"}] ${f.problem ?? f.instruction}`)
+                .join(" / ")
+                .replace(/[|\n]/g, " "),
+            }),
+      };
+      out.push({ variant, pass: errors.length === 0, errors, metrics });
+    }
+  }
+  return out;
 }
 
 async function runOne(
@@ -338,6 +490,8 @@ async function runOne(
       }
       return [{ pass: errors.length === 0, errors, metrics }];
     }
+    case "critic-probe":
+      return probeCritics(c, ctx);
     case "live-session": {
       const out: Omit<CaseResult, "suite" | "caseId" | "durationMs">[] = [];
       // A missing judge key must not fail the case: live results are recorded per variant and never
@@ -351,7 +505,7 @@ async function runOne(
       for (const pair of c.pairs) {
         for (const condition of c.conditions) {
           for (let rep = 1; rep <= (c.repeats ?? 1); rep++) {
-            const variant = `${pair.planner ? `${pair.planner}>` : ""}${pair.painter}/${pair.critic}/${condition}#${rep}`;
+            const variant = `${liveCell(pair, condition)}#${rep}`;
             if (ctx.spentUsd >= ctx.maxCostUsd) {
               out.push({
                 variant,
@@ -392,6 +546,9 @@ async function runOne(
                 maxRetries: c.maxRetries ?? 2,
                 observation: condition,
                 imageTokenBudget: c.imageTokenBudget ?? 4000,
+                ...(pair.composition ? { composition: true } : {}),
+                ...(pair.requirements ? { requirements: true } : {}),
+                ...outDirOf(ctx, c.id, variant),
               });
             } catch (err) {
               if (!(err instanceof SessionError)) {
@@ -402,17 +559,15 @@ async function runOne(
               record = err.record;
               errors.push(err.message);
             }
-            if (ctx.cassetteDir) {
-              const dir = join(ctx.cassetteDir, ctx.suite, c.id);
-              mkdirSync(dir, { recursive: true });
-              const cassette = toCassette(
-                `Recorded by live eval ${ctx.suite}/${c.id} [${variant}]: status ${record.status}.`,
-                { ...(planner ? { planner } : {}), painter, critic },
-              );
-              const file = `${variant.replace(/[^A-Za-z0-9._-]+/g, "_")}.json`;
-              writeFileSync(join(dir, file), `${JSON.stringify(cassette, null, 2)}\n`);
-            }
-            const metrics = sessionMetrics(record);
+            saveCassette(ctx, c.id, variant, record.status, {
+              ...(planner ? { planner } : {}),
+              painter,
+              critic,
+            });
+            const metrics: CaseResult["metrics"] = {
+              ...sessionMetrics(record),
+              ...revisionMetrics(record),
+            };
             const cost =
               (lp ? costUsd(lp, record.usage.planner) : 0) +
               costUsd(pp, record.usage.painter) +

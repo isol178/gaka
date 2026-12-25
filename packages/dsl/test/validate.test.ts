@@ -90,6 +90,31 @@ describe("polygon regions", () => {
     expect(validatePainting(withRegion({ points: [...once, ...once] })).ok).toBe(false);
   });
 
+  it.each([
+    // 8 x 8 pixels on a common canvas: an eye or a nose, far less than a ten-thousandth of it.
+    [8, true],
+    [0.5, false],
+  ])("measures a polygon in pixels: %s px wide is valid: %s", (px, ok) => {
+    const canvas = { width: 1024, height: 768, seed: 1 };
+    const [w, h] = [px / canvas.width, px / canvas.height];
+    const eye = {
+      points: [
+        { x: 0.5, y: 0.5 },
+        { x: 0.5 + w, y: 0.5 },
+        { x: 0.5 + w, y: 0.5 + h },
+        { x: 0.5, y: 0.5 + h },
+      ],
+    };
+    const r = validatePainting({
+      version: "0.1",
+      canvas,
+      regions: { eye },
+      layers: [{ id: "fox", ops: [{ op: "fill", region: "eye", color: "#000000" }] }],
+    });
+    expect(r.ok).toBe(ok);
+    if (!r.ok) expect(r.errors[0]).toContain("0.25 square pixels, needs at least 1");
+  });
+
   it("rejects a region that mixes rectangle and polygon fields", () => {
     const mixed = {
       x: 0,
@@ -201,5 +226,131 @@ describe("scatter shapes", () => {
       layers: [{ id: "a", ops: [op] }],
     };
     expect(validatePainting(painting).ok).toBe(ok);
+  });
+});
+
+describe("smooth", () => {
+  const points = [
+    { x: 0.1, y: 0.9 },
+    { x: 0.5, y: 0.1 },
+    { x: 0.9, y: 0.9 },
+  ];
+  it.each([
+    ["a polygon", { points, smooth: 1 }, true],
+    ["a value above 1", { points, smooth: 1.5 }, false],
+    ["a rectangle", { x: 0, y: 0, w: 1, h: 1, smooth: 1 }, false],
+  ])("%s", (_, region, ok) => {
+    const painting = {
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      regions: { r: region },
+      layers: [{ id: "a", ops: [{ op: "fill", region: "r", color: "#000000" }] }],
+    };
+    expect(validatePainting(painting).ok).toBe(ok);
+  });
+});
+
+describe("ellipse regions", () => {
+  const errorsOf = (region: unknown) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 100, height: 200, seed: 1 },
+      regions: { r: region },
+      layers: [{ id: "a", ops: [{ op: "fill", region: "r", color: "#000000" }] }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it("accepts an ellipse, turned or not", () => {
+    expect(errorsOf({ cx: 0.5, cy: 0.5, rx: 0.1, ry: 0.2 })).toEqual([]);
+    expect(errorsOf({ cx: 0, cy: 1, rx: 1, ry: 0.2, angle: -30 })).toEqual([]);
+  });
+
+  it("rejects one too small to see", () => {
+    expect(errorsOf({ cx: 0.5, cy: 0.5, rx: 0.004, ry: 0.004 })).toEqual([
+      expect.stringMatching(/^\/regions\/r: ellipse encloses no visible area: 0\.50/),
+    ]);
+  });
+
+  it("reports only what is wrong with the kind of region that was meant", () => {
+    expect(errorsOf({ cx: 0.5, cy: 0.5, rx: 0.1 })).toEqual([
+      "/regions/r: must have required property 'ry'",
+    ]);
+    expect(errorsOf({ cx: 0.5, cy: 0.5, rx: 0.1, ry: 2 })).toEqual(["/regions/r/ry: must be <= 1"]);
+    expect(errorsOf({ x: 0, y: 0, w: 1 })).toEqual(["/regions/r: must have required property 'h'"]);
+    const points = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1 }];
+    expect(errorsOf({ points, closed: true })).toEqual([
+      "/regions/r: must NOT have additional properties 'closed'",
+      "/regions/r/points/2: must have required property 'y'",
+    ]);
+    expect(errorsOf("sky").length).toBeGreaterThan(0);
+  });
+});
+
+describe("gradients", () => {
+  const stops = [
+    { at: 0, color: "#000000" },
+    { at: 1, color: "#ffffff", opacity: 0.5 },
+  ];
+  const errorsOf = (op: object) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      layers: [{ id: "a", ops: [op] }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it.each([
+    [{ op: "fill", gradient: { type: "linear", angle: 30, stops } }],
+    [{ op: "glaze", opacity: 0.5, gradient: { type: "radial", cx: 0.2, rx: 1.5, stops } }],
+  ])("accepts %j", (op) => {
+    expect(errorsOf(op)).toEqual([]);
+  });
+
+  it("needs a color or a gradient, and not both", () => {
+    const at = "/layers/0/ops/0";
+    const gradient = { type: "linear", stops };
+    expect(errorsOf({ op: "fill" })).toEqual([`${at}: must have required property 'color'`]);
+    expect(errorsOf({ op: "glaze", opacity: 1 })).toHaveLength(1);
+    expect(errorsOf({ op: "fill", color: "#000000", gradient })).toHaveLength(1);
+    expect(errorsOf({ op: "fill", colorTo: "#000000" })).toHaveLength(1);
+  });
+
+  it("rejects settings of the other type and a single stop", () => {
+    expect(errorsOf({ op: "fill", gradient: { type: "linear", cx: 0.5, stops } })).toEqual([
+      "/layers/0/ops/0/gradient/cx: does not apply to a linear gradient",
+    ]);
+    expect(errorsOf({ op: "fill", gradient: { type: "radial", angle: 0, stops } })).toHaveLength(1);
+    const one = { type: "radial", stops: stops.slice(1) };
+    expect(errorsOf({ op: "fill", gradient: one })[0]).toMatch(/gradient\/stops/);
+  });
+
+  it("checks the paint inside letters too", () => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      regions: { t: { x: 0, y: 0, w: 1, h: 1 } },
+      layers: [
+        {
+          id: "a",
+          ops: [
+            {
+              op: "text",
+              region: "t",
+              text: "a",
+              font: "sans",
+              size: 0.2,
+              color: "#000000",
+              paint: [{ op: "fill" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(r).toMatchObject({
+      ok: false,
+      errors: [expect.stringContaining("/paint/0: must have required property 'color'")],
+    });
   });
 });

@@ -11,6 +11,12 @@
       "expect": "valid"
     },
     {
+      "id": "schema-probes",
+      "kind": "schema",
+      "dir": "evals/probes",
+      "expect": "valid"
+    },
+    {
       "id": "schema-invalid-fixtures",
       "kind": "schema",
       "dir": "packages/dsl/test/fixtures/invalid",
@@ -40,6 +46,16 @@
       "id": "render-deterministic-scattered-leaves",
       "kind": "render-determinism",
       "painting": "packages/dsl/test/fixtures/valid/ginkgo-leaves.json"
+    },
+    {
+      "id": "render-deterministic-fruit-on-cloth",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/fruit-on-cloth.json"
+    },
+    {
+      "id": "render-deterministic-sunset-gradients",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/sunset-gradients.json"
     },
     {
       "id": "metrics-mountain-morning",

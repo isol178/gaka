@@ -4,7 +4,7 @@
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Region".
  */
-export type Region = RectRegion | PolygonRegion;
+export type Region = RectRegion | PolygonRegion | EllipseRegion;
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Ratio".
@@ -41,7 +41,7 @@ export type Feather = number;
 export type RegionRef = string;
 
 /**
- * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.
+ * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles, polygons or ellipses.
  */
 export interface Painting {
   version: "0.1";
@@ -86,6 +86,10 @@ export interface PolygonRegion {
    * @minItems 3
    */
   points: [Point, Point, Point, ...Point[]];
+  /**
+   * Rounds the outline into a curve through the same points: 0 straight sides, 1 fully curved. For round or soft things such as fruit, clouds, hills, faces and limbs. Every corner is rounded, so leave it out for things with sharp ones. Sides along the canvas edge stay straight.
+   */
+  smooth?: number;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -96,6 +100,28 @@ export interface Point {
   y: Ratio;
 }
 /**
+ * Ellipse: center (cx, cy) and radii, for a sun, a moon, fruit, a bowl, a head. It may reach past the canvas edge. Ops are clipped to it.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "EllipseRegion".
+ */
+export interface EllipseRegion {
+  cx: Ratio;
+  cy: Ratio;
+  /**
+   * Horizontal radius as a ratio of the canvas's shorter side, so equal rx and ry make a circle on any canvas.
+   */
+  rx: number;
+  /**
+   * Vertical radius, also a ratio of the canvas's shorter side.
+   */
+  ry: number;
+  /**
+   * Degrees the ellipse is turned, clockwise.
+   */
+  angle?: number;
+}
+/**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Layer".
  */
@@ -104,6 +130,8 @@ export interface Layer {
   ops: Op[];
 }
 /**
+ * Needs either color or gradient.
+ *
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "FillOp".
  */
@@ -113,13 +141,57 @@ export interface FillOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  color: Color;
+  color?: Color;
   /**
-   * Optional second color for a vertical gradient.
+   * Optional second color for a plain vertical gradient from color.
    */
   colorTo?: string;
+  gradient?: Gradient;
   opacity?: number;
   feather?: Feather;
+}
+/**
+ * Colors that change across the region: along a straight line, or outwards from a center. Before the first stop and past the last one, their colors go on.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Gradient".
+ */
+export interface Gradient {
+  type: "linear" | "radial";
+  /**
+   * @minItems 2
+   * @maxItems 8
+   */
+  stops: [GradientStop, GradientStop, ...GradientStop[]];
+  /**
+   * linear only. Direction from the first stop to the last, in degrees clockwise: 0 left to right, 90 top to bottom.
+   */
+  angle?: number;
+  /**
+   * radial only. Center, as canvas coordinates like a region's. Default: the middle of the region.
+   */
+  cx?: number;
+  cy?: Ratio;
+  /**
+   * radial only. Horizontal distance from the center to the last stop, as a ratio of the canvas's shorter side. Default: half the region's width.
+   */
+  rx?: number;
+  /**
+   * Vertical distance, also a ratio of the canvas's shorter side. Default: half the region's height.
+   */
+  ry?: number;
+}
+/**
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "GradientStop".
+ */
+export interface GradientStop {
+  /**
+   * Place along the gradient: 0 start or center, 1 end or rim.
+   */
+  at: number;
+  color: Color;
+  opacity?: number;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -131,7 +203,10 @@ export interface StrokeOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  dir?: "horizontal" | "vertical" | "diagonal" | "random";
+  /**
+   * outline: strokes run along the region's outline and bend with it, around a round region and lengthwise in a narrow one. Sides along the canvas edge are not followed.
+   */
+  dir?: "horizontal" | "vertical" | "diagonal" | "random" | "outline";
   length?: "short" | "medium" | "long";
   width?: "fine" | "medium" | "broad";
   density?: "low" | "medium" | "high";
@@ -145,6 +220,8 @@ export interface StrokeOp {
   feather?: Feather;
 }
 /**
+ * Needs either color or gradient.
+ *
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "GlazeOp".
  */
@@ -154,7 +231,8 @@ export interface GlazeOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  color: Color;
+  color?: Color;
+  gradient?: Gradient;
   opacity: Ratio;
   feather?: Feather;
 }

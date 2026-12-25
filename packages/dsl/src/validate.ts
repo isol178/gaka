@@ -1,10 +1,16 @@
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import schema from "../schema/gaka-dsl.schema.json" with { type: "json" };
-import type { Painting } from "./types.gen.ts";
+import type { Op, Painting, Region } from "./types.gen.ts";
 
 export type ValidationResult = { ok: true; painting: Painting } | { ok: false; errors: string[] };
 
-const ajv = new Ajv2020({ allErrors: true, strict: true, discriminator: true });
+const ajv = new Ajv2020({
+  allErrors: true,
+  strict: true,
+  discriminator: true,
+  // Errors carry the schema they come from, to tell the kinds of region apart.
+  verbose: true,
+});
 const validateSchema = ajv.compile<Painting>(schema);
 
 export const DSL_SCHEMA = schema;
@@ -33,8 +39,12 @@ function formatAjvError(e: ErrorObject): string {
   return `${at}: ${e.message ?? e.keyword}${extra}`;
 }
 
-/** Smallest polygon area (as a share of the canvas) that still paints a visible patch. */
-export const MIN_POLYGON_AREA = 1e-4;
+/**
+ * Smallest area of a polygon or an ellipse, in pixels of the canvas, that still paints something. Measured in pixels
+ * because an eye or a nose is a tiny share of the canvas and yet plainly visible; the check is only
+ * there to catch points in a line or in one spot.
+ */
+export const MIN_REGION_PIXELS = 1;
 
 /** Smallest scatter shape (as a share of its own box) that still shows as a shape. */
 export const MIN_SHAPE_AREA = 0.01;
@@ -93,15 +103,63 @@ const shapeErrors = (op: { op: string; shape?: { x: number; y: number }[] }, at:
       ]
     : [];
 
+/** Colors given twice in a fill or glaze, and settings of the other type of gradient. */
+function colorErrors(op: Op, at: string): string[] {
+  if (op.op !== "fill" && op.op !== "glaze") return [];
+  const { color, gradient } = op;
+  if (gradient === undefined) return [];
+  const errors: string[] = [];
+  if (color !== undefined || ("colorTo" in op && op.colorTo !== undefined))
+    errors.push(`${at}: 'gradient' replaces 'color' and 'colorTo'; use one or the other`);
+  const foreign =
+    gradient.type === "linear" ? (["cx", "cy", "rx", "ry"] as const) : (["angle"] as const);
+  for (const key of foreign)
+    if (gradient[key] !== undefined)
+      errors.push(`${at}/gradient/${key}: does not apply to a ${gradient.type} gradient`);
+  return errors;
+}
+
+/** Square pixels a region covers, or undefined for a rectangle, which always paints something. */
+function regionPixels(region: Region, { width, height }: Painting["canvas"]): number | undefined {
+  if ("points" in region) return filledArea(region.points, "evenodd") * width * height;
+  if ("rx" in region) return Math.PI * region.rx * region.ry * Math.min(width, height) ** 2;
+  return undefined;
+}
+
+/**
+ * Drops what the other kinds of region say about a faulty one. A region is checked against all of
+ * them, so a slip in a polygon would also be reported as a missing "x", "w", "cx" and so on.
+ */
+function aboutTheRegionMeant(e: ErrorObject, value: unknown): boolean {
+  const name = /^\/regions\/([^/]+)/.exec(e.instancePath)?.[1];
+  if (name === undefined) return true;
+  const key = name.replaceAll("~1", "/").replaceAll("~0", "~");
+  const region = (value as { regions: Record<string, unknown> }).regions[key];
+  if (typeof region !== "object" || region === null) return true;
+  const has = (...keys: string[]) => keys.some((k) => Object.hasOwn(region, k));
+  const { RectRegion, PolygonRegion, EllipseRegion, Region } = schema.$defs;
+  const meant = has("points")
+    ? PolygonRegion
+    : has("cx", "cy", "rx", "ry")
+      ? EllipseRegion
+      : RectRegion;
+  const others: unknown[] = [RectRegion, PolygonRegion, EllipseRegion, Region];
+  return e.parentSchema === meant || !others.includes(e.parentSchema);
+}
+
 /** Checks that cannot be expressed in JSON Schema (cross-references, geometry). */
 function semanticErrors(p: Painting): string[] {
   const errors: string[] = [];
   for (const [name, region] of Object.entries(p.regions ?? {})) {
-    if ("points" in region && filledArea(region.points, "evenodd") < MIN_POLYGON_AREA) {
-      errors.push(
-        `/regions/${name}/points: polygon encloses no visible area (points are collinear or too close together)`,
-      );
-    }
+    const pixels = regionPixels(region, p.canvas);
+    if (pixels === undefined || pixels >= MIN_REGION_PIXELS) continue;
+    const [at, what, why] =
+      "points" in region
+        ? ["/points", "polygon", "points are collinear or too close together"]
+        : ["", "ellipse", "rx or ry is too small"];
+    errors.push(
+      `/regions/${name}${at}: ${what} encloses no visible area: ${pixels.toFixed(2)} square pixels, needs at least ${MIN_REGION_PIXELS} (${why})`,
+    );
   }
   const regions = new Set(Object.keys(p.regions ?? {}));
   const layerIds = new Set<string>();
@@ -111,15 +169,17 @@ function semanticErrors(p: Painting): string[] {
     layer.ops.forEach((op, oi) => {
       if (op.region !== undefined && !regions.has(op.region)) {
         errors.push(`/layers/${li}/ops/${oi}/region: unknown region '${op.region}'`);
-      } else if (op.op === "text" && "points" in (p.regions?.[op.region] ?? {})) {
+      } else if (op.op === "text" && !("w" in (p.regions?.[op.region] ?? {}))) {
         errors.push(
-          `/layers/${li}/ops/${oi}/region: text needs a rectangular region; '${op.region}' is a polygon`,
+          `/layers/${li}/ops/${oi}/region: text needs a rectangular region; '${op.region}' is ${"points" in (p.regions?.[op.region] ?? {}) ? "a polygon" : "an ellipse"}`,
         );
       }
       errors.push(...shapeErrors(op, `/layers/${li}/ops/${oi}`));
+      errors.push(...colorErrors(op, `/layers/${li}/ops/${oi}`));
       if (op.op !== "text") return;
       op.paint?.forEach((inner, pi) => {
         errors.push(...shapeErrors(inner, `/layers/${li}/ops/${oi}/paint/${pi}`));
+        errors.push(...colorErrors(inner, `/layers/${li}/ops/${oi}/paint/${pi}`));
         if (inner.region !== undefined && !regions.has(inner.region)) {
           errors.push(
             `/layers/${li}/ops/${oi}/paint/${pi}/region: unknown region '${inner.region}'`,
@@ -136,7 +196,11 @@ export function validatePainting(value: unknown): ValidationResult {
   if (!validateSchema(value)) {
     // An op is checked only against the definition its "op" names (discriminator), so every error is
     // about what was written. Keep the output short for model feedback.
-    const errors = [...new Set((validateSchema.errors ?? []).map(formatAjvError))].slice(0, 20);
+    // An "if" error only repeats that its "then" failed, which is reported by itself.
+    const found = (validateSchema.errors ?? []).filter(
+      (e) => e.keyword !== "if" && aboutTheRegionMeant(e, value),
+    );
+    const errors = [...new Set(found.map(formatAjvError))].slice(0, 20);
     return { ok: false, errors };
   }
   const errors = semanticErrors(value);
