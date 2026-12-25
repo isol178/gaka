@@ -83,6 +83,7 @@ function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {
       record.usage.painter.outputTokens +
       record.usage.critic.outputTokens,
     imageTokens: record.usage.critic.imageTokens,
+    painterImageTokens: record.usage.painter.imageTokens,
     planned: record.plan !== undefined,
   };
 }
@@ -161,7 +162,7 @@ async function runOne(
         ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
         ...(style ? { style } : {}),
         ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
-        painter: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.painter),
+        painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
         ...(cassette.planner
           ? { planner: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.planner) }
@@ -210,6 +211,13 @@ async function runOne(
           Number(metrics.imageTokens) <= e.maxImageTokens,
           `imageTokens ${metrics.imageTokens} > ${e.maxImageTokens}`,
         );
+      if (e.painterImagesLast) {
+        const shown = record.iterations.at(-1)?.painterImages ?? [];
+        check(
+          JSON.stringify(shown) === JSON.stringify(e.painterImagesLast),
+          `painterImages ${JSON.stringify(shown)} != ${JSON.stringify(e.painterImagesLast)}`,
+        );
+      }
       if (e.finalLayers) {
         const ids = record.finalPainting?.layers.map((l) => l.id) ?? [];
         check(

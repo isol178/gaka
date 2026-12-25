@@ -18,6 +18,7 @@ export type Case =
       brief: string;
       cassette: string;
       condition: Condition;
+      painter?: string;
       critic?: string;
       canvas?: Canvas;
       maxIterations?: number;
@@ -42,6 +43,7 @@ export type Case =
         imagesShownLast?: string[];
         changedLayersLast?: string[];
         finalLayers?: string[];
+        painterImagesLast?: string[];
       };
     }
   | {

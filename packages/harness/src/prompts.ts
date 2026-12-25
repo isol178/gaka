@@ -35,6 +35,11 @@ ${JSON.stringify(DSL_SCHEMA)}
 Example painting:
 ${JSON.stringify(EXAMPLE)}`;
 
+const SEES_PAINTING = `The attached image is this painting as it looks now. Compare it with the JSON to find which ops cause
+each problem. In the layers you rewrite, also fix flaws you can see that nobody asked about, such as
+visible polygon edges or stray lines, and keep what already looks good.
+`;
+
 /** The size limits as one line for the model, or nothing when there are none. */
 function sizeLine(size: SizeLimits): string {
   const parts = [
@@ -79,6 +84,8 @@ export function painterRevisePrompt(
    */
   notes: string[] = [],
   size: SizeLimits = {},
+  /** Whether the request carries an image of the current painting. */
+  seesPainting = false,
 ): string {
   const critic =
     fixes.length === 0
@@ -100,7 +107,7 @@ ${critic}Rewrite every layer needed to carry out the person's request.`;
   return `Brief: ${brief}
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
-
+${seesPainting ? SEES_PAINTING : ""}
 ${ask} Reply with one JSON object, using only the keys you need, in this order:
 {"regions": {<new regions only>}, "remove": [<layer ids>], "order": [<layer ids>], "layers": [<each complete new layer object>]}
 - "layers": a layer with an existing id replaces that layer; a new id adds a layer. Leave out layers that stay as they are.

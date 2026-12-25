@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   dropUnusedRegions,
   type ObservationCondition,
+  painterView,
   replaceLayer,
   runSession,
   ScriptedAdapter,
@@ -117,6 +118,43 @@ describe("replaceLayer", () => {
       replaceLayer(p, { id: "a", ops: [{ op: "noise", strength: 0.1 }] }).layers[0]?.ops,
     ).toHaveLength(1);
     expect(replaceLayer(p, { id: "b", ops: [] }).layers.map((l) => l.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("what the Painter sees", () => {
+  it("gets the current painting at full size on revisions, retries included", async () => {
+    const c = cassette("landscape-multi-layer");
+    const painter = new ScriptedAdapter(profile("scripted"), c.painter);
+    const record = await runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 1,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+    const [first, ...revisions] = painter.requests;
+    expect(first?.images).toBeUndefined();
+    expect(first?.prompt).not.toContain("attached image");
+    expect(revisions).toHaveLength(2);
+    const before = record.iterations[0]?.painting;
+    if (before === undefined) throw new Error("no first painting");
+    for (const r of revisions) {
+      expect(r.images?.map((im) => im.label)).toEqual(["current"]);
+      expect(r.images?.[0]?.png.equals(renderPainting(before).png)).toBe(true);
+      expect(r.prompt).toContain("The attached image is this painting as it looks now.");
+    }
+    expect(record.usage.painter.imageTokens).toBeGreaterThan(0);
+    expect(record.iterations.map((it) => it.painterImages)).toEqual([undefined, ["current"]]);
+  });
+
+  it("gets no image when it cannot see or the budget is too small", () => {
+    const png = renderPainting({ version: "0.1", canvas: CANVAS, layers: [{ id: "a", ops: [] }] });
+    expect(painterView(png.png, profile("scripted"), 10_000)).toHaveLength(1);
+    expect(painterView(png.png, profile("scripted-blind"), 10_000)).toEqual([]);
+    expect(painterView(png.png, profile("scripted"), 1)).toEqual([]);
   });
 });
 

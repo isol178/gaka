@@ -173,6 +173,33 @@
       }
     },
     {
+      "id": "painter-sees-the-painting-it-revises",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": ["current"]
+      }
+    },
+    {
+      "id": "blind-painter-gets-no-image",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "painter": "scripted-blind",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": []
+      }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

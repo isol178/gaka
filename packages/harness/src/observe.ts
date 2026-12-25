@@ -45,6 +45,21 @@ function observerCli(args: string[]): unknown {
   return JSON.parse(r.stdout);
 }
 
+/**
+ * The current painting at full size for a Painter about to revise it, or nothing when it cannot see
+ * images or the image would not fit the budget. It does not depend on the observation condition,
+ * which is about what the Critic sees: one image costs little next to a Painter's reply, and small
+ * flaws (a hard edge, a stray line) are lost in a thumbnail.
+ */
+export function painterView(
+  png: Buffer,
+  profile: CapabilityProfile,
+  imageTokenBudget: number,
+): ImageInput[] {
+  const fits = estimateImageTokens(profile, png) <= imageTokenBudget;
+  return profile.vision && fits ? [{ label: "current", png }] : [];
+}
+
 export interface ObserveInput {
   png: Buffer;
   previousPng?: Buffer | undefined;

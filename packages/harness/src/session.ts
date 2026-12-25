@@ -13,7 +13,7 @@ import {
   ZERO_USAGE,
 } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
-import { type ObservationCondition, observe } from "./observe.ts";
+import { type ObservationCondition, observe, painterView } from "./observe.ts";
 import { type Plan, parsePlan } from "./plan.ts";
 import {
   cleanVerdict,
@@ -50,7 +50,7 @@ export interface SessionConfig {
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
   observation: ObservationCondition;
-  /** Image-token budget per critic call (concept section 10). */
+  /** Image-token budget per call to the Critic or the Painter (concept section 10). */
   imageTokenBudget: number;
   /** When set, every iteration's DSL, render and critique is written here for rewind/inspection. */
   outDir?: string;
@@ -207,6 +207,8 @@ export interface IterationRecord {
   imagesShown: string[];
   imagesDropped: string[];
   critique: Critique;
+  /** Images the Painter was shown for this iteration. Absent when there were none. */
+  painterImages?: string[];
   /** Notes from a person that the Painter got for this iteration. */
   notes?: PersonNote[];
 }
@@ -670,10 +672,15 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         ...(pendingNote !== undefined ? [pendingNote] : []),
         ...taken.map((n) => n.text),
       ];
+      const revising = painting !== undefined && (lastCritique !== undefined || notes.length > 0);
+      const view =
+        revising && previousPng !== undefined
+          ? painterView(previousPng, cfg.painter.profile, cfg.imageTokenBudget)
+          : [];
       const painterReq: ModelRequest = {
         system: PAINTER_SYSTEM,
         prompt: withStyle(
-          painting === undefined || (lastCritique === undefined && notes.length === 0)
+          painting === undefined || !revising
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan, cfg.limits)
             : painterRevisePrompt(
                 cfg.brief,
@@ -684,9 +691,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 plan,
                 notes,
                 cfg.limits,
+                view.length > 0,
               ),
           cfg.style,
         ),
+        ...(view.length > 0 ? { images: view } : {}),
       };
       const noted = notes.length > 0;
       pendingNote = undefined;
@@ -785,6 +794,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesShown: obs.images.map((im) => im.label),
         imagesDropped: obs.dropped,
         critique: critiqued.value,
+        ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
         ...(taken.length > 0 ? { notes: taken } : {}),
       };
       record.iterations.push(iteration);
