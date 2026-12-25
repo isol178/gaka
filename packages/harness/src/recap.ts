@@ -5,6 +5,8 @@ import type { LineageStep } from "./branch.ts";
 import {
   changedLayers,
   type IterationRecord,
+  removedLayers,
+  reorderedLayers,
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
@@ -79,6 +81,8 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push(`- 予算: $${limits.budgetUsd} のうち $${limits.spentUsd.toFixed(4)} を使用`);
   }
   if (limits?.targetScore !== undefined) out.push(`- 目標点: ${limits.targetScore}`);
+  if (limits?.maxLayers !== undefined) out.push(`- レイヤー数の上限: ${limits.maxLayers}`);
+  if (limits?.maxOps !== undefined) out.push(`- 命令数の上限: ${limits.maxOps}`);
   out.push("");
 
   const line: LineageStep[] = opts.lineage ?? (record.parent ? [record.parent] : []);
@@ -152,10 +156,14 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("|---|---|---|---|---|---|");
     let prev: Painting | undefined;
     for (const it of iterations) {
-      const layers = changedLayers(prev, it.painting);
+      const removed = removedLayers(prev, it.painting);
+      const layers =
+        (changedLayers(prev, it.painting).join(", ") || "なし") +
+        (reorderedLayers(prev, it.painting) ? "（並べ替えあり）" : "") +
+        (removed.length > 0 ? `（消した: ${removed.join(", ")}）` : "");
       const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
       out.push(
-        `| ${it.index} | ${it.critique.score} | ${cell(layers.join(", "))} | ${retries} | ${cell(
+        `| ${it.index} | ${it.critique.score} | ${cell(layers)} | ${retries} | ${cell(
           it.imagesShown.join(", "),
         )} | ${cell(nextStep(it))} |`,
       );

@@ -43,6 +43,8 @@ export interface SdkOptions {
   googleAuthClient?: NonNullable<VertexOptions["authClient"]>;
 }
 
+const ANTHROPIC_DEFAULT_OUTPUT = 16_000;
+
 export class AnthropicAdapter implements ModelAdapter {
   private readonly client: Pick<Anthropic, "messages"> | Pick<AnthropicVertex, "messages">;
 
@@ -71,7 +73,7 @@ export class AnthropicAdapter implements ModelAdapter {
     // would mislabel results. A refusal is surfaced as stopReason "refusal" instead.
     const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: this.profile.model,
-      max_tokens: req.maxOutputTokens ?? 16_000,
+      max_tokens: req.maxOutputTokens ?? this.profile.maxOutputTokens ?? ANTHROPIC_DEFAULT_OUTPUT,
       system: req.system,
       messages: [
         {
@@ -91,12 +93,13 @@ export class AnthropicAdapter implements ModelAdapter {
       ],
     };
     // With onText, the same request is streamed and the final message is read at the end, so the
-    // response is the same either way; only the pieces of text arrive earlier.
+    // response is the same either way; only the pieces of text arrive earlier. A high output cap
+    // is streamed too: the SDK refuses to wait for a reply that could take over 10 minutes.
     let res: Anthropic.Message;
-    if (req.onText !== undefined) {
-      const onText = req.onText;
+    const onText = req.onText;
+    if (onText !== undefined || params.max_tokens > ANTHROPIC_DEFAULT_OUTPUT) {
       const stream = this.client.messages.stream(params);
-      stream.on("text", (delta) => onText(delta));
+      if (onText !== undefined) stream.on("text", (delta) => onText(delta));
       res = await stream.finalMessage();
     } else {
       res = await this.client.messages.create(params);
@@ -138,9 +141,10 @@ export class OpenAIAdapter implements ModelAdapter {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const maxOutput = req.maxOutputTokens ?? this.profile.maxOutputTokens;
     const res = await this.client.chat.completions.create({
       model: this.profile.model,
-      ...(req.maxOutputTokens ? { max_completion_tokens: req.maxOutputTokens } : {}),
+      ...(maxOutput ? { max_completion_tokens: maxOutput } : {}),
       messages: [
         { role: "system", content: req.system },
         {
@@ -212,6 +216,7 @@ export class GoogleAdapter implements ModelAdapter {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const maxOutput = req.maxOutputTokens ?? this.profile.maxOutputTokens;
     const res = await this.client.models.generateContent({
       model: this.profile.model,
       contents: [
@@ -227,7 +232,7 @@ export class GoogleAdapter implements ModelAdapter {
       ],
       config: {
         systemInstruction: req.system,
-        ...(req.maxOutputTokens ? { maxOutputTokens: req.maxOutputTokens } : {}),
+        ...(maxOutput ? { maxOutputTokens: maxOutput } : {}),
       },
     });
     const finish = res.candidates?.[0]?.finishReason;

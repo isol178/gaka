@@ -142,6 +142,64 @@
       }
     },
     {
+      "id": "revision-adds-a-layer-in-between",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 0,
+        "changedLayersLast": ["mist"],
+        "finalLayers": ["sky", "mountains", "mist", "water"]
+      }
+    },
+    {
+      "id": "layer-limit-sends-the-reply-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-added-layer.json",
+      "condition": "B",
+      "maxLayers": 3,
+      "expect": {
+        "status": "done",
+        "planned": true,
+        "iterations": 2,
+        "maxRetries": 1,
+        "changedLayersLast": ["mountains"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
+      "id": "painter-sees-the-painting-it-revises",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": ["current"]
+      }
+    },
+    {
+      "id": "blind-painter-gets-no-image",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "painter": "scripted-blind",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "imagesShownLast": ["thumbnail"],
+        "painterImagesLast": []
+      }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",
@@ -215,6 +273,40 @@
         "planRounds": 1,
         "iterations": 0
       }
+    },
+    {
+      "id": "no-retry-past-the-budget",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "painter": "scripted-priced",
+      "budgetUsd": 0.000001,
+      "expect": { "status": "budget", "iterations": 0 }
+    },
+    {
+      "id": "empty-keys-mean-nothing-to-change",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-empty-keys.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "changedLayersLast": ["sky", "water"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
+      "id": "large-canvas-is-shown-reduced",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "imageTokenBudget": 500,
+      "expect": { "status": "done", "iterations": 2, "painterImagesLast": ["current-reduced"] }
     }
   ]
 }

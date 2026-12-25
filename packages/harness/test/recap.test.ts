@@ -7,6 +7,7 @@ import {
   changedLayers,
   REPO_ROOT,
   renderRecap,
+  reorderedLayers,
   runSession,
   ScriptedAdapter,
   type SessionConfig,
@@ -40,6 +41,21 @@ async function plannedRun(outDir?: string): Promise<SessionRecord> {
 }
 
 describe("renderRecap", () => {
+  it("names removed layers and the size limits", async () => {
+    const record = await plannedRun();
+    const [first, second] = record.iterations;
+    if (first === undefined || second === undefined) throw new Error("expected two iterations");
+    const layers = first.painting.layers.slice(0, 2) as unknown as typeof first.painting.layers;
+    const md = renderRecap({
+      ...record,
+      iterations: [first, { ...second, painting: { ...first.painting, layers } }],
+      limits: { maxLayers: 5, maxOps: 90, spentUsd: 0 },
+    });
+    expect(md).toContain("| なし（消した: water） |");
+    expect(md).toContain("- レイヤー数の上限: 5");
+    expect(md).toContain("- 命令数の上限: 90");
+  });
+
   it("summarises the result, the plan, each iteration and the spend", async () => {
     const record = await plannedRun();
     const md = renderRecap(record, {
@@ -104,6 +120,16 @@ describe("renderRecap", () => {
     expect(md).toContain("- 最終スコア: —");
     expect(md).not.toContain("## 反復ごと");
     expect(md).not.toContain("<img");
+  });
+});
+
+describe("reorderedLayers", () => {
+  const p = (...ids: string[]) => ({ layers: ids.map((id) => ({ id, ops: [] })) }) as never;
+
+  it("sees layers that changed places, not ones that came or went", () => {
+    expect(reorderedLayers(p("a", "b"), p("b", "a"))).toBe(true);
+    expect(reorderedLayers(p("a", "b", "c"), p("a", "x", "c"))).toBe(false);
+    expect(reorderedLayers(undefined, p("a"))).toBe(false);
   });
 });
 

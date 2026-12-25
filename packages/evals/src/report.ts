@@ -19,6 +19,7 @@ const NUMERIC_KEYS = [
   "inputTokens",
   "outputTokens",
   "imageTokens",
+  "painterImageTokens",
   "costUsd",
 ];
 

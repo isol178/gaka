@@ -164,7 +164,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
         ? "完成"
         : c.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ") || "—";
       return shorten(
-        `${step(event.iteration.index)}: ${c.score} 点 / 描いた: ${event.changed.join(", ")} / 次: ${next}`,
+        `${step(event.iteration.index)}: ${c.score} 点 / 描いた: ${event.changed.join(", ") || "なし"} / 次: ${next}`,
         120,
       );
     }

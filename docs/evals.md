@@ -31,7 +31,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 | `schema` | deterministic | ディレクトリ内の DSL がすべて有効（または無効）か |
 | `render-determinism` | deterministic | 同じ DSL を2回描いてピクセルが一致するか |
 | `metrics` | deterministic | 観察指標（明度・彩度・エッジ密度など）が範囲内か |
-| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`expect.changedLayersLast` で、最後の反復で描き直したレイヤーを検査できる |
+| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`budgetUsd` で予算での停止（単価のある `scripted-priced` を役に指定する）、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`maxLayers` と `maxOps` で絵の大きさの上限を付けられる。`expect.changedLayersLast` で最後の反復で描き直したレイヤーを、`expect.finalLayers` で完成した絵のレイヤーの並びを、`expect.painterImagesLast` で描き手に見せた画像を検査できる |
 | `live-session` | live | 描き手と批評役の組 × 観察条件 × 繰り返しの行列を回す |
 
 ### カセット（replay）
@@ -71,7 +71,7 @@ GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `sui
 
 - `pairs` の各組に `planner` を書くと、その組は Planner 付きで回る。変種名は `planner>painter/critic/条件#回` になる
 - 各セル（描き手 / 批評役 / 観察条件）で、ループの最終スコアとは別に、`judge` に指定したモデルが最終画像を同じ基準で採点する（`judgeScore`）。ループ内の Critic に自分の結果を採点させると甘くなるため
-- 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン、費用（`config/models` の単価から計算）
+- 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン（観察条件の比較に使う `imageTokens` は Critic の分だけ。描き手の分は `painterImageTokens`）、費用（`config/models` の単価から計算）
 - `--max-cost-usd` を超えると、それ以降の実行は始めずにスキップとして記録する。API キーがない組もスキップになる
 - ライブ評価はゲートしない。`evals/baselines/<suite>.json` との差をレポートに出し、人が判断する
 - 結果を基準として受け入れるときは `pnpm eval:live --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）

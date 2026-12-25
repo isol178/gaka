@@ -66,7 +66,7 @@ describe("painterRevisePrompt", () => {
 
   it("lets a revision add regions but not change existing ones", () => {
     const text = painterRevisePrompt(BRIEF, painting, [{ layer: "sky", instruction: "softer" }]);
-    expect(text).toContain("Existing regions cannot change.");
+    expect(text).toContain("existing regions cannot change.");
     expect(text).toContain("under a new name");
   });
 

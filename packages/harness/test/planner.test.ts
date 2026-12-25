@@ -34,9 +34,9 @@ describe("parsePlan", () => {
     if (!r.ok) expect(r.errors[0]).toMatch(/duplicate layer id 'sky'/);
   });
 
-  it("rejects more than 3 layers and bad colors", () => {
-    const four = Array.from({ length: 4 }, (_, i) => ({ id: `l${i}`, intent: "x" }));
-    expect(parsePlan(JSON.stringify({ ...PLAN, layers: four })).ok).toBe(false);
+  it("takes any number of layers and rejects bad colors", () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `l${i}`, intent: "x" }));
+    expect(parsePlan(JSON.stringify({ ...PLAN, layers: many })).ok).toBe(true);
     expect(parsePlan(JSON.stringify({ ...PLAN, palette: ["red", "#000000"] })).ok).toBe(false);
   });
 });
@@ -107,12 +107,12 @@ describe("runSession with a planner", () => {
     }
   });
 
-  it("rejects a layer replacement for a layer the plan does not have", async () => {
+  it("lets a revision add to the planned layers but not remove one", async () => {
     const c = cassette("landscape-planned");
     const painter = new ScriptedAdapter(profile("scripted"), [
       c.painter[1] ?? { text: "" },
-      { text: JSON.stringify({ layer: { id: "clouds", ops: [] } }) },
-      c.painter[2] ?? { text: "" },
+      { text: JSON.stringify({ remove: ["sky"], layers: [{ id: "clouds", ops: [] }] }) },
+      { text: JSON.stringify({ layers: [{ id: "clouds", ops: [] }] }) },
     ]);
     const record = await runSession({
       brief: "x",
@@ -126,7 +126,13 @@ describe("runSession with a planner", () => {
       imageTokenBudget: 0,
     });
     expect(record.status).toBe("done");
-    expect(record.iterations[1]?.rejected[0]?.[0]).toMatch(/not a planned layer/);
+    expect(record.iterations[1]?.rejected[0]?.[0]).toMatch(/'sky' is a planned layer/);
+    expect(record.finalPainting?.layers.map((l) => l.id)).toEqual([
+      "sky",
+      "mountains",
+      "water",
+      "clouds",
+    ]);
   });
 });
 
@@ -146,7 +152,7 @@ describe("runSession without a planner", () => {
     });
     expect(record.plannerAttempts).toBe(0);
     expect(record.usage.planner.inputTokens).toBe(0);
-    expect(painter.requests[0]?.prompt).toContain("Plan up to 3 layers");
+    expect(painter.requests[0]?.prompt).toContain("as many as the painting needs");
     expect(painter.requests[0]?.prompt).not.toContain("Planner");
   });
 });

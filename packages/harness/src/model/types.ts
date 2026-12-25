@@ -60,6 +60,11 @@ export interface CapabilityProfile {
   /** Floor per image, for providers that bill small images at a flat rate (e.g. Gemini). */
   imageTokensMinPerImage?: number;
   contextTokens: number;
+  /**
+   * Output-token cap per reply, thinking included. Lower it to bound what one reply can cost.
+   * Unset: the adapter's default.
+   */
+  maxOutputTokens?: number;
   pricing: { inputPerMTok: number; outputPerMTok: number };
 }
 

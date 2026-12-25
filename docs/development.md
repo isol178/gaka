@@ -83,6 +83,7 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
    - 公式 SDK のある別のプロバイダーを足すときは、`packages/harness/src/model/sdk.ts` にアダプターを足し、スキーマの `adapter` に値を追加する（ADR 0003）
    - Agent Platform を通すときは、`adapter` を `anthropic` か `google` にし、`apiKeyEnv` の代わりに `googleCloud`（`projectEnv` と `location`）を書く。`apiKeyEnv`、`baseUrl` とは併用できない
    - `pricing` は提供元の料金表の値を書く（費用の集計と、ライブ評価の費用ガードに使う）
+   - 1回の応答の上限（思考を含む出力トークン数）は `maxOutputTokens` に書く。省くと、Anthropic は 16,000、ほかは提供元の既定になる
    - 画像のトークン単価は `imageTokensPerMegapixel` に書く。小さい画像を一律の料金で数える提供元（Gemini は 1枚 258 トークン）は `imageTokensMinPerImage` も書く
    - 画像を読めないモデルは `vision: false`。Critic に使うと数値だけの観察に切り替わる
 2. `pnpm test` でプロファイルの検証が通ることを確かめる

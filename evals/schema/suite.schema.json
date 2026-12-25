@@ -86,6 +86,7 @@
         },
         "condition": { "enum": ["A", "B", "C"] },
         "critic": { "type": "string", "default": "scripted" },
+        "painter": { "type": "string", "default": "scripted" },
         "canvas": { "$ref": "#/$defs/Canvas" },
         "maxIterations": { "type": "integer", "minimum": 1, "default": 5 },
         "maxRetries": { "type": "integer", "minimum": 0, "default": 2 },
@@ -119,6 +120,21 @@
               "note": { "type": "string", "description": "The change asked for (revise only)." }
             }
           }
+        },
+        "maxLayers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on the painting's layers, like gaka paint --max-layers. No cap when omitted."
+        },
+        "maxOps": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cap on ops across all layers, like gaka paint --max-ops. No cap when omitted."
+        },
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Spending limit, like gaka paint --budget-usd. Needs a priced painter or critic (scripted-priced)."
         },
         "targetScore": {
           "type": "number",
@@ -154,6 +170,16 @@
             "minFinalScore": { "type": "number" },
             "maxImageTokens": { "type": "integer" },
             "imagesShownLast": { "type": "array", "items": { "type": "string" } },
+            "painterImagesLast": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Images the Painter was shown for the last iteration."
+            },
+            "finalLayers": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Layer ids of the final painting, back to front."
+            },
             "changedLayersLast": {
               "type": "array",
               "items": { "type": "string" },
