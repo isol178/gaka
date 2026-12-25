@@ -1,0 +1,11 @@
+{
+  "$schema": "../../packages/harness/schema/capability-profile.schema.json",
+  "id": "claude-haiku-5-5-gcp",
+  "adapter": "anthropic",
+  "model": "claude-haiku-5-5",
+  "googleCloud": { "projectEnv": "GOOGLE_CLOUD_PROJECT", "location": "global" },
+  "vision": true,
+  "imageTokensPerMegapixel": 1334,
+  "contextTokens": 1000000,
+  "pricing": { "inputPerMTok": 0.1, "outputPerMTok": 0.5 }
+}

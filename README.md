@@ -28,6 +28,8 @@ pnpm gaka paint --brief "夜明けの静かな山の湖" \
   --painter claude-opus-5-5 --critic claude-opus-5-5 --condition C
 ```
 
+API キーの代わりに Google Cloud の Agent Platform（旧 Vertex AI）を使うと、プロジェクトの請求先に従量課金される。初期設定（[手順](docs/development.md#google-cloud-の-agent-platform-で使う)）のあと、`--painter claude-opus-5-5-gcp` のように、末尾が `-gcp` のプロファイルを指定する。
+
 `--planner <profile>` を付けると、描く前に Planner が構図・パレット・レイヤー・完成条件を決める。計画は `plan.json`、各反復の DSL・画像・講評は `runs/<時刻>/` に保存される。モデルの応答は `cassette.json` に残り、料金をかけずにリプレイできる（[Evals](docs/evals.md#実モデルの応答をカセットにする)）。
 
 描いている間は、ターミナル（標準エラー）に反復ごとの点数と描き直したレイヤーが1行ずつ出る。`runs/<時刻>/latest.png` は Painter の応答を描くたびに、`progress.json` は段階が進むたびに上書きされる。別のターミナルで `pnpm gaka watch` を開くと、手元のページ（`http://127.0.0.1:4173/`）で最新の実行を追える。新しい絵が届くたびに、描き直したレイヤーの命令を1つずつ描き足して見せる（筆の再生）。応答を少しずつ受け取れるモデル（いまは Anthropic のアダプター）なら、応答が届き切る前から、命令が1つ閉じるたびに描き足していく。それ以外のモデルやカセットのリプレイでは、届いた応答を筆の再生で見せる。特定の実行を見るときは `pnpm gaka watch runs/<時刻>`。

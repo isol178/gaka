@@ -74,6 +74,20 @@ describe("runCase", () => {
     expect(rs.every((r) => r.skipped?.includes("ANTHROPIC_API_KEY"))).toBe(true);
   });
 
+  it("skips Agent Platform cells when the Google Cloud project is not set", async () => {
+    const rs = await runCase(
+      {
+        id: "live",
+        kind: "live-session",
+        brief: "b",
+        pairs: [{ painter: "claude-haiku-5-5-gcp", critic: "gemini-4-carbon-gcp" }],
+        conditions: ["A"],
+      },
+      ctx({}),
+    );
+    expect(rs[0]?.skipped).toBe("missing env GOOGLE_CLOUD_PROJECT");
+  });
+
   it("a missing judge key never turns into a case-level (gating) failure", async () => {
     const rs = await runCase(
       {

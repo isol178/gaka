@@ -12,6 +12,7 @@ import {
   type PlanVerdict,
   REPO_ROOT,
   RecordingAdapter,
+  requiredEnv,
   runSession,
   ScriptedAdapter,
   type ScriptedTurn,
@@ -60,7 +61,7 @@ function loadPainting(path: string) {
 
 /** Env vars the profiles need that are not set. Checked up front so a missing key is a skip, not a failure. */
 function missingEnv(ctx: RunContext, ...profiles: CapabilityProfile[]): string[] {
-  return profiles.map((p) => p.apiKeyEnv).filter((k): k is string => !!k && !ctx.env[k]);
+  return [...new Set(profiles.flatMap(requiredEnv))].filter((k) => !ctx.env[k]);
 }
 
 function sessionMetrics(record: SessionRecord): CaseResult["metrics"] {

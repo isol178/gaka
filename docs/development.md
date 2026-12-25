@@ -62,11 +62,26 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
 
 個人用の上書きは `.claude/settings.local.json` に書く（git の管理外）。
 
+## Google Cloud の Agent Platform で使う
+
+末尾が `-gcp` のプロファイルは、Claude も Gemini も Agent Platform（旧 Vertex AI）を通して呼ぶ。料金は Google Cloud プロジェクトの請求先に従量課金され、`ANTHROPIC_API_KEY` と `GEMINI_API_KEY` は使わない。
+
+1. 課金を有効にしたプロジェクトで Agent Platform の API を有効にする: `gcloud services enable aiplatform.googleapis.com --project <プロジェクト ID>`
+2. 呼び出すアカウントに `roles/aiplatform.user`（Agent Platform User）を付ける
+3. Claude を使うなら、[Model Garden](https://cloud.google.com/model-garden) で使うモデルを有効にし、規約に同意する
+4. ローカルの認証情報（Application Default Credentials）を用意する: `gcloud auth application-default login`
+5. `.env` の `GOOGLE_CLOUD_PROJECT` にプロジェクト ID を書く
+
+リージョンはプロファイルの `googleCloud.location` で決まる。既定は `global`。`us` や `eu` などに変えると単価が 10% 上がるので、`pricing` も合わせて直す。
+
+`evals-live.yml` は Google Cloud の認証に対応していない。CI のライブ評価では API キーのプロファイルを使う。
+
 ## 新しいモデルを追加する
 
 1. `config/models/<id>.json` に能力プロファイルを書く（スキーマは `packages/harness/schema/capability-profile.schema.json`）
    - `adapter` は、Anthropic なら `anthropic`、OpenAI なら `openai`、Google なら `google`（いずれも公式 SDK）。自前の SDK を持たない OpenAI 互換サーバー（Ollama、vLLM、llama.cpp など）は `openai-compatible` と `baseUrl`（HTTP で接続）
    - 公式 SDK のある別のプロバイダーを足すときは、`packages/harness/src/model/sdk.ts` にアダプターを足し、スキーマの `adapter` に値を追加する（ADR 0003）
+   - Agent Platform を通すときは、`adapter` を `anthropic` か `google` にし、`apiKeyEnv` の代わりに `googleCloud`（`projectEnv` と `location`）を書く。`apiKeyEnv`、`baseUrl` とは併用できない
    - `pricing` は提供元の料金表の値を書く（費用の集計と、ライブ評価の費用ガードに使う）
    - 画像のトークン単価は `imageTokensPerMegapixel` に書く。小さい画像を一律の料金で数える提供元（Gemini は 1枚 258 トークン）は `imageTokensMinPerImage` も書く
    - 画像を読めないモデルは `vision: false`。Critic に使うと数値だけの観察に切り替わる
