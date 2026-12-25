@@ -50,9 +50,9 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ### 実モデルの応答をカセットにする
 
-`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りも `stopReason` として残るので、リプレイでも同じところで止まる。
+`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りは `stopReason`、呼び出しの失敗は `error` として残るので、リプレイでも同じところで止まる。
 
-面白い挙動（再試行、拒否、計画どおりでないレイヤーなど）が出た実行は、カセットを `evals/cassettes/` にコピーし、`description` を書き直して `replay.json` にケースを足すと CI で守れるようになる。
+面白い挙動（再試行、拒否、計画どおりでないレイヤーなど）が出た実行は、カセットを `evals/cassettes/` にコピーし、`description` を書き直して `replay.json` にケースを足すと CI で守れるようになる。`gaka paint` は標準で前の版との比較をするので、`--no-compare` を付けずに描いた実行のケースには `"compare": true` を付ける。付けないと、比較の応答が次の講評として読まれて止まる。
 
 ## ライブ評価
 

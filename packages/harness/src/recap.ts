@@ -179,7 +179,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       for (const it of compared) {
         const c = it.comparison;
         if (c === undefined) continue;
-        const why = c.error ?? c.votes.map((v) => v.reason).join(" / ");
+        const why = c.error ?? (c.votes.map((v) => v.reason).join(" / ") || "絵は前の版と同じ");
         out.push(`- 反復 ${it.index}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
       }
       out.push("");

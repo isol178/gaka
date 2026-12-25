@@ -1,6 +1,6 @@
 // Style memo (roadmap item 6): a person's standing preferences for palette, strokes and things to
 // avoid, read from --style <file> or the nearest GAKA.md above the run directory. The Planner, the
-// Painter and the Critic get it with every request. Without a memo the prompts stay exactly as they were.
+// Painter and the Critic get it with every request. Without a memo nothing about it is added to the prompts.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 

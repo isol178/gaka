@@ -664,12 +664,16 @@ const overview = (obs: Observation): ImageInput | undefined =>
  * Asks the Critic which of two versions is better, once in each order. A refusal, an unusable reply
  * or a failed call gives the verdict "failed": the iteration is already painted and paid for, so a
  * comparison never ends the run. Undefined when both images do not fit the image-token budget.
+ * The calls go one after the other: a recorded run keeps replies in the order they came back, and a
+ * replay hands them out in the order they are asked for.
  */
 async function compareVersions(
   cfg: SessionConfig,
+  record: SessionRecord,
   previous: ImageInput,
   current: ImageInput,
-  onUsage: (u: Usage) => void,
+  /** What a person asked for while the painting was being made. */
+  requests: string[],
 ): Promise<Comparison | undefined> {
   const cost = (im: ImageInput) => estimateImageTokens(cfg.critic.profile, im.png);
   if (cost(previous) + cost(current) > cfg.imageTokenBudget) return undefined;
@@ -679,26 +683,32 @@ async function compareVersions(
       cfg.critic,
       {
         system: COMPARE_SYSTEM,
-        prompt: withStyleToJudge(comparePrompt(cfg.brief), cfg.style),
+        prompt: withStyleToJudge(comparePrompt(cfg.brief, requests), cfg.style),
         images: shown,
       },
       parseVote(first),
       cfg.maxRetries,
-      onUsage,
+      (u) => {
+        record.usage.critic = addUsage(record.usage.critic, u);
+      },
+      undefined,
+      retryWithinBudget(cfg, record, cfg.critic),
     );
     if (r.value !== undefined) return r.value;
     throw new Error(
       r.failed === "refused" ? "the model refused" : (r.rejected.at(-1)?.join("; ") ?? "no reply"),
     );
   };
-  const asked = await Promise.allSettled([ask("previous"), ask("current")]);
-  const votes = asked.flatMap((a) => (a.status === "fulfilled" ? [a.value] : []));
-  const failed = asked.find((a) => a.status === "rejected");
-  return {
-    verdict: verdictOf(votes),
-    votes,
-    ...(failed ? { error: String((failed.reason as Error)?.message ?? failed.reason) } : {}),
-  };
+  const votes: ComparisonVote[] = [];
+  try {
+    votes.push(await ask("previous"));
+    votes.push(await ask("current"));
+  } catch (err) {
+    // One answer decides nothing, so the second question is not paid for when the first one fails.
+    const error = err instanceof Error ? err.message : String(err);
+    return { verdict: "failed", votes, error };
+  }
+  return { verdict: verdictOf(votes), votes };
 }
 
 function parseCritiqueResult(text: string): Parsed<Critique> {
@@ -744,6 +754,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   let previousPng: Buffer | undefined;
   /** The previous version as the Critic saw it, for the comparison. */
   let previousView: ImageInput | undefined;
+  let previousHash: string | undefined;
+  /** Everything a person asked for so far in this run, so the Critic does not judge against it. */
+  const requests: string[] = [];
   let lastCritique: Critique | undefined = from?.critique;
   /** The person's note for the first revision of a branched run; cleared once it is used. */
   let pendingNote = from?.note;
@@ -754,7 +767,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   try {
     // A branched run shows the Critic its starting point as the "before" image.
     if (painting !== undefined) {
-      previousPng = renderPainting(painting).png;
+      const start = renderPainting(painting);
+      previousPng = start.png;
+      previousHash = start.pixelHash;
       if (cfg.compare && cfg.critic.profile.vision) {
         previousView = overview(
           observe({
@@ -816,6 +831,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         ...(pendingNote !== undefined ? [pendingNote] : []),
         ...taken.map((n) => n.text),
       ];
+      requests.push(...notes);
       const revising = painting !== undefined && (lastCritique !== undefined || notes.length > 0);
       const view =
         revising && previousPng !== undefined
@@ -905,6 +921,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             maxIterations: cfg.maxIterations,
             size: limitsInForce(cfg.limits, painting),
             plan,
+            requests,
           }),
           cfg.style,
         ),
@@ -927,11 +944,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       }
 
       const currentView = overview(obs);
-      const comparison =
+      const comparison: Comparison | undefined =
         cfg.compare && previousView !== undefined && currentView !== undefined
-          ? await compareVersions(cfg, previousView, currentView, (u) => {
-              record.usage.critic = addUsage(record.usage.critic, u);
-            })
+          ? rendered.pixelHash === previousHash
+            ? { verdict: "tie", votes: [] }
+            : await compareVersions(cfg, record, previousView, currentView, requests)
           : undefined;
 
       const iteration: IterationRecord = {
@@ -961,6 +978,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
       previousPng = rendered.png;
+      previousHash = rendered.pixelHash;
       previousView = currentView;
       lastCritique = critiqued.value;
       costliestIteration = Math.max(costliestIteration, spentUsd(cfg, record.usage) - spentBefore);

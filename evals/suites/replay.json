@@ -218,6 +218,24 @@
       "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
     },
     {
+      "id": "a-failed-comparison-does-not-shift-later-replies",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-comparison-error.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 3, "comparisonLast": "better" }
+    },
+    {
+      "id": "identical-versions-tie-without-asking",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-unchanged.json",
+      "condition": "B",
+      "compare": true,
+      "expect": { "status": "done", "iterations": 2, "comparisonLast": "tie" }
+    },
+    {
       "id": "blind-critic-does-not-compare",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

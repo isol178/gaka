@@ -322,7 +322,9 @@ try {
 const cassette = toCassette(
   `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
     `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
-    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}.`,
+    `critic ${criticProfile.id}, condition ${values.condition}, status ${record.status}` +
+    // A replay without the comparisons would read their replies as critiques.
+    `${values["no-compare"] ? "" : "; replay with compare: true"}.`,
   { ...(planner ? { planner } : {}), painter, critic },
 );
 writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);

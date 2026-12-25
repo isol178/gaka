@@ -17,7 +17,10 @@ import { CANVAS, cassette, profile } from "./helpers.ts";
 
 const vote = (better: string) => JSON.stringify({ better, reason: "clearer lake" });
 
-async function run(replies: string[], opts: { imageTokenBudget?: number; compare?: boolean } = {}) {
+async function run(
+  replies: string[],
+  opts: { imageTokenBudget?: number; compare?: boolean; note?: string } = {},
+) {
   const c = cassette("landscape-multi-layer");
   const critic = new ScriptedAdapter(profile("scripted"), [
     ...c.critic,
@@ -36,6 +39,9 @@ async function run(replies: string[], opts: { imageTokenBudget?: number; compare
     compare: opts.compare ?? true,
     style: { source: "m", text: "Rough strokes are welcome." },
     onEvent: (e) => events.push(e),
+    ...(opts.note !== undefined
+      ? { notes: () => [{ text: opts.note ?? "", at: "2026-01-01T00:00:00.000Z" }] }
+      : {}),
   });
   return { record, critic, events };
 }
@@ -75,6 +81,14 @@ describe("comparing a revision with the version before it", () => {
       rmSync(dir, { recursive: true, force: true });
     }
     expect(renderRecap(record)).toContain("- 反復 2: 良くなった。clearer lake / clearer lake");
+  });
+
+  it("tells the Critic what the person asked for along the way", async () => {
+    const { critic } = await run([vote("second"), vote("first")], { note: "Make it night." });
+    const prompts = critic.requests.map((r) => r.prompt);
+    expect(prompts[0]).not.toContain("Make it night.");
+    expect(prompts).toHaveLength(4);
+    for (const p of prompts.slice(1)) expect(p).toContain("1. Make it night.");
   });
 
   it("records a failed comparison without ending the run", async () => {

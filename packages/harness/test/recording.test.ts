@@ -72,6 +72,46 @@ describe("RecordingAdapter", () => {
     expect(replayed.status).toBe("refused");
   });
 
+  it("replays comparisons in the order they were asked, however slow each reply was", async () => {
+    const c = cassette("landscape-compared");
+    const inner = new ScriptedAdapter(profile("scripted"), c.critic);
+    let calls = 0;
+    const slowThird = {
+      profile: inner.profile,
+      async complete(req: Parameters<typeof inner.complete>[0]) {
+        const call = ++calls;
+        const res = await inner.complete(req);
+        // The first comparison call is the third one the Critic gets.
+        if (call === 3) await new Promise((done) => setTimeout(done, 50));
+        return res;
+      },
+    };
+    const painter = new RecordingAdapter(new ScriptedAdapter(profile("scripted"), c.painter));
+    const critic = new RecordingAdapter(slowThird);
+    const original = await runSession({ ...BASE, painter, critic, compare: true });
+    const recorded = toCassette("slow", { painter, critic });
+    const replayed = await runSession({
+      ...BASE,
+      compare: true,
+      painter: new ScriptedAdapter(profile("scripted"), recorded.painter),
+      critic: new ScriptedAdapter(profile("scripted"), recorded.critic),
+    });
+    expect(original.iterations.at(-1)?.comparison?.verdict).toBe("better");
+    expect(replayed.iterations.at(-1)?.comparison).toEqual(original.iterations.at(-1)?.comparison);
+  });
+
+  it("records a failed call, so the replies after it stay in place", async () => {
+    const failing = {
+      profile: profile("scripted"),
+      complete: () => Promise.reject(new Error("overloaded")),
+    };
+    const critic = new RecordingAdapter(failing);
+    await expect(critic.complete({ system: "", prompt: "" })).rejects.toThrow("overloaded");
+    expect(critic.turns).toEqual([{ text: "", error: "overloaded" }]);
+    const replay = new ScriptedAdapter(profile("scripted"), critic.turns);
+    await expect(replay.complete({ system: "", prompt: "" })).rejects.toThrow("overloaded");
+  });
+
   it("exposes the wrapped adapter's profile", () => {
     const inner = new ScriptedAdapter(profile("scripted-blind"), []);
     expect(new RecordingAdapter(inner).profile.id).toBe("scripted-blind");
