@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   type EllipseRegion,
+  type Gradient,
   type Layer,
   type Painting,
   type PolygonRegion,
@@ -538,5 +539,108 @@ describe("strokes along the outline", () => {
         layers: [{ id: "a", ops: [{ op: "stroke", dir, palette: ["#000000"] }] }],
       }).pixelHash;
     expect(hash("outline")).toBe(hash("horizontal"));
+  });
+});
+
+describe("gradients", () => {
+  const W = 120;
+  const H = 80;
+  const paint = (ops: Layer["ops"], regions: Painting["regions"] = {}) => {
+    const { rgba } = renderPainting({
+      version: "0.1",
+      canvas: { width: W, height: H, seed: 1 },
+      regions,
+      layers: [{ id: "a", ops }],
+    });
+    return (x: number, y: number) => rgba[(y * W + x) * 4] ?? -1;
+  };
+  const blackToWhite: Gradient["stops"] = [
+    { at: 0, color: "#000000" },
+    { at: 1, color: "#ffffff" },
+  ];
+
+  it("runs in the direction of the angle, from corner to corner", () => {
+    const linear = (angle?: number) =>
+      paint([
+        {
+          op: "fill",
+          gradient: {
+            type: "linear",
+            stops: blackToWhite,
+            ...(angle !== undefined ? { angle } : {}),
+          },
+        },
+      ]);
+    const right = linear(0);
+    expect(right(1, 40)).toBeLessThan(8);
+    expect(right(118, 40)).toBeGreaterThan(247);
+    expect(right(60, 5)).toBe(right(60, 75));
+    const down = linear();
+    expect(down(60, 1)).toBeLessThan(8);
+    expect(down(60, 78)).toBeGreaterThan(247);
+    const slanted = linear(45);
+    expect(slanted(0, 0)).toBeLessThan(5);
+    expect(slanted(119, 79)).toBeGreaterThan(250);
+    expect(Math.abs(slanted(59, 39) - 127)).toBeLessThan(4);
+  });
+
+  it("does not depend on the order in which the stops are listed", () => {
+    const [a, b] = blackToWhite;
+    const at = paint([{ op: "fill", gradient: { type: "linear", angle: 0, stops: [b, a] } }]);
+    expect(at(1, 40)).toBeLessThan(8);
+  });
+
+  it("is round around its center, and fits the region when given no place", () => {
+    const at = paint([
+      {
+        op: "fill",
+        gradient: { type: "radial", cx: 0.25, cy: 0.5, rx: 0.25, ry: 0.25, stops: blackToWhite },
+      },
+    ]);
+    // Radius 20 around (30, 40).
+    expect(at(30, 40)).toBeLessThan(15);
+    expect(Math.abs(at(40, 40) - at(30, 50))).toBeLessThan(3);
+    expect(Math.abs(at(40, 40) - 134)).toBeLessThan(10);
+    expect(at(80, 40)).toBe(255);
+    const fitted = paint(
+      [{ op: "fill", region: "r", gradient: { type: "radial", stops: blackToWhite } }],
+      { r: { x: 0.5, y: 0, w: 0.5, h: 0.5 } },
+    );
+    expect(fitted(90, 20)).toBeLessThan(15);
+    expect(Math.abs(fitted(104, 20) - fitted(90, 29))).toBeLessThan(12);
+    expect(fitted(30, 20)).toBe(255);
+  });
+
+  it("keeps the middle of an ellipse that the canvas edge cuts", () => {
+    const at = paint(
+      [{ op: "fill", region: "r", gradient: { type: "radial", stops: blackToWhite } }],
+      {
+        r: { cx: 0, cy: 0.5, rx: 0.5, ry: 0.5 },
+      },
+    );
+    expect(at(0, 40)).toBeLessThan(10);
+    expect(at(30, 40)).toBeGreaterThan(at(10, 40));
+  });
+
+  it.each([0, 0.05])("lets a see-through stop show what is below, with feather %f", (feather) => {
+    const at = paint([
+      { op: "fill", color: "#ff0000" },
+      {
+        op: "glaze",
+        opacity: 1,
+        ...(feather ? { feather } : {}),
+        gradient: {
+          type: "linear",
+          angle: 0,
+          stops: [
+            { at: 0, color: "#000000" },
+            { at: 1, color: "#000000", opacity: 0 },
+          ],
+        },
+      },
+    ]);
+    expect(at(2, 40)).toBeLessThan(12);
+    expect(Math.abs(at(60, 40) - 127)).toBeLessThan(6);
+    expect(at(117, 40)).toBeGreaterThan(245);
   });
 });

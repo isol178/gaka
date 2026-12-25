@@ -130,6 +130,8 @@ export interface Layer {
   ops: Op[];
 }
 /**
+ * Needs either color or gradient.
+ *
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "FillOp".
  */
@@ -139,13 +141,57 @@ export interface FillOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  color: Color;
+  color?: Color;
   /**
-   * Optional second color for a vertical gradient.
+   * Optional second color for a plain vertical gradient from color.
    */
   colorTo?: string;
+  gradient?: Gradient;
   opacity?: number;
   feather?: Feather;
+}
+/**
+ * Colors that change across the region: along a straight line, or outwards from a center. Before the first stop and past the last one, their colors go on.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Gradient".
+ */
+export interface Gradient {
+  type: "linear" | "radial";
+  /**
+   * @minItems 2
+   * @maxItems 8
+   */
+  stops: [GradientStop, GradientStop, ...GradientStop[]];
+  /**
+   * linear only. Direction from the first stop to the last, in degrees clockwise: 0 left to right, 90 top to bottom.
+   */
+  angle?: number;
+  /**
+   * radial only. Center, as canvas coordinates like a region's. Default: the middle of the region.
+   */
+  cx?: number;
+  cy?: Ratio;
+  /**
+   * radial only. Horizontal distance from the center to the last stop, as a ratio of the canvas's shorter side. Default: half the region's width.
+   */
+  rx?: number;
+  /**
+   * Vertical distance, also a ratio of the canvas's shorter side. Default: half the region's height.
+   */
+  ry?: number;
+}
+/**
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "GradientStop".
+ */
+export interface GradientStop {
+  /**
+   * Place along the gradient: 0 start or center, 1 end or rim.
+   */
+  at: number;
+  color: Color;
+  opacity?: number;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -174,6 +220,8 @@ export interface StrokeOp {
   feather?: Feather;
 }
 /**
+ * Needs either color or gradient.
+ *
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "GlazeOp".
  */
@@ -183,7 +231,8 @@ export interface GlazeOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  color: Color;
+  color?: Color;
+  gradient?: Gradient;
   opacity: Ratio;
   feather?: Feather;
 }
