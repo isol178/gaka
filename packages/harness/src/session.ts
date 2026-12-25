@@ -351,25 +351,52 @@ export function replaceLayer(painting: Painting, layer: Layer): Painting {
   return { ...painting, layers: layers as Painting["layers"] };
 }
 
-function parseLayerReplacement(current: Painting, plan?: Plan) {
+/**
+ * The layers in a revision reply: {"layers": [...]}, or {"layer": {...}} for a single one.
+ * Undefined when the reply has neither.
+ */
+export function replyLayers(value: unknown): unknown[] | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { layers, layer } = value as { layers?: unknown; layer?: unknown };
+  if (Array.isArray(layers)) return layers;
+  return layer === undefined ? undefined : [layer];
+}
+
+/** Replaces every layer in the reply, or none: one bad layer sends the whole reply back. */
+function parseLayerReplacements(current: Painting, plan?: Plan) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const layer = (json.value as { layer?: unknown } | null)?.layer;
-    if (typeof layer !== "object" || layer === null) {
-      return { ok: false, errors: ['(root): expected {"layer": {...}}'] };
-    }
-    const id = (layer as { id?: unknown }).id;
-    if (plan !== undefined && !plan.layers.some((l) => l.id === id)) {
-      const ids = plan.layers.map((l) => l.id);
+    const layers = replyLayers(json.value);
+    if (
+      layers === undefined ||
+      layers.length === 0 ||
+      layers.some((l) => typeof l !== "object" || l === null)
+    ) {
       return {
         ok: false,
-        errors: [
-          `/layer/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(ids)}`,
-        ],
+        errors: ['(root): expected {"layers": [{...}]} with at least one layer'],
       };
     }
-    const r = validatePainting(replaceLayer(current, layer as Layer));
+    const errors: string[] = [];
+    // Dropping changed regions silently would paint something the model did not mean.
+    if ((json.value as { regions?: unknown }).regions !== undefined) {
+      errors.push("/regions: a revision cannot change regions; reply with the layers only");
+    }
+    const planned = plan?.layers.map((l) => l.id);
+    const seen = new Set<unknown>();
+    layers.forEach((layer, i) => {
+      const id = (layer as { id?: unknown }).id;
+      if (seen.has(id)) errors.push(`/layers/${i}/id: ${JSON.stringify(id)} appears twice`);
+      seen.add(id);
+      if (planned !== undefined && !planned.some((p) => p === id)) {
+        errors.push(
+          `/layers/${i}/id: ${JSON.stringify(id)} is not a planned layer; use one of ${JSON.stringify(planned)}`,
+        );
+      }
+    });
+    if (errors.length > 0) return { ok: false, errors };
+    const r = validatePainting((layers as Layer[]).reduce(replaceLayer, current));
     return r.ok ? { ok: true, value: r.painting } : { ok: false, errors: r.errors };
   };
 }
@@ -579,7 +606,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         painterReq,
         painting === undefined
           ? parseFullPainting(cfg.canvas, plan)
-          : parseLayerReplacement(painting, plan),
+          : parseLayerReplacements(painting, plan),
         cfg.maxRetries,
         (u) => {
           record.usage.painter = addUsage(record.usage.painter, u);

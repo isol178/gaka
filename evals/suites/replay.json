@@ -114,6 +114,20 @@
       }
     },
     {
+      "id": "revises-every-layer-the-fixes-name",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-multi-layer.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 1,
+        "minFinalScore": 8,
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

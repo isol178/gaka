@@ -117,6 +117,46 @@ describe("replaceLayer", () => {
   });
 });
 
+describe("multi-layer revisions", () => {
+  const c = cassette("landscape-multi-layer");
+  const revise = async (reply: unknown) => {
+    const painter = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      { text: JSON.stringify(reply) },
+    ]);
+    return runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 0,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+  };
+  const good = JSON.parse(c.painter[2]?.text ?? "{}") as { layers: { id: string }[] };
+
+  it("replaces every layer in one reply and keeps the others", async () => {
+    const record = await revise(good);
+    expect(record.status).toBe("done");
+    const [before, after] = record.iterations.map((it) => it.painting.layers);
+    expect(after?.map((l) => l.id)).toEqual(before?.map((l) => l.id));
+    expect(after?.[1]).toEqual(before?.[1]);
+    expect([after?.[0], after?.[2]]).toEqual(good.layers);
+  });
+
+  it.each([
+    ["no layers", { layers: [] }],
+    ["the same layer twice", { layers: [good.layers[0], good.layers[0]] }],
+    ["changed regions", { ...good, regions: { lake: { x: 0, y: 0.5, w: 1, h: 0.5 } } }],
+  ])("sends back a reply with %s", async (_name, reply) => {
+    const record = await revise(reply);
+    expect(record.status).toBe("invalid_output");
+    expect(record.iterations).toHaveLength(1);
+  });
+});
+
 describe("runSession stop reasons", () => {
   it("re-asks with a truncation hint when a reply hits the output limit", async () => {
     const c = cassette("landscape-retry");

@@ -2,7 +2,7 @@
 // Only whole ops count: the reply is cut right after the last op that is fully closed, the open
 // brackets are closed, and each op is checked against the schema before it is shown.
 import { type Layer, type Painting, validatePainting } from "@gaka/dsl";
-import { replaceLayer } from "./session.ts";
+import { replaceLayer, replyLayers } from "./session.ts";
 
 interface Frame {
   closer: "}" | "]";
@@ -140,7 +140,7 @@ function validPrefix(
 
 /**
  * What a Painter reply that is still arriving would paint so far. `current` is the painting
- * being revised (the reply is then one {"layer": ...}); without it the reply is a whole painting.
+ * being revised (the reply is then {"layers": [...]} or {"layer": ...}); without it the reply is a whole painting.
  * Returns undefined while no whole op has arrived.
  */
 export function partialPainting(
@@ -151,10 +151,13 @@ export function partialPainting(
   const value = completePartialJson(text);
   if (!isObject(value)) return undefined;
   if (current !== undefined) {
-    if (!isObject(value.layer)) return undefined;
-    const [layer] = validPrefix([value.layer], canvas, current.regions);
-    if (layer === undefined) return undefined;
-    return { painting: replaceLayer(current, layer), changed: [layer.id], ops: layer.ops.length };
+    const layers = validPrefix(replyLayers(value) ?? [], canvas, current.regions);
+    if (layers.length === 0) return undefined;
+    return {
+      painting: layers.reduce(replaceLayer, current),
+      changed: layers.map((l) => l.id),
+      ops: layers.reduce((n, l) => n + l.ops.length, 0),
+    };
   }
   if (!Array.isArray(value.layers)) return undefined;
   const regions = isObject(value.regions) ? (value.regions as Painting["regions"]) : undefined;

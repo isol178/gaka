@@ -91,6 +91,20 @@ describe("partialPainting", () => {
     expect(p?.painting.layers[0]).toEqual(base.layers[0]);
   });
 
+  it("previews several replaced layers, one after the other", () => {
+    const base = partialPainting(reply, CANVAS)?.painting;
+    if (base === undefined) throw new Error("no base painting");
+    const [first, , third] = base.layers;
+    if (first === undefined || third === undefined) throw new Error("expected three layers");
+    const text = JSON.stringify({ layers: [third, first] });
+    const early = partialPainting(text.slice(0, text.indexOf(`"id":"${first.id}"`)), CANVAS, base);
+    expect(early?.changed).toEqual([third.id]);
+    const whole = partialPainting(text, CANVAS, base);
+    expect(whole?.changed).toEqual([third.id, first.id]);
+    expect(whole?.ops).toBe(third.ops.length + first.ops.length);
+    expect(whole?.painting).toEqual(base);
+  });
+
   it("stops at an op the schema rejects", () => {
     const text =
       '{"layers":[{"id":"sky","ops":[{"op":"fill","color":"#112233"},{"op":"fill","color":"blue"},{"op":"fill","color":"#000000"}]}]}';

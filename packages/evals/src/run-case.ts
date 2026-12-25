@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parsePainting } from "@gaka/dsl";
 import {
   type CapabilityProfile,
+  changedLayers,
   checkStyle,
   costUsd,
   createAdapter,
@@ -204,6 +205,15 @@ async function runOne(
           Number(metrics.imageTokens) <= e.maxImageTokens,
           `imageTokens ${metrics.imageTokens} > ${e.maxImageTokens}`,
         );
+      if (e.changedLayersLast) {
+        const last = record.iterations.at(-1)?.painting;
+        const before = record.iterations.at(-2)?.painting ?? start?.from.painting;
+        const changed = last === undefined ? [] : changedLayers(before, last);
+        check(
+          JSON.stringify(changed) === JSON.stringify(e.changedLayersLast),
+          `changedLayers ${JSON.stringify(changed)} != ${JSON.stringify(e.changedLayersLast)}`,
+        );
+      }
       if (e.imagesShownLast) {
         const shown = record.iterations.at(-1)?.imagesShown ?? [];
         check(
