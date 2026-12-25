@@ -308,7 +308,8 @@ Before each round you turn findings into requirements, the way an analyst does i
   tools, coordinates or color values. Make it something a Critic can check by looking or from the metrics.
   "Make it more natural" is too vague; "the brightest area is on the lake, not in the sky" can be checked.
 Decide on every finding: adopt it, defer it to a later round, or reject it. Give a reason to defer or reject.
-What a person asks for is always adopted, as a "must", and wins where it differs from the Critic.
+What a person asks for is always adopted, as a "must", and wins where it differs from the Critic. Only when a
+later request of theirs contradicts an earlier one may the earlier one be rejected.
 At most ${MAX_REQUIREMENTS} requirements per round, not counting those from a person. Prefer the few that matter most to the
 brief, and early on settle composition and big shapes before finish. List in "keep" what already works.
 An open requirement (r1, r2, ...) counts as a finding. To carry it on, repeat it with its "id" and name that id

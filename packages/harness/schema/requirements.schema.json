@@ -59,8 +59,9 @@
             "maxLength": 400
           },
           "layers": {
-            "description": "Layers that will probably change. A hint, not a limit.",
+            "description": "Layers that will probably change, at least one. A hint, not a limit.",
             "type": "array",
+            "minItems": 1,
             "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$" }
           }
         }

@@ -8,6 +8,8 @@ import {
   type Finding,
   formatProgressLine,
   type LargeChange,
+  loadStart,
+  type OpenRequirement,
   type PersonNote,
   type Progress,
   parseDefinition,
@@ -21,8 +23,8 @@ import {
   type SessionConfig,
   type SessionEvent,
   type SessionRecord,
-  type TrackedRequirement,
-  track,
+  unsettled,
+  withPlainChecks,
 } from "../src/index.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
@@ -56,33 +58,26 @@ const reply = (extra: Record<string, unknown> = {}) => ({
 function parse(
   value: unknown,
   findings: Finding[] = [critic(1)],
-  opts: {
-    previous?: Finding[];
-    known?: Map<string, TrackedRequirement>;
-    newRequest?: boolean;
-  } = {},
+  opts: { previous?: Finding[]; open?: OpenRequirement[] } = {},
 ) {
+  const open = opts.open ?? [];
   return parseDefinition({
-    findings: { current: findings, ...(opts.previous ? { previous: opts.previous } : {}) },
-    known: opts.known ?? new Map(),
-    newRequest: opts.newRequest ?? false,
+    current: { findings, open },
+    ...(opts.previous ? { previous: { findings: opts.previous, open } } : {}),
+    lastNumber: open.length,
   })(JSON.stringify(value));
 }
 const errorsOf = (r: ReturnType<typeof parse>) => (r.ok ? "" : r.errors.join("\n"));
-const known = (misses: number, by: "critic" | "person" = "critic") =>
-  new Map<string, TrackedRequirement>([
-    [
-      "r1",
-      {
-        requirement: {
-          ...req(),
-          id: "r1",
-          ...(by === "person" ? { person: true } : {}),
-        } as Requirement,
-        misses,
-      },
-    ],
-  ]);
+const known = (misses: number, by: "critic" | "person" = "critic"): OpenRequirement[] => [
+  {
+    requirement: {
+      ...req(),
+      id: "r1",
+      ...(by === "person" ? { person: true } : {}),
+    } as Requirement,
+    misses,
+  },
+];
 
 describe("the Planner's requirements", () => {
   it("get their numbers from the harness, and null keys count as left out", () => {
@@ -176,9 +171,29 @@ describe("the Planner's requirements", () => {
         { finding: "r1", decision: "reject", reason: "They now want a storm" },
       ],
     };
-    const opts = { known: known(1, "person") };
-    expect(parse(value, [open, person], { ...opts, newRequest: true }).ok).toBe(true);
-    expect(errorsOf(parse(value, [open, person], opts))).toContain("must be adopted");
+    const opts = { open: known(1, "person") };
+    expect(parse(value, [open, person], opts).ok).toBe(true);
+    // Without a newer request there is nothing to replace it with.
+    const alone = {
+      ...value,
+      needs: [{ id: "n1", need: "storm", from: [] }],
+      triage: value.triage.slice(1),
+    };
+    expect(errorsOf(parse(alone, [open], opts))).toContain("must be adopted");
+    // Of two requests waiting, only the older one may give way.
+    const two = (drop: string, keep: string) =>
+      parse(
+        reply({
+          needs: [{ id: "n1", need: "storm", from: [keep] }],
+          triage: [
+            { finding: keep, decision: "adopt" },
+            { finding: drop, decision: "reject", reason: "They changed their mind" },
+          ],
+        }),
+        [person, { ...person, id: "person-2" }],
+      );
+    expect(two("person-1", "person-2").ok).toBe(true);
+    expect(errorsOf(two("person-2", "person-1"))).toContain("must be adopted");
   });
 
   it("cannot be repeated unchanged after two misses in a row", () => {
@@ -191,7 +206,7 @@ describe("the Planner's requirements", () => {
           triage: [{ finding: "r1", decision: "adopt" }],
         },
         [open],
-        { known: known(misses) },
+        { open: known(misses) },
       );
     expect(again({}, 1).ok).toBe(true);
     expect(errorsOf(again({}, 2))).toContain("missed 2 times in a row");
@@ -199,6 +214,10 @@ describe("the Planner's requirements", () => {
     expect(errorsOf(again({ id: null }, 2, undefined))).toContain("'r1' was missed 2 times");
     expect(again({ check: "At most one ripple" }, 2).ok).toBe(true);
     expect(errorsOf(again({ id: "r5" }, 1))).toContain("no open requirement 'r5'");
+  });
+
+  it("name at least one layer, so a large change is noticed", () => {
+    expect(errorsOf(parse(reply({ requirements: [req({ layers: [] })] })))).toContain("/layers");
   });
 
   it("name the version when there is a choice, and only then", () => {
@@ -228,15 +247,23 @@ describe("checking requirements", () => {
   });
 
   it("counts misses in a row until it is met or reworded", () => {
-    const all = new Map<string, TrackedRequirement>();
     const [r] = rs as [Requirement];
-    track(all, [r], [c("r1", "unmet")]);
-    track(all, [r], [c("r1", "partly")]);
-    expect(all.get("r1")?.misses).toBe(2);
-    track(all, [{ ...r, check: "new" }], [c("r1", "unmet")]);
-    expect(all.get("r1")?.misses).toBe(1);
-    track(all, [{ ...r, check: "new" }], [c("r1", "met")]);
-    expect(all.get("r1")?.misses).toBe(0);
+    const after = (q: Requirement, result: "met" | "partly" | "unmet", open: OpenRequirement[]) =>
+      unsettled({ findings: [], requirements: [q], triage: [] }, [c("r1", result)], open).open;
+    const twice = after(r, "partly", after(r, "unmet", []));
+    expect(twice).toMatchObject([{ misses: 2, last: { result: "partly" } }]);
+    expect(after({ ...r, check: "new" }, "unmet", twice)[0]?.misses).toBe(1);
+    expect(after(r, "met", twice)).toEqual([]);
+  });
+
+  it("makes do with what the Critic did say, and never calls that done", () => {
+    const said = { score: 8, done: true, fixes: [], checks: [c("r1", "met"), c("r9", "met")] };
+    const plain = withPlainChecks(rs, said);
+    expect(plain).toMatchObject({ score: 8, done: false });
+    expect(plain.checks?.map((x) => [x.id, x.result])).toEqual([
+      ["r1", "met"],
+      ["r2", "unmet"],
+    ]);
   });
 });
 
@@ -453,6 +480,92 @@ describe("requirements in a session", () => {
     expect(r.record).toMatchObject({ status: "budget" });
     expect(r.record.iterations).toHaveLength(2);
     expect(again.requests).toHaveLength(2);
+  });
+
+  it("stop before the Painter when the Planner used up what was left", async () => {
+    const c = cassette("requirements-merged");
+    const priced = (turns: ScriptedTurn[], tokens: number[]) =>
+      new ScriptedAdapter(
+        profile("scripted-priced"),
+        turns.map((t, i) => ({ ...t, usage: { inputTokens: tokens[i] ?? 0, outputTokens: 0 } })),
+      );
+    const go = async (budgetUsd: number) => {
+      const painter = priced(c.painter, [100_000, 100_000]);
+      const { record } = await run("requirements-merged", {
+        planner: priced(c.planner ?? [], [100_000, 50_000]),
+        painter,
+        limits: { budgetUsd },
+      });
+      return { status: record.status, painted: painter.requests.length };
+    };
+    // $0.20 spent, then $0.05 for the requirements: another $0.10 painting needs $0.35.
+    expect(await go(0.3)).toEqual({ status: "budget", painted: 1 });
+    expect(await go(0.36)).toEqual({ status: "done", painted: 2 });
+  });
+
+  it("give way to the Critic's fixes when the Planner's provider fails", async () => {
+    const { record, painter } = await run("requirements-planner-error");
+    expect(record.status).toBe("done");
+    expect(record.iterations[1]?.definition).toMatchObject({
+      failed: "error",
+      error: "529 overloaded",
+      attempts: 1,
+    });
+    expect(painter.requests[1]?.prompt).toContain("Critic's requested fixes");
+    expect(renderRecap(record)).toContain("Planner を呼び出せなかった（529 overloaded）");
+  });
+
+  it("bring a person's request along when the Planner goes back past it", async () => {
+    const notes: PersonNote[] = [{ text: "Make the sky darker.", at: "t" }];
+    let ready = false;
+    const { record, painter, critic } = await run("requirements-request-carried", {
+      notes: () => (ready ? notes.splice(0) : []),
+      onEvent: (e) => {
+        if (e.type === "iteration") ready = true;
+      },
+    });
+    expect(record.iterations[2]).toMatchObject({ base: 1, baseBy: "planner" });
+    expect(painter.requests[2]?.prompt).toContain("1. Make the sky darker.");
+    expect(critic.requests.at(-1)?.prompt).toContain("Make the sky darker.");
+  });
+
+  it("show an open requirement as it stood at the version gone back to", async () => {
+    const { planner } = await run("requirements-version-state");
+    const asked = planner.requests[3]?.prompt ?? "";
+    const previous = asked.slice(asked.indexOf('if you pick "previous"'));
+    expect(previous).toContain("last check: partly, flat but black; missed 1 time in a row");
+    expect(previous).not.toContain("last check: met");
+  });
+
+  it("go on in a branch with what the earlier run left open", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gaka-requirements-"));
+    dirs.push(dir);
+    const notes: PersonNote[] = [{ text: "Make the sky darker.", at: "t" }];
+    let ready = false;
+    await run("requirements-changed-request", {
+      outDir: dir,
+      maxIterations: 2,
+      notes: () => (ready ? notes.splice(0) : []),
+      onEvent: (e) => {
+        if (e.type === "iteration") ready = true;
+      },
+    });
+    const { from } = loadStart(dir, { base: dir, note: "Keep the ridges" });
+    expect(from.unsettled?.open.map((o) => o.requirement.id)).toEqual(["r1"]);
+    const c = cassette("requirements-merged");
+    const planner = new ScriptedAdapter(profile("scripted"), [{ text: "no" }]);
+    await run("requirements-merged", {
+      from,
+      planner,
+      maxRetries: 0,
+      maxIterations: 1,
+      painter: new ScriptedAdapter(profile("scripted"), c.painter.slice(1)),
+      critic: new ScriptedAdapter(profile("scripted"), c.critic.slice(0, 1)),
+    });
+    const asked = planner.requests[0]?.prompt ?? "";
+    expect(asked).toContain("- r1 (open requirement from the person)");
+    expect(asked).toContain("last check: unmet, top is still light");
+    expect(asked).toContain("- person-1 (");
   });
 
   it("need a planner", async () => {

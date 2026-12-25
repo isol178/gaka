@@ -7,7 +7,7 @@ import type { Critique } from "./critique.ts";
 import type { ImageInput } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
 import type { Progress } from "./progress.ts";
-import type { Finding } from "./requirements.ts";
+import type { Finding, Unsettled } from "./requirements.ts";
 
 /** A finished version, with everything a revision that starts from it needs. */
 export interface Version {
@@ -30,11 +30,12 @@ export interface Version {
   /** Numeric observations, and the layers that changed, for the Planner. */
   metrics?: Record<string, unknown> | undefined;
   changed?: string[] | undefined;
-  /** The findings about this version, and those put off on the way to it. */
+  /** The findings about this version. */
   findings: Finding[];
-  deferred: Finding[];
-  /** Ids of the requirements it does not meet yet. */
-  open: string[];
+  /** What a person asked for when this version was painted. */
+  asked: Finding[];
+  /** What it leaves to later rounds. */
+  unsettled: Unsettled;
 }
 
 /** The Critic's fixes a revision of this version carries out. */

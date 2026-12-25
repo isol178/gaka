@@ -64,6 +64,9 @@ export function loadStart(path: string, opts: { note?: string; base: string }): 
     ...(critique !== undefined ? { critique } : {}),
     ...(opts.note !== undefined ? { note: opts.note } : {}),
     ...(plan !== undefined ? { plan } : {}),
+    ...(Array.isArray(iteration.unsettled?.open) && Array.isArray(iteration.unsettled.deferred)
+      ? { unsettled: iteration.unsettled }
+      : {}),
     parent: { run: runLabel(runDir, opts.base), iteration: index },
   };
   return { from, ...(session?.brief !== undefined ? { brief: session.brief } : {}) };

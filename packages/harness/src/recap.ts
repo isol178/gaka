@@ -66,8 +66,12 @@ function requirementLines(iterations: IterationRecord[]): string[] {
     if (out.length === 0) out.push("## 指摘と要件", "");
     out.push(`### 反復 ${it.index}`, "");
     if ("failed" in d) {
-      const why = d.failed === "refused" ? "応答を拒否した" : "使える応答を返さなかった";
-      out.push(`Planner が${why}ので、Critic の指示をそのまま Painter に渡した。`, "");
+      const why = {
+        refused: "Planner が応答を拒否した",
+        invalid_output: "Planner が使える応答を返さなかった",
+        error: `Planner を呼び出せなかった（${cell(d.error ?? "")}）`,
+      }[d.failed];
+      out.push(`${why}ので、Critic の指示をそのまま Painter に渡した。`, "");
       continue;
     }
     const textOf = (id: string) => cell(d.findings.find((f) => f.id === id)?.text ?? "");

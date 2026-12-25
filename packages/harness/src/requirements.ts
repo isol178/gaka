@@ -72,17 +72,26 @@ export interface Definition {
 
 /** Kept instead of a Definition when the Planner gave none: the Critic's fixes were used as they are. */
 export interface FailedDefinition {
-  failed: "refused" | "invalid_output";
+  failed: "refused" | "invalid_output" | "error";
+  /** What went wrong with the call, for "error". */
+  error?: string;
   attempts: number;
   rejected: string[][];
 }
 
-/** A requirement as the run knows it: its newest wording, and how it went. */
-export interface TrackedRequirement {
+/** A requirement a version does not meet, as it stood when that version was judged. */
+export interface OpenRequirement {
   requirement: Requirement;
   /** Checks in a row that did not find it met, since it was last reworded. */
   misses: number;
   last?: Check;
+}
+
+/** What a version leaves to later rounds. Each version has its own, so going back restores it. */
+export interface Unsettled {
+  /** Findings put off, and a person's requests the Planner has not turned into requirements yet. */
+  deferred: Finding[];
+  open: OpenRequirement[];
 }
 
 interface Reply {
@@ -110,13 +119,34 @@ function withoutNulls(value: unknown): unknown {
 const sameText = (a: string, b: string) =>
   a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
+/** What has to be decided on if the next version is painted from this one. */
+export interface Agenda {
+  findings: Finding[];
+  /** The open requirements among them. */
+  open: OpenRequirement[];
+}
+
 export interface DefinitionContext {
-  /** What has to be decided on, for each version that may be picked. */
-  findings: { current: Finding[]; previous?: Finding[] };
-  /** Every requirement of the run so far, by id. */
-  known: ReadonlyMap<string, TrackedRequirement>;
-  /** Whether a person sent something new; it can then replace what they asked for earlier. */
-  newRequest: boolean;
+  current: Agenda;
+  /** Set when the Planner may go back to the version before. */
+  previous?: Agenda;
+  /** The highest requirement number used so far in the run. */
+  lastNumber: number;
+}
+
+/** The number in an id such as critic-3 or r12. */
+export const numberOf = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? 0);
+
+/**
+ * Whether a person asked for something else after this. A request that is not a requirement yet is
+ * newer than every requirement; between two requests the number tells.
+ */
+function mayBeReplaced(f: Finding, findings: Finding[]): boolean {
+  return findings.some(
+    (o) =>
+      o.id.startsWith("person-") &&
+      (!f.id.startsWith("person-") || numberOf(o.id) > numberOf(f.id)),
+  );
 }
 
 export type ParsedDefinition = Omit<Definition, "attempts" | "rejected"> & {
@@ -138,11 +168,12 @@ export function parseDefinition(ctx: DefinitionContext) {
       };
     }
     const base = reply.base ?? "current";
-    const findings = ctx.findings[base];
-    if (findings === undefined)
+    const agenda = ctx[base];
+    if (agenda === undefined)
       return { ok: false, errors: ['/base: only "current" is offered this time'] };
+    const { findings, open } = agenda;
     const errors: string[] = [];
-    if (reply.base === undefined && ctx.findings.previous !== undefined)
+    if (reply.base === undefined && ctx.previous !== undefined)
       errors.push('/base: pick "current" or "previous"');
 
     const byId = new Map(findings.map((f) => [f.id, f]));
@@ -155,9 +186,8 @@ export function parseDefinition(ctx: DefinitionContext) {
         decided.set(t.finding, t);
         if (t.decision !== "adopt" && !t.reason?.trim())
           errors.push(`/triage/${i}: give a reason to ${t.decision} '${t.finding}'`);
-        // A later request may contradict what is still open from an earlier one.
-        const replaced =
-          t.decision === "reject" && ctx.newRequest && !t.finding.startsWith("person-");
+        // A later request may contradict an earlier one.
+        const replaced = t.decision === "reject" && mayBeReplaced(f, findings);
         if (f.by === "person" && t.decision !== "adopt" && !replaced)
           errors.push(`/triage/${i}: '${t.finding}' comes from the person and must be adopted`);
       }
@@ -185,22 +215,23 @@ export function parseDefinition(ctx: DefinitionContext) {
         errors.push(`/triage: '${t.finding}' is adopted but no need comes from it`);
     }
 
-    let next = ctx.known.size + 1;
+    let next = ctx.lastNumber + 1;
     const used = new Set<string>();
     const requirements = reply.requirements.map((r, i): Requirement => {
       const from = needs.get(r.need)?.from ?? [];
       if (!needs.has(r.need)) errors.push(`/requirements/${i}/need: there is no need '${r.need}'`);
-      if (r.id !== undefined && !(byId.has(r.id) && ctx.known.has(r.id)))
+      if (r.id !== undefined && !open.some((o) => o.requirement.id === r.id))
         errors.push(
           `/requirements/${i}/id: no open requirement '${r.id}'; leave "id" out for new ones`,
         );
       else if (r.id !== undefined && !from.includes(r.id))
         errors.push(`/requirements/${i}/id: need '${r.need}' must name '${r.id}' in "from"`);
       // The same words again are the same requirement, whether or not the reply says so.
-      const known =
+      const known = open.find((o) =>
         r.id === undefined
-          ? [...ctx.known.values()].find((k) => sameText(k.requirement.statement, r.statement))
-          : ctx.known.get(r.id);
+          ? sameText(o.requirement.statement, r.statement)
+          : o.requirement.id === r.id,
+      );
       if (known && known.misses >= MAX_MISSES && !isReworded(known.requirement, r))
         errors.push(
           `/requirements/${i}: '${known.requirement.id}' was missed ${known.misses} times in a row; split it, change the condition, or drop it`,
@@ -267,45 +298,48 @@ export function checkErrors(
   return errors;
 }
 
-/** Notes how a revision's requirements went, for the Planner's next call. */
-export function track(
-  known: Map<string, TrackedRequirement>,
-  requirements: Requirement[],
-  checks: Check[],
-): void {
-  for (const requirement of requirements) {
-    const before = known.get(requirement.id);
-    const misses =
-      before === undefined || isReworded(before.requirement, requirement) ? 0 : before.misses;
-    const last = checks.find((c) => c.id === requirement.id);
-    known.set(requirement.id, {
-      requirement,
-      misses: last?.result === "met" ? 0 : misses + 1,
-      ...(last !== undefined ? { last } : {}),
-    });
-  }
+/**
+ * The best that can be made of a critique whose checks stay wrong after the retries: the painting is
+ * paid for and the critique itself is sound. A requirement without one clear answer counts as unmet,
+ * and the painting is not called done.
+ */
+export function withPlainChecks(requirements: Requirement[], critique: Critique): Critique {
+  const checks = requirements.map((r): Check => {
+    const [answer, ...more] = (critique.checks ?? []).filter((c) => c.id === r.id);
+    return answer !== undefined && more.length === 0
+      ? answer
+      : { id: r.id, result: "unmet", evidence: "The Critic gave no clear answer" };
+  });
+  return { ...critique, checks, done: false };
 }
 
-/** What is still to be dealt with once a revision is judged: put-off findings and open requirements. */
-export function stillOpen(
-  definition: Definition,
+/** What is still to be dealt with once a revision is judged. `open` is what its base left open. */
+export function unsettled(
+  definition: Pick<Definition, "findings" | "requirements" | "triage">,
   checks: Check[],
-): { deferred: Finding[]; open: string[] } {
-  const put = definition.findings.filter(
-    (f) => definition.triage.find((t) => t.finding === f.id)?.decision === "defer",
+  open: OpenRequirement[],
+): Unsettled {
+  const putOff = new Set(
+    definition.triage.filter((t) => t.decision === "defer").map((t) => t.finding),
   );
-  const isRequirement = (f: Finding) => /^r\d+$/.test(f.id);
-  const unmet = definition.requirements
-    .map((r) => r.id)
-    .filter((id) => checks.find((c) => c.id === id)?.result !== "met");
+  const missed = definition.requirements.flatMap((requirement): OpenRequirement[] => {
+    const last = checks.find((c) => c.id === requirement.id);
+    if (last?.result === "met") return [];
+    const before = open.find((o) => o.requirement.id === requirement.id);
+    const misses =
+      before === undefined || isReworded(before.requirement, requirement) ? 0 : before.misses;
+    return [{ requirement, misses: misses + 1, ...(last !== undefined ? { last } : {}) }];
+  });
   return {
-    deferred: put.filter((f) => !isRequirement(f)),
-    open: [...new Set([...put.filter(isRequirement).map((f) => f.id), ...unmet])],
+    deferred: definition.findings.filter(
+      (f) => putOff.has(f.id) && !open.some((o) => o.requirement.id === f.id),
+    ),
+    open: [...open.filter((o) => putOff.has(o.requirement.id)), ...missed],
   };
 }
 
 /** An open requirement as a finding, with how its last check went. */
-export function openFinding(t: TrackedRequirement): Finding {
+export function openFinding(t: OpenRequirement): Finding {
   const { requirement: r, last, misses } = t;
   const how =
     last === undefined
