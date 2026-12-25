@@ -48,6 +48,11 @@
       "painting": "packages/dsl/test/fixtures/valid/ginkgo-leaves.json"
     },
     {
+      "id": "render-deterministic-fruit-on-cloth",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/fruit-on-cloth.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",

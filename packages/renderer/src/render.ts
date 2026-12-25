@@ -1,9 +1,11 @@
 import type {
+  EllipseRegion,
   FillOp,
   GlazeOp,
   NoiseOp,
   Op,
   Painting,
+  PolygonRegion,
   ScatterOp,
   StrokeOp,
   TextOp,
@@ -21,6 +23,7 @@ export interface Ctx2D {
   strokeStyle: unknown;
   lineWidth: number;
   lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
   font: string;
   fillText(text: string, x: number, y: number): void;
   measureText(text: string): Measured;
@@ -63,11 +66,86 @@ interface Point {
   y: number;
 }
 
-/** Where an op paints: its bounding rectangle, plus the outline when the region is a polygon. */
+/** Where an op paints: its bounding rectangle, plus the outline when the region is a polygon or ellipse. */
 interface Area {
   rect: Rect;
-  /** Polygon vertices in pixels. Painting is clipped to it with the even-odd rule. */
+  /** Vertices in pixels; a curved outline is made of many short sides. Painting is clipped to it with the even-odd rule. */
   polygon?: Point[];
+}
+
+/** Length in pixels of the straight pieces a curved side is drawn with, and the most of them. */
+const PIECE = 4;
+const MAX_PIECES = 64;
+
+/** True for a side that runs along the canvas edge: the picture is cut there. */
+function onCanvasEdge(a: Point, b: Point, canvas: Painting["canvas"]): boolean {
+  const along = (m: number, n: number, size: number) =>
+    (m <= 0.5 && n <= 0.5) || (m >= size - 0.5 && n >= size - 0.5);
+  return along(a.x, b.x, canvas.width) || along(a.y, b.y, canvas.height);
+}
+
+/**
+ * Bends the sides of a polygon into a curve through its points (Catmull-Rom), given as a polygon of
+ * short sides so that everything that paints a polygon works as before. A side's handles are never
+ * longer than a third of it: without that limit a short side next to a long one loops. Sides along
+ * the canvas edge stay straight, and so do the corners at their ends.
+ */
+export function smoothed(
+  polygon: readonly Point[],
+  smooth: number,
+  canvas: Painting["canvas"],
+): Point[] {
+  const at = (i: number) => polygon[(i + polygon.length) % polygon.length] as Point;
+  const fixed = polygon.map(
+    (pt, i) => onCanvasEdge(at(i - 1), pt, canvas) || onCanvasEdge(pt, at(i + 1), canvas),
+  );
+  /** The handle of point `i` for a side of length `side`, pointing along the outline. */
+  const handle = (i: number, side: number): Point => {
+    const dx = at(i + 1).x - at(i - 1).x;
+    const dy = at(i + 1).y - at(i - 1).y;
+    const chord = Math.sqrt(dx * dx + dy * dy);
+    if (chord === 0 || fixed[(i + polygon.length) % polygon.length]) return { x: 0, y: 0 };
+    const k = (smooth * Math.min(chord / 6, side / 3)) / chord;
+    return { x: dx * k, y: dy * k };
+  };
+  return polygon.flatMap((a, i) => {
+    const b = at(i + 1);
+    const side = Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
+    const from = handle(i, side);
+    const to = handle(i + 1, side);
+    const straight = from.x === 0 && from.y === 0 && to.x === 0 && to.y === 0;
+    const pieces = straight ? 1 : Math.min(MAX_PIECES, Math.max(1, Math.ceil(side / PIECE)));
+    return Array.from({ length: pieces }, (_, n) => {
+      const t = n / pieces;
+      const u = 1 - t;
+      const bend = (p0: number, h0: number, h1: number, p1: number) =>
+        u * u * u * p0 + 3 * u * u * t * (p0 + h0) + 3 * u * t * t * (p1 - h1) + t * t * t * p1;
+      return n === 0 ? a : { x: bend(a.x, from.x, to.x, b.x), y: bend(a.y, from.y, to.y, b.y) };
+    });
+  });
+}
+
+/** The outline of an ellipse as a polygon, or of the straight or smooth polygon a region gives. */
+function outlinePoints(region: PolygonRegion | EllipseRegion, canvas: Painting["canvas"]): Point[] {
+  const { width, height } = canvas;
+  if ("points" in region) {
+    const corners = region.points.map((pt) => ({ x: pt.x * width, y: pt.y * height }));
+    return region.smooth ? smoothed(corners, region.smooth, canvas) : corners;
+  }
+  const unit = Math.min(width, height);
+  const rx = region.rx * unit;
+  const ry = region.ry * unit;
+  const turn = ((region.angle ?? 0) * Math.PI) / 180;
+  const pieces = Math.min(256, Math.max(16, Math.ceil((2 * Math.PI * Math.max(rx, ry)) / PIECE)));
+  return Array.from({ length: pieces }, (_, i) => {
+    const t = (2 * Math.PI * i) / pieces;
+    const x = rx * Math.cos(t);
+    const y = ry * Math.sin(t);
+    return {
+      x: region.cx * width + x * Math.cos(turn) - y * Math.sin(turn),
+      y: region.cy * height + x * Math.sin(turn) + y * Math.cos(turn),
+    };
+  });
 }
 
 function resolveArea(p: Painting, regionName: string | undefined): Area {
@@ -75,8 +153,8 @@ function resolveArea(p: Painting, regionName: string | undefined): Area {
   const r = regionName === undefined ? undefined : p.regions?.[regionName];
   if (regionName !== undefined && r === undefined)
     throw new Error(`unknown region '${regionName}'`);
-  if (r !== undefined && "points" in r) {
-    const polygon = r.points.map((pt) => ({ x: pt.x * width, y: pt.y * height }));
+  if (r !== undefined && !("w" in r)) {
+    const polygon = outlinePoints(r, p.canvas);
     const xs = polygon.map((pt) => pt.x);
     const ys = polygon.map((pt) => pt.y);
     const x = Math.max(0, Math.floor(Math.min(...xs)));
@@ -186,7 +264,7 @@ function glaze(ctx: Ctx2D, rect: Rect, op: GlazeOp): void {
 const LENGTH = { short: 0.02, medium: 0.06, long: 0.15 } as const;
 const WIDTH = { fine: 0.003, medium: 0.008, broad: 0.02 } as const;
 const DENSITY = { low: 0.4, medium: 1, high: 2.5 } as const;
-const ANGLE = { horizontal: 0, vertical: Math.PI / 2, diagonal: -Math.PI / 4 } as const;
+const ANGLE = { horizontal: 0, vertical: Math.PI / 2, diagonal: -Math.PI / 4, outline: 0 } as const;
 
 type Side = readonly [Point, Point];
 
@@ -202,11 +280,9 @@ function outlineOf(area: Area, canvas: Painting["canvas"]): Side[] {
     { x: x + w, y: y + h },
     { x, y: y + h },
   ];
-  const onEdge = (a: number, b: number, size: number) =>
-    (a <= 0.5 && b <= 0.5) || (a >= size - 0.5 && b >= size - 0.5);
   return corners
     .map((a, i) => [a, corners[(i + 1) % corners.length] ?? a] as const)
-    .filter(([a, b]) => !onEdge(a.x, b.x, canvas.width) && !onEdge(a.y, b.y, canvas.height));
+    .filter(([a, b]) => !onCanvasEdge(a, b, canvas));
 }
 
 function distanceTo([a, b]: Side, x: number, y: number): number {
@@ -384,6 +460,77 @@ function softStrokes(
   ctx.drawImage(sheet.image as never, x, y);
 }
 
+/**
+ * The direction, in radians, in which the outline runs near a point. Every part of the outline
+ * counts by the inverse square of its distance, so the direction turns gradually between two sides
+ * instead of flipping halfway. Directions are averaged at twice their angle: a side has no front.
+ */
+export function outlineDirection(sides: readonly Side[]): (x: number, y: number) => number {
+  const lines = sides.flatMap(([a, b]) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.sqrt(dx * dx + dy * dy);
+    if (length === 0) return [];
+    const ux = dx / length;
+    const uy = dy / length;
+    return [{ x: a.x, y: a.y, ux, uy, length, cos2: ux * ux - uy * uy, sin2: 2 * ux * uy }];
+  });
+  return (x, y) => {
+    let cos = 0;
+    let sin = 0;
+    for (const l of lines) {
+      const along = (l.x - x) * l.ux + (l.y - y) * l.uy;
+      const mid = along + l.length / 2;
+      const across = (l.x - x) * l.uy - (l.y - y) * l.ux;
+      const far2 = mid * mid + across * across;
+      // Most sides of a curve are short and far off: there the middle stands in for the whole side.
+      if (far2 > 4 * l.length * l.length) {
+        cos += (l.length / far2) * l.cos2;
+        sin += (l.length / far2) * l.sin2;
+        continue;
+      }
+      const off = Math.max(0.5, Math.abs(across));
+      // The integral of 1 / distance^2 over the side.
+      const pull = (Math.atan((along + l.length) / off) - Math.atan(along / off)) / off;
+      cos += pull * l.cos2;
+      sin += pull * l.sin2;
+    }
+    return Math.atan2(sin, cos) / 2;
+  };
+}
+
+/** Length in pixels of one straight piece of a stroke that follows an outline. */
+const BEND = 5;
+
+/** A stroke of length `l` centred on (x, y) that follows `direction`, turned by `turn` from it. */
+function bentStroke(
+  direction: (x: number, y: number) => number,
+  { x, y }: Point,
+  l: number,
+  turn: number,
+): Point[] {
+  const pieces = Math.max(1, Math.ceil(l / 2 / BEND));
+  const step = l / 2 / pieces;
+  const half = (way: 1 | -1): Point[] => {
+    const start = direction(x, y) + turn;
+    let ux = Math.cos(start) * way;
+    let uy = Math.sin(start) * way;
+    let at = { x, y };
+    return Array.from({ length: pieces }, () => {
+      // Looks half a step ahead, or strokes around a small circle would spiral outwards.
+      const angle = direction(at.x + (ux * step) / 2, at.y + (uy * step) / 2) + turn;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const front = cos * ux + sin * uy < 0 ? -1 : 1;
+      ux = cos * front;
+      uy = sin * front;
+      at = { x: at.x + ux * step, y: at.y + uy * step };
+      return at;
+    });
+  };
+  return [...half(-1).reverse(), { x, y }, ...half(1)];
+}
+
 function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Painting["canvas"]): void {
   const { rect } = area;
   const unit = Math.min(canvas.width, canvas.height);
@@ -398,10 +545,15 @@ function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Paintin
   ctx.globalAlpha = op.opacity ?? 0.6;
   ctx.lineWidth = lineWidth;
   ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const sides = op.dir === "outline" ? outlineOf(area, canvas) : [];
+  // The whole canvas has no outline to follow; its strokes stay horizontal.
+  const direction = sides.length > 0 ? outlineDirection(sides) : undefined;
   for (let i = 0; i < count; i++) {
     const dir = op.dir ?? "horizontal";
     const base = dir === "random" ? rng() * Math.PI : ANGLE[dir];
-    const angle = base + (rng() - 0.5) * jitter * Math.PI;
+    const turn = (rng() - 0.5) * jitter * Math.PI;
+    const angle = base + turn;
     const cx = rect.x + rng() * rect.w;
     const cy = rect.y + rng() * rect.h;
     const l = len * (0.6 + rng() * 0.8);
@@ -413,9 +565,18 @@ function strokes(ctx: Ctx2D, area: Area, op: StrokeOp, rng: Rng, canvas: Paintin
       const pixel = Math.floor(cy - rect.y) * rect.w + Math.floor(cx - rect.x);
       if (rng() >= (keep[pixel] ?? 0)) continue;
     }
+    const path =
+      direction === undefined
+        ? [
+            { x: cx - dx, y: cy - dy },
+            { x: cx + dx, y: cy + dy },
+          ]
+        : bentStroke(direction, { x: cx, y: cy }, l, turn);
     ctx.beginPath();
-    ctx.moveTo(cx - dx, cy - dy);
-    ctx.lineTo(cx + dx, cy + dy);
+    path.forEach((pt, n) => {
+      if (n === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
     ctx.stroke();
   }
 }
