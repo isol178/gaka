@@ -1,4 +1,5 @@
 export * from "./branch.ts";
+export * from "./compare.ts";
 export * from "./critique.ts";
 export * from "./model/http.ts";
 export * from "./model/profiles.ts";

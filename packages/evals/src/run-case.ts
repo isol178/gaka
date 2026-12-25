@@ -161,6 +161,7 @@ async function runOne(
         ...(start ? { from: start.from } : {}),
         ...(c.notes !== undefined ? { notes: scriptedNotes(c.notes) } : {}),
         ...(style ? { style } : {}),
+        ...(c.compare !== undefined ? { compare: c.compare } : {}),
         ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
         painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
         critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
@@ -211,6 +212,10 @@ async function runOne(
           Number(metrics.imageTokens) <= e.maxImageTokens,
           `imageTokens ${metrics.imageTokens} > ${e.maxImageTokens}`,
         );
+      if (e.comparisonLast !== undefined) {
+        const verdict = record.iterations.at(-1)?.comparison?.verdict ?? "none";
+        check(verdict === e.comparisonLast, `comparison ${verdict} != ${e.comparisonLast}`);
+      }
       if (e.painterImagesLast) {
         const shown = record.iterations.at(-1)?.painterImages ?? [];
         check(

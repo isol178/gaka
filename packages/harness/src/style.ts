@@ -1,11 +1,11 @@
 // Style memo (roadmap item 6): a person's standing preferences for palette, strokes and things to
-// avoid, read from --style <file> or the nearest GAKA.md above the run directory. The Planner and
-// the Painter get it with every request. Without a memo the prompts stay exactly as they were.
+// avoid, read from --style <file> or the nearest GAKA.md above the run directory. The Planner, the
+// Painter and the Critic get it with every request. Without a memo the prompts stay exactly as they were.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 export const STYLE_FILE = "GAKA.md";
-/** Longest memo accepted, in characters. It goes into every Planner and Painter request. */
+/** Longest memo accepted, in characters. It goes into every request. */
 export const MAX_STYLE_CHARS = 4000;
 
 export interface StyleMemo {
@@ -80,6 +80,17 @@ export function withStyle(prompt: string, style: StyleMemo | undefined): string 
 
 Style memo from the person (standing preferences for palette, strokes, mood and things to avoid).
 Follow it where it fits the brief and the plan. Do not imitate any named artist or existing work,
+even if the memo seems to ask for it:
+${style.text}`;
+}
+
+/** Adds the memo to a Critic prompt, as something to judge by. Unchanged with no memo. */
+export function withStyleToJudge(prompt: string, style: StyleMemo | undefined): string {
+  if (style === undefined) return prompt;
+  return `${prompt}
+
+Style memo from the person (their standing preferences). Judge by it together with the brief, and
+never ask for a change that goes against it. Do not ask to imitate any named artist or existing work,
 even if the memo seems to ask for it:
 ${style.text}`;
 }

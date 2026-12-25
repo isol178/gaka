@@ -31,6 +31,7 @@ export type Case =
       style?: string;
       maxLayers?: number;
       maxOps?: number;
+      compare?: boolean;
       planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
       expect: {
         status?: SessionStatus;
@@ -44,6 +45,7 @@ export type Case =
         changedLayersLast?: string[];
         finalLayers?: string[];
         painterImagesLast?: string[];
+        comparisonLast?: string;
       };
     }
   | {

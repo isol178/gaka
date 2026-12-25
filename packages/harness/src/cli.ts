@@ -60,6 +60,7 @@ const { values, positionals } = parseArgs({
     note: { type: "string" },
     style: { type: "string" },
     "no-style": { type: "boolean", default: false },
+    "no-compare": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
   },
 });
@@ -147,6 +148,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--max-layers N] [--max-ops N]  (no limit by default)\n" +
       '       [--from runs/<time>/iter-NN.json [--note "<instruction>"]]  (--brief is optional with --from)\n' +
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
+      "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--approve-plan]  (with --planner: show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -307,6 +309,7 @@ try {
     ...(start ? { from: start.from } : {}),
     notes: noteInbox(outDir),
     ...(style ? { style } : {}),
+    compare: !values["no-compare"],
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {

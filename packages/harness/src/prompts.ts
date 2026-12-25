@@ -127,11 +127,26 @@ ${errors.map((e) => `- ${e}`).join("\n")}
 Fix these problems and reply with JSON only.`;
 }
 
+const TASTE = `Brush texture, roughness and smoothness are style choices: do not mark them down or ask to change them
+unless they conflict with the brief or the person's style memo.`;
+
 export const CRITIC_SYSTEM = `You are the Critic in a painting harness. Judge how well the painting fulfils the brief.
 Be strict: a score of 7 or more means a viewer would call it a finished, pleasing painting.
+${TASTE}
 Reply with exactly one JSON object:
 {"score": 0-10, "done": boolean, "fixes": [{"layer": "<layer id, or a new id for something that needs its own layer>", "instruction": "<concrete change>"}] (at most 3, most important first),
  "focus": {"x","y","w","h"} (optional: a region you want to inspect at high resolution next time)}`;
+
+export const COMPARE_SYSTEM = `You are the Critic in a painting harness. You are shown two versions of a painting of the same brief.
+Say which one fulfils the brief better.
+${TASTE}
+Reply with exactly one JSON object:
+{"better": "first" | "second" | "same", "reason": "<one sentence>"}`;
+
+export function comparePrompt(brief: string): string {
+  return `Brief: ${brief}
+The first image is the first version and the second image is the second version.`;
+}
 
 export function criticPrompt(input: {
   brief: string;

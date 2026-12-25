@@ -130,18 +130,29 @@ $<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
   })();
 });
 
+const COMPARED_LABEL = {
+  better: "良くなった",
+  worse: "悪くなった",
+  tie: "引き分け",
+  failed: "比較できず",
+} as const;
+
 function showProgress(p: Progress): void {
   showNotes(p);
   $("brief").textContent = p.brief;
   const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";
   $("phase").textContent = `${step}${PHASE_LABEL[p.phase]}${p.error ? `: ${p.error}` : ""}`;
-  $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}` : "";
+  const last = p.comparisons?.at(-1);
+  const compared = last ? `（前の版との比較: ${COMPARED_LABEL[last]}）` : "";
+  $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}${compared}` : "";
   const strip = $("iterations");
   while (strip.children.length < p.scores.length) {
     const n = strip.children.length + 1;
     const img = document.createElement("img");
     img.src = `run/iter-${String(n).padStart(2, "0")}.png`;
-    img.alt = `反復 ${n}（${p.scores[n - 1]} 点）`;
+    const verdict = p.comparisons?.[n - 1];
+    const compared = verdict ? `、前の版より: ${COMPARED_LABEL[verdict]}` : "";
+    img.alt = `反復 ${n}（${p.scores[n - 1]} 点${compared}）`;
     img.title = img.alt;
     strip.append(img);
   }
