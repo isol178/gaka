@@ -42,7 +42,11 @@ the words first, and keep it calm enough to read them. A title can have characte
 "paint" inside the letters that matches the picture, a little variation in "letters". Keep small text plain.
 Give foliage, clouds, mist, shadows and light a soft edge with "feather", on the fills and glazes as well as
 the strokes; keep hard edges for things that have them, such as books or buildings. Feather does
-not hide a rectangle: outline a tree crown or a cloud with several overlapping polygon regions. Use scatter
+not hide a rectangle: outline a tree crown or a cloud with several overlapping regions with "smooth" outlines.
+Give round things an ellipse or a "smooth" polygon, never a few straight sides, and show their form with strokes
+whose "dir" is "outline": light ones in a region on the lit side, dark ones in a region on the shaded side (over a
+whole circle they look like a target). For cloth, paint each fold as a narrow "smooth" region of its own,
+light on one side and dark on the other, with "outline" strokes along it. Use scatter
 for many small things whose shape matters, such as leaves, petals or birds, and draw that shape
 recognizably; do not place them one by one.
 
@@ -327,7 +331,7 @@ const plannerSystem = (
 ) => `You are the Planner in a painting harness. You do not paint. You decide the composition,
 the palette, the layers (back to front, as many as the painting needs) and the criteria for calling the painting finished.
 A Painter then paints with your plan in a small DSL: flat or gradient fills, translucent glazes,
-brush strokes, noise texture, each limited to a rectangular or polygon region given as 0..1 ratios,
+brush strokes, noise texture, each limited to a rectangle, an ellipse, or a polygon with straight or smooth sides, given as 0..1 ratios,
 and words set inside a rectangle in a sans, serif, heavy (very thick) or hand (handwritten) font, whose letters
 can be painted with those same tools and vary in size, tilt and height.
 Keep the plan achievable with those tools, and make each criterion something a Critic can check by looking.
