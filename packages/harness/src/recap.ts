@@ -14,11 +14,15 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
+import { type ModelRecord, recordCostUsd } from "./usage.ts";
 
 export interface RecapOptions {
-  /** Profile ids per role, when known (gaka paint knows them; an old session.json does not). */
+  /**
+   * Profile ids per role. Without it, the record's own models are used; a session.json from before
+   * they were kept has none.
+   */
   models?: { planner?: string; painter: string; critic: string };
-  /** Total spend in USD, computed by the caller from the capability profiles. */
+  /** Total spend in USD. Without it, worked out at the prices the record kept, if any. */
   costUsd?: number;
   /** The error message when the session aborted. */
   error?: string;
@@ -40,6 +44,22 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
+
+/** A role's model as the recap names it: the profile, and the provider's name when it differs. */
+function modelName(m: ModelRecord): string {
+  return m.model === m.profile ? m.profile : `${m.profile}（${m.model}）`;
+}
+
+/** The profile ids per role that the record kept, for a recap without them in its options. */
+function keptModels(record: SessionRecord): RecapOptions["models"] {
+  const kept = record.models;
+  if (kept === undefined) return undefined;
+  return {
+    ...(kept.planner !== undefined ? { planner: modelName(kept.planner) } : {}),
+    painter: modelName(kept.painter),
+    critic: modelName(kept.critic),
+  };
+}
 
 /** Image file written by runSession for an iteration. */
 export function iterationImage(index: number): string {
@@ -121,8 +141,9 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     `- 観察条件: ${record.observation}`,
   );
   if (record.style) out.push(`- 画風メモ: \`${record.style.source}\``);
-  if (opts.models) {
-    const m = opts.models;
+  const models = opts.models ?? keptModels(record);
+  if (models) {
+    const m = models;
     out.push(
       `- モデル: ${m.planner ? `Planner ${m.planner} / ` : ""}Painter ${m.painter} / Critic ${m.critic}`,
     );
@@ -295,6 +316,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push(`| ${label} | ${u.inputTokens} | ${u.outputTokens} | ${u.imageTokens} |`);
   }
   out.push("");
-  if (opts.costUsd !== undefined) out.push(`費用: $${opts.costUsd.toFixed(4)}`, "");
+  const cost = opts.costUsd ?? recordCostUsd(record);
+  if (cost !== undefined) out.push(`費用: $${cost.toFixed(4)}`, "");
   return out.join("\n");
 }

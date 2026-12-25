@@ -69,6 +69,13 @@ import {
 import { baseOf, fixesOf, pickedBase, type Version, type VersionQuestion } from "./rewind.ts";
 import { partialPainting } from "./stream.ts";
 import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
+import {
+  type CallPurpose,
+  type CallRecord,
+  modelRecord,
+  type Role,
+  type RunModels,
+} from "./usage.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -221,9 +228,18 @@ export type SessionEvent =
       observation: ObservationCondition;
       /** Set when the run branches from an earlier run's iteration. */
       parent?: ParentRef;
+      /** The model of each role, with the price the spend is worked out at. */
+      models: RunModels;
+      /** The spending limit, when there is one. */
+      budgetUsd?: number;
     }
   | { type: "planning" }
   | { type: "planned"; plan: Plan }
+  /**
+   * A model replied, and the reply was added to the usage. Sent before the reply is checked, so a
+   * reply that is asked again counts too. `spentUsd` is the spend so far at the profile prices.
+   */
+  | { type: "usage"; call: CallRecord; spentUsd: number }
   /** A person approved, turned down or asked to change the plan. */
   | { type: "plan_review"; review: PlanReview }
   /** The Painter has been asked for iteration `iteration`. */
@@ -314,6 +330,13 @@ export interface SessionRecord {
   planReviews?: PlanReview[];
   iterations: IterationRecord[];
   usage: { planner: Usage; painter: Usage; critic: Usage };
+  /** Each role's model and its price at the time. Absent in records from before it was kept. */
+  models?: RunModels;
+  /**
+   * Every reply, in the order it came back; per role they add up to `usage`. Absent in records
+   * from before it was kept.
+   */
+  calls?: CallRecord[];
   finalPainting?: Painting;
   finalScore?: number;
   /** The version a person picked as finished, when they were asked. Absent: the last one. */
@@ -366,7 +389,8 @@ async function callWithRetry<T>(
   req: ModelRequest,
   parse: (text: string) => Parsed<T>,
   maxRetries: number,
-  onUsage: (u: Usage) => void,
+  /** Called with what each reply used and its attempt number, before the reply is checked. */
+  onUsage: (u: Usage, attempt: number) => void,
   /** Called with the reply so far while a streaming adapter sends it, and the attempt number. */
   onPartial?: (soFar: string, attempt: number) => void,
   /** Asked before each retry, with what the last reply used: whether the budget allows another. */
@@ -407,7 +431,7 @@ async function callWithRetry<T>(
       rejected.push([`the call failed: ${err instanceof Error ? err.message : String(err)}`]);
       return { ...usable, attempts: attempt, rejected };
     }
-    onUsage(res.usage);
+    onUsage(res.usage, attempt);
     if (res.stopReason === "refusal") return giveUp("refused", attempt);
     const parsed: Parsed<T> =
       res.stopReason === "max_tokens"
@@ -531,6 +555,13 @@ export function isLargeChange(painting: Painting, fixes: Critique["fixes"]): str
   if (added.length > 0) reasons.push(`新しいレイヤーを足す修正（${added.join(", ")}）`);
   return reasons;
 }
+
+/** Adds a reply's usage to the record, for a role and a purpose: the one place usage is counted. */
+type Charge = (
+  role: Role,
+  purpose: CallPurpose,
+  iteration?: number,
+) => (u: Usage, attempt: number) => void;
 
 /** Spend so far in USD, from each role's profile pricing. */
 function spentUsd(cfg: SessionConfig, usage: SessionRecord["usage"]): number {
@@ -728,6 +759,7 @@ async function reviewPlan(
   first: Plan,
   record: SessionRecord,
   emit: (event: SessionEvent) => void,
+  charge: Charge,
 ): Promise<Plan | undefined> {
   const review = cfg.reviewPlan;
   if (review === undefined) return first;
@@ -761,9 +793,7 @@ async function reviewPlan(
       },
       parsePlanResult(cfg.limits),
       cfg.maxRetries,
-      (u) => {
-        record.usage.planner = addUsage(record.usage.planner, u);
-      },
+      charge("planner", "plan"),
       undefined,
       retryWithinBudget(cfg, record, planner),
     );
@@ -797,6 +827,8 @@ async function compareVersions(
   current: ImageInput,
   /** What a person asked for while the painting was being made. */
   requests: string[],
+  /** Counts the usage of each reply as the comparison of this iteration. */
+  onUsage: (u: Usage, attempt: number) => void,
 ): Promise<Comparison | undefined> {
   const cost = (im: ImageInput) => estimateImageTokens(cfg.critic.profile, im.png);
   if (cost(previous) + cost(current) > cfg.imageTokenBudget) return undefined;
@@ -811,9 +843,7 @@ async function compareVersions(
       },
       parseVote(first),
       cfg.maxRetries,
-      (u) => {
-        record.usage.critic = addUsage(record.usage.critic, u);
-      },
+      onUsage,
       undefined,
       retryWithinBudget(cfg, record, cfg.critic),
     );
@@ -895,6 +925,12 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   }
   // A painting may get text at any time. Without the fonts that would throw after a paid reply.
   registerFonts();
+  const models: RunModels = {
+    ...(cfg.planner !== undefined ? { planner: modelRecord(cfg.planner.profile) } : {}),
+    painter: modelRecord(cfg.painter.profile),
+    critic: modelRecord(cfg.critic.profile),
+  };
+  const calls: CallRecord[] = [];
   const record: SessionRecord = {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",
@@ -902,6 +938,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     plannerAttempts: 0,
     iterations: [],
     usage: { planner: ZERO_USAGE, painter: ZERO_USAGE, critic: ZERO_USAGE },
+    models,
+    calls,
   };
   if (cfg.style !== undefined) record.style = cfg.style;
   if (from?.parent !== undefined) {
@@ -916,12 +954,26 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       process.emitWarning(`gaka: session event listener failed: ${String(err)}`);
     }
   };
+  const charge: Charge = (role, purpose, iteration) => (u, attempt) => {
+    record.usage[role] = addUsage(record.usage[role], u);
+    const call: CallRecord = {
+      role,
+      purpose,
+      ...(iteration !== undefined ? { iteration } : {}),
+      attempt,
+      usage: u,
+    };
+    calls.push(call);
+    emit({ type: "usage", call, spentUsd: spentUsd(cfg, record.usage) });
+  };
   emit({
     type: "start",
     brief: cfg.brief,
     maxIterations: cfg.maxIterations,
     observation: record.observation,
     ...(record.parent !== undefined ? { parent: record.parent } : {}),
+    models,
+    ...(cfg.limits?.budgetUsd !== undefined ? { budgetUsd: cfg.limits.budgetUsd } : {}),
   });
 
   /** The newest painting, also when the Critic has not judged it yet. */
@@ -1022,9 +1074,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         },
         parsePlanResult(cfg.limits),
         cfg.maxRetries,
-        (u) => {
-          record.usage.planner = addUsage(record.usage.planner, u);
-        },
+        charge("planner", "plan"),
         undefined,
         retryWithinBudget(cfg, record, cfg.planner),
       );
@@ -1038,7 +1088,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           writeFileSync(join(cfg.outDir, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
       }
       if (plan !== undefined && cfg.reviewPlan !== undefined) {
-        plan = await reviewPlan(cfg, cfg.planner, plan, record, emit);
+        plan = await reviewPlan(cfg, cfg.planner, plan, record, emit, charge);
       }
     }
     // A planner that refused or never produced a valid plan, or a plan the person turned down,
@@ -1109,7 +1159,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.imageTokenBudget,
       );
       emit({ type: "defining", iteration: newest + 1 });
-      let calls = 0;
+      let replies = 0;
+      const chargeDefinition = charge("planner", "requirements", newest + 1);
       const ask = callWithRetry(
         planner,
         {
@@ -1154,9 +1205,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         },
         parseDefinition({ ...agenda, lastNumber: requirementCount }),
         cfg.maxRetries,
-        (u) => {
-          calls++;
-          record.usage.planner = addUsage(record.usage.planner, u);
+        (u, attempt) => {
+          replies++;
+          chargeDefinition(u, attempt);
         },
         undefined,
         retryWithinBudget(cfg, record, planner),
@@ -1167,7 +1218,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       } catch (err) {
         // A provider that is down for the Planner must not end a run that can go on without it.
         const error = err instanceof Error ? err.message : String(err);
-        return { definition: { failed: "error", error, attempts: calls + 1, rejected: [] } };
+        return { definition: { failed: "error", error, attempts: replies + 1, rejected: [] } };
       }
       if (reply.failed === "budget") return "budget";
       const { attempts, rejected } = reply;
@@ -1354,9 +1405,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           ? parseFullPainting(cfg.canvas, plan, cfg.limits)
           : parseRevision(base.painting, plan, cfg.limits),
         cfg.maxRetries,
-        (u) => {
-          record.usage.painter = addUsage(record.usage.painter, u);
-        },
+        charge("painter", "paint", i),
         onPartial,
         retryWithinBudget(cfg, record, cfg.painter),
       );
@@ -1411,9 +1460,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         criticReq,
         parseCritiqueResult(requirements, askComposition),
         cfg.maxRetries,
-        (u) => {
-          record.usage.critic = addUsage(record.usage.critic, u);
-        },
+        charge("critic", "critique", i),
         undefined,
         retryWithinBudget(cfg, record, cfg.critic),
       );
@@ -1426,7 +1473,14 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.compare && base?.view !== undefined && currentView !== undefined
           ? rendered.pixelHash === base.pixelHash
             ? { verdict: "tie", votes: [] }
-            : await compareVersions(cfg, record, base.view, currentView, requests)
+            : await compareVersions(
+                cfg,
+                record,
+                base.view,
+                currentView,
+                requests,
+                charge("critic", "compare", i),
+              )
           : undefined;
 
       const critique = critiqued.value;

@@ -55,7 +55,8 @@ describe("session events", () => {
     const events: SessionEvent[] = [];
     const record = await runSession(plannedConfig({ onEvent: (e) => events.push(e) }));
 
-    expect(events.map((e) => e.type)).toEqual([
+    // Usage events come with every reply; the tests in usage.test.ts follow them.
+    expect(events.filter((e) => e.type !== "usage").map((e) => e.type)).toEqual([
       "start",
       "planning",
       "planned",
@@ -143,6 +144,9 @@ describe("progressWriter", () => {
       scores: [6, 8],
       changed: ["mountains"],
       lastIterationImage: "iter-02.png",
+      models: record.models,
+      calls: record.calls,
+      spentUsd: 0,
     });
     expect(record.iterations).toHaveLength(2);
     expect(

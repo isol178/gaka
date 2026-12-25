@@ -11,6 +11,7 @@ import { iterationImage } from "./recap.ts";
 import type { Check, Definition } from "./requirements.ts";
 import { isRewound, versionName } from "./rewind.ts";
 import type { ParentRef, SessionEvent, SessionStatus } from "./session.ts";
+import type { CallRecord, RunModels } from "./usage.ts";
 
 export type ProgressPhase =
   | "starting"
@@ -55,6 +56,17 @@ export interface Progress {
   error?: string;
   /** Notes from a person that have gone to the Painter, with the iteration that used them. */
   notesUsed?: ({ iteration: number } & PersonNote)[];
+  /** The model of each role and its price. Absent in progress written before it was kept. */
+  models?: RunModels;
+  /** Every reply so far, in the order it came back. Updated as each call ends. */
+  calls?: CallRecord[];
+  /**
+   * The spend so far in USD at the prices in `models`. An estimate of what was recorded: a call
+   * that failed has no usage to count.
+   */
+  spentUsd?: number;
+  /** The spending limit, when there is one. */
+  budgetUsd?: number;
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -98,6 +110,14 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         state.brief = event.brief;
         state.maxIterations = event.maxIterations;
         if (event.parent !== undefined) state.parent = event.parent;
+        state.models = event.models;
+        if (event.budgetUsd !== undefined) state.budgetUsd = event.budgetUsd;
+        state.calls = [];
+        state.spentUsd = 0;
+        break;
+      case "usage":
+        state.calls = [...(state.calls ?? []), event.call];
+        state.spentUsd = Number(event.spentUsd.toFixed(6));
         break;
       case "planning":
         state.phase = "planning";
@@ -223,6 +243,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
     case "stroke":
     case "painted":
     case "choosing_final":
+    case "usage":
       return undefined;
     case "planning":
       return "計画を立てています…";
