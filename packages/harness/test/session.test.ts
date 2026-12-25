@@ -210,6 +210,32 @@ describe("what the Painter sees", () => {
 });
 
 describe("dropUnusedRegions", () => {
+  it("keeps a region that only paint inside letters uses", () => {
+    const box = { x: 0, y: 0, w: 1, h: 1 };
+    const cleaned = dropUnusedRegions({
+      version: "0.1",
+      canvas: CANVAS,
+      regions: { frame: box, half: { ...box, h: 0.5 }, spare: box },
+      layers: [
+        {
+          id: "title",
+          ops: [
+            {
+              op: "text",
+              text: "秋",
+              font: "sans",
+              size: 0.2,
+              color: "#000000",
+              region: "frame",
+              paint: [{ op: "fill", color: "#0000ff", region: "half" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(Object.keys(cleaned.regions ?? {})).toEqual(["frame", "half"]);
+  });
+
   it("leaves the picture as it was", async () => {
     const { record } = await run("B");
     const painting = record.finalPainting;

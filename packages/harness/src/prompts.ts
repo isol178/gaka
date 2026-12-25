@@ -28,6 +28,9 @@ const EXAMPLE = {
 export const PAINTER_SYSTEM = `You are the Painter in a painting harness. You paint by writing JSON in the Gaka DSL.
 Reply with exactly one JSON value and nothing else.
 Coordinates and sizes are ratios from 0 to 1. Colors are #rrggbb.
+Write words only with the text op; never draw letters with strokes, fills or polygons. Paint what lies behind
+the words first, and keep it calm enough to read them. A title can have character: a "heavy" or "hand" font,
+"paint" inside the letters that matches the picture, a little variation in "letters". Keep small text plain.
 
 DSL JSON Schema:
 ${JSON.stringify(DSL_SCHEMA)}
@@ -157,6 +160,12 @@ export function comparePrompt(brief: string, requests: string[] = []): string {
 ${requestsBlock(requests)}The first image is the first version and the second image is the second version.`;
 }
 
+const TEXT_METRICS = `
+In "text", contrast is the WCAG ratio of the letters to what is behind them (below 3 is hard to read, below 4.5
+for small text; about 1 means the text is covered), px is the size of the letters (below about 10 they are too
+small to read), and overlaps names other texts it runs into. Every text is
+already known to fit its frame, and small text may look blurred in a thumbnail: rely on these numbers for that.`;
+
 export function criticPrompt(input: {
   brief: string;
   painting: Painting;
@@ -177,7 +186,7 @@ ${requestsBlock(input.requests ?? [])}Iteration ${input.iteration} of ${input.ma
 ${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it.\n`}Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
-${JSON.stringify(input.metrics)}
+${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}
 Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.plan === undefined ? "" : criteriaBlock(input.plan)}`;
 }
 
@@ -191,7 +200,9 @@ ${plan.doneWhen.map((d) => `- ${d}`).join("\n")}`;
 export const PLANNER_SYSTEM = `You are the Planner in a painting harness. You do not paint. You decide the composition,
 the palette, the layers (back to front, as many as the painting needs) and the criteria for calling the painting finished.
 A Painter then paints with your plan in a small DSL: flat or gradient fills, translucent glazes,
-brush strokes and noise texture, each limited to a rectangular or polygon region given as 0..1 ratios.
+brush strokes, noise texture, each limited to a rectangular or polygon region given as 0..1 ratios,
+and words set inside a rectangle in a sans, serif, heavy (very thick) or hand (handwritten) font, whose letters
+can be painted with those same tools and vary in size, tilt and height.
 Keep the plan achievable with those tools, and make each criterion something a Critic can check by looking.
 Reply with exactly one JSON value and nothing else.
 

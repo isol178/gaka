@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { extractJson, type Layer, type Painting, validatePainting } from "@gaka/dsl";
-import { renderPainting } from "@gaka/renderer/node";
+import { extractJson, type Layer, type Op, type Painting, validatePainting } from "@gaka/dsl";
+import { registerFonts, renderPainting, textErrors, textReport } from "@gaka/renderer/node";
 import { type Comparison, type ComparisonVote, parseVote, verdictOf } from "./compare.ts";
 import { type Critique, parseCritique } from "./critique.ts";
 import {
@@ -325,7 +325,11 @@ async function callWithRetry<T>(
   return { failed: "invalid_output", attempts: maxRetries + 1, rejected };
 }
 
-const opCount = (p: Painting): number => p.layers.reduce((n, l) => n + l.ops.length, 0);
+/** Every op of a painting, with the ones painted inside letters. */
+const allOps = (p: Painting): Op[] =>
+  p.layers.flatMap((l) => l.ops.flatMap((o) => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
+
+const opCount = (p: Painting): number => allOps(p).length;
 
 /**
  * The limits a change to `painting` is held to. A branch can start from a painting that is already
@@ -373,7 +377,9 @@ function parseFullPainting(canvas: Painting["canvas"], plan?: Plan, size?: SizeL
     const tooBig = sizeErrors(r.painting, size);
     if (tooBig.length > 0) return { ok: false, errors: tooBig };
     // The harness owns the canvas (size + seed) so runs stay reproducible and comparable.
-    return { ok: true, value: { ...r.painting, canvas } };
+    const painting = { ...r.painting, canvas };
+    const badText = textErrors(painting);
+    return badText.length > 0 ? { ok: false, errors: badText } : { ok: true, value: painting };
   };
 }
 
@@ -487,7 +493,7 @@ export function addRegions(
  */
 export function dropUnusedRegions(painting: Painting): Painting {
   if (painting.regions === undefined) return painting;
-  const used = new Set(painting.layers.flatMap((l) => l.ops.map((o) => o.region)));
+  const used = new Set(allOps(painting).map((o) => o.region));
   const regions = Object.fromEntries(
     Object.entries(painting.regions).filter(([name]) => used.has(name)),
   );
@@ -577,7 +583,10 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
     if (order !== undefined && !isDeepStrictEqual(order, ids)) {
       errors.push(`/order: must list each of these layers once: ${JSON.stringify(ids)}`);
     }
-    errors.push(...sizeErrors(r.painting, size, current));
+    errors.push(
+      ...sizeErrors(r.painting, size, current),
+      ...numberedAsInReply(textErrors(next), next, layers),
+    );
     if (errors.length > 0) return { ok: false, errors };
     return { ok: true, value: dropUnusedRegions(r.painting) };
   };
@@ -721,6 +730,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   if (from !== undefined && from.critique === undefined && from.note === undefined) {
     throw new Error("runSession: from needs a critique or a note to say what to change first");
   }
+  // A painting may get text at any time. Without the fonts that would throw after a paid reply.
+  registerFonts();
   const record: SessionRecord = {
     brief: cfg.brief,
     observation: cfg.critic.profile.vision ? cfg.observation : "numeric",
@@ -908,6 +919,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
       });
+      const texts = textReport(painting);
+      if (texts.length > 0) obs.metrics.text = texts;
 
       const criticReq: ModelRequest = {
         system: CRITIC_SYSTEM,

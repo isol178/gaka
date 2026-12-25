@@ -51,7 +51,19 @@ function semanticErrors(p: Painting): string[] {
     layer.ops.forEach((op, oi) => {
       if (op.region !== undefined && !regions.has(op.region)) {
         errors.push(`/layers/${li}/ops/${oi}/region: unknown region '${op.region}'`);
+      } else if (op.op === "text" && "points" in (p.regions?.[op.region] ?? {})) {
+        errors.push(
+          `/layers/${li}/ops/${oi}/region: text needs a rectangular region; '${op.region}' is a polygon`,
+        );
       }
+      if (op.op !== "text") return;
+      op.paint?.forEach((inner, pi) => {
+        if (inner.region !== undefined && !regions.has(inner.region)) {
+          errors.push(
+            `/layers/${li}/ops/${oi}/paint/${pi}/region: unknown region '${inner.region}'`,
+          );
+        }
+      });
     });
   });
   return errors;

@@ -13,7 +13,9 @@ corepack enable
 pnpm bootstrap
 ```
 
-`pnpm bootstrap` は `pnpm install`、`uv sync --project observer`、`lefthook install` を順に実行する。
+`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
+
+`pnpm fonts` は、文字の描画に使う4つのフォント（約16MB）を `packages/renderer/fonts/` に取得する。リポジトリに入れると履歴が重くなるので、git の対象から外している。取得元の版とハッシュ値は `scripts/fetch-fonts.ts` に固定してあり、違うファイルなら止まる。フォントがないまま文字を描こうとすると、OS のフォントで代用せずにエラーにする。
 
 ## よく使うコマンド
 
@@ -23,6 +25,7 @@ pnpm bootstrap
 | `pnpm check:fast` | Biome、tsc、Ruff だけ |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | TypeScript のテスト |
 | `pnpm py:test` / `pnpm py:lint` / `pnpm py:typecheck` | Python（observer）の検査 |
+| `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
 | `pnpm eval:live --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |

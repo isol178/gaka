@@ -246,6 +246,26 @@
       "expect": { "status": "done", "iterations": 2, "comparisonLast": "none" }
     },
     {
+      "id": "text-too-large-for-its-frame-is-rejected",
+      "kind": "replay-session",
+      "brief": "秋の古本市のポスター",
+      "cassette": "evals/cassettes/poster-text-overflow.json",
+      "condition": "B",
+      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "maxRetries": 0,
+      "expect": { "status": "invalid_output", "iterations": 0 }
+    },
+    {
+      "id": "text-is-set-after-a-retry-at-a-smaller-size",
+      "kind": "replay-session",
+      "brief": "秋の古本市のポスター",
+      "cassette": "evals/cassettes/poster-text-overflow.json",
+      "condition": "B",
+      "canvas": { "width": 360, "height": 480, "seed": 11 },
+      "maxRetries": 1,
+      "expect": { "status": "done", "iterations": 1, "finalLayers": ["background", "text"] }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",
