@@ -30,6 +30,7 @@ export type Case =
       note?: string;
       notes?: (string | { text?: string; base?: number; before?: number })[];
       chosenVersions?: number[];
+      requirements?: boolean;
       style?: string;
       maxLayers?: number;
       maxOps?: number;
@@ -49,6 +50,8 @@ export type Case =
         painterImagesLast?: string[];
         comparisonLast?: string;
         bases?: (number | null)[];
+        requirements?: (string[] | "none" | "failed")[];
+        openFindingsLast?: string[];
         finalIteration?: number | null;
         notesLast?: string[];
       };

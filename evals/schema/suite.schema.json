@@ -126,6 +126,10 @@
           },
           "description": "Notes a person sends during the run, like gaka note. A plain string reaches the first revision."
         },
+        "requirements": {
+          "type": "boolean",
+          "description": "Ask the Planner for requirements before each revision, like gaka paint. The planner turns then hold one reply per revision after the plan. Off when omitted."
+        },
         "chosenVersions": {
           "type": "array",
           "items": { "type": "integer", "minimum": 0 },
@@ -205,10 +209,25 @@
               "enum": ["better", "worse", "tie", "failed", "none"],
               "description": "How the last iteration compared with the version before it; none when they were not compared."
             },
+            "requirements": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  { "type": "array", "items": { "type": "string" } },
+                  { "enum": ["none", "failed"] }
+                ]
+              },
+              "description": "Ids of the requirements each iteration was painted to meet; none when the Planner was not asked, failed when it gave no usable answer."
+            },
+            "openFindingsLast": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Ids of the findings the Planner decided on before the last iteration."
+            },
             "bases": {
               "type": "array",
               "items": { "type": ["integer", "null"] },
-              "description": "The version picked as each iteration's starting point; null when nobody picked one."
+              "description": "The version a person or the Planner picked as each iteration's starting point; null when nobody picked one."
             },
             "finalIteration": {
               "type": ["integer", "null"],

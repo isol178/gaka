@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Requirements",
+  "description": "The Planner's output before a revision: which version to paint from, what the findings really ask for, and the checkable requirements the next version must meet. It says what must hold, never how to paint it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["needs", "requirements", "keep", "triage"],
+  "properties": {
+    "base": {
+      "description": "The version to paint from. Needed only when both are offered.",
+      "enum": ["current", "previous"]
+    },
+    "baseReason": { "type": "string", "maxLength": 400 },
+    "needs": {
+      "description": "What is really wanted behind the findings. Findings with one cause share one need.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "need", "from"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^n[0-9]+$" },
+          "need": { "type": "string", "minLength": 1, "maxLength": 400 },
+          "from": {
+            "description": "Ids of the findings it comes from.",
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["need", "priority", "statement", "check", "layers"],
+        "properties": {
+          "id": {
+            "description": "Only to carry on an open requirement (r1, r2, ...); left out for a new one.",
+            "type": "string"
+          },
+          "need": { "type": "string" },
+          "priority": { "enum": ["must", "should"] },
+          "statement": {
+            "description": "What must hold in the painting, not how to paint it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "check": {
+            "description": "How to tell by looking, or from the metrics.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "layers": {
+            "description": "Layers that will probably change. A hint, not a limit.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$" }
+          }
+        }
+      }
+    },
+    "keep": {
+      "description": "What already works and must not get worse.",
+      "type": "array",
+      "maxItems": 5,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "triage": {
+      "description": "One decision for every finding.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["finding", "decision"],
+        "properties": {
+          "finding": { "type": "string" },
+          "decision": { "enum": ["adopt", "defer", "reject"] },
+          "reason": { "type": "string", "maxLength": 400 }
+        }
+      }
+    }
+  }
+}

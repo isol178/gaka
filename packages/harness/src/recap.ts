@@ -3,6 +3,8 @@
 import type { Painting } from "@gaka/dsl";
 import type { LineageStep } from "./branch.ts";
 import { COMPARISON_LABEL } from "./compare.ts";
+import { CHECK_LABEL } from "./labels.ts";
+import { requirementLine } from "./requirements.ts";
 import { baseOf, isRewound, versionName } from "./rewind.ts";
 import {
   changedLayers,
@@ -53,6 +55,40 @@ function nextStep(it: IterationRecord): string {
   if (it.critique.done) return "完成";
   if (it.critique.fixes.length === 0) return "—";
   return it.critique.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ");
+}
+
+/** How findings became requirements and how those went, revision by revision. */
+function requirementLines(iterations: IterationRecord[]): string[] {
+  const out: string[] = [];
+  for (const it of iterations) {
+    const d = it.definition;
+    if (d === undefined) continue;
+    if (out.length === 0) out.push("## 指摘と要件", "");
+    out.push(`### 反復 ${it.index}`, "");
+    if ("failed" in d) {
+      const why = d.failed === "refused" ? "応答を拒否した" : "使える応答を返さなかった";
+      out.push(`Planner が${why}ので、Critic の指示をそのまま Painter に渡した。`, "");
+      continue;
+    }
+    const textOf = (id: string) => cell(d.findings.find((f) => f.id === id)?.text ?? "");
+    for (const n of d.needs) {
+      out.push(`- 要求: ${cell(n.need)}`);
+      for (const id of n.from) out.push(`  - 指摘 ${id}: ${textOf(id)}`);
+      for (const r of d.requirements.filter((x) => x.need === n.id)) {
+        const c = it.critique.checks?.find((x) => x.id === r.id);
+        const went = c === undefined ? "" : ` → ${CHECK_LABEL[c.result]}（${cell(c.evidence)}）`;
+        out.push(`  - 要件 ${cell(requirementLine(r))}${went}`);
+      }
+    }
+    if (d.keep.length > 0) out.push(`- 保つ点: ${cell(d.keep.join(" / "))}`);
+    for (const t of d.triage) {
+      if (t.decision === "adopt") continue;
+      const what = t.decision === "defer" ? "後回し" : "見送り";
+      out.push(`- ${what} ${t.finding}: ${textOf(t.finding)}（理由: ${cell(t.reason ?? "")}）`);
+    }
+    out.push("");
+  }
+  return out;
 }
 
 export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): string {
@@ -112,10 +148,11 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     for (const d of record.decisions) {
       const who =
         d.by === "auto" ? "自動で続行" : d.approved ? "続行（人が判断）" : "見送り（人が判断）";
-      const fixes = d.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / ");
-      out.push(
-        `- 反復 ${d.iteration} の前: ${who}。${cell(d.reasons.join("、"))}。指示: ${cell(fixes)}`,
-      );
+      const what =
+        d.requirements === undefined
+          ? `指示: ${cell(d.fixes.map((f) => `${f.layer}: ${f.instruction}`).join(" / "))}`
+          : `要件: ${cell(d.requirements.map(requirementLine).join(" / "))}`;
+      out.push(`- 反復 ${d.iteration} の前: ${who}。${cell(d.reasons.join("、"))}。${what}`);
     }
     out.push("");
   }
@@ -124,7 +161,13 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   if (rewound.length > 0) {
     out.push("## 前の版への巻き戻し", "");
     for (const it of rewound) {
-      out.push(`- 反復 ${it.index} は、${versionName(baseOf(it), "から描き直した")}（人が選択）`);
+      const d = it.definition;
+      const why = d !== undefined && !("failed" in d) ? d.baseReason : undefined;
+      const who =
+        it.baseBy === "planner"
+          ? `Planner が選択${why === undefined ? "" : `: ${cell(why)}`}`
+          : "人が選択";
+      out.push(`- 反復 ${it.index} は、${versionName(baseOf(it), "から描き直した")}（${who}）`);
     }
     out.push("");
   }
@@ -171,6 +214,8 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("");
   }
 
+  out.push(...requirementLines(iterations));
+
   if (iterations.length > 0) {
     out.push("## 反復ごと", "");
     out.push("| 反復 | 点数 | 描いたレイヤー | 再試行 | 見せた画像 | 次への指示 |");
@@ -183,7 +228,8 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
         (changedLayers(prev, it.painting).join(", ") || "なし") +
         (reorderedLayers(prev, it.painting) ? "（並べ替えあり）" : "") +
         (removed.length > 0 ? `（消した: ${removed.join(", ")}）` : "");
-      const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
+      const retries =
+        it.painterAttempts - 1 + (it.criticAttempts - 1) + ((it.definition?.attempts ?? 1) - 1);
       out.push(
         `| ${it.index} | ${it.critique.score} | ${cell(layers)} | ${retries} | ${cell(
           it.imagesShown.join(", "),
@@ -224,7 +270,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   ];
   for (const [label, key] of roles) {
     const u = record.usage[key];
-    if (key === "planner" && record.plannerAttempts === 0) continue;
+    if (key === "planner" && u.inputTokens + u.outputTokens === 0) continue;
     out.push(`| ${label} | ${u.inputTokens} | ${u.outputTokens} | ${u.imageTokens} |`);
   }
   out.push("");

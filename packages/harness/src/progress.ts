@@ -7,12 +7,14 @@ import type { Painting } from "@gaka/dsl";
 import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
 import type { PersonNote } from "./notes.ts";
 import { iterationImage } from "./recap.ts";
+import type { Check, Definition } from "./requirements.ts";
 import { isRewound, versionName } from "./rewind.ts";
 import type { ParentRef, SessionEvent, SessionStatus } from "./session.ts";
 
 export type ProgressPhase =
   | "starting"
   | "planning"
+  | "defining"
   | "painting"
   | "critiquing"
   | "choosing_final"
@@ -41,6 +43,11 @@ export interface Progress {
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
   lastIterationImage?: string;
+  /** The newest requirements the Planner set, and how they went once the Critic has checked them. */
+  requirements?: { iteration: number; checks?: Check[] } & Pick<
+    Definition,
+    "findings" | "needs" | "requirements" | "keep" | "triage"
+  >;
   /** Set once the session ended with an error. */
   error?: string;
   /** Notes from a person that have gone to the Painter, with the iteration that used them. */
@@ -92,6 +99,17 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
       case "planning":
         state.phase = "planning";
         break;
+      case "defining":
+        state.phase = "defining";
+        break;
+      case "defined":
+        if ("failed" in event.definition) delete state.requirements;
+        else {
+          const { findings, needs, requirements, keep, triage } = event.definition;
+          const { iteration } = event;
+          state.requirements = { iteration, findings, needs, requirements, keep, triage };
+        }
+        break;
       case "planned":
       case "plan_review":
         break;
@@ -122,6 +140,11 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         ];
         break;
       case "iteration":
+        if (
+          state.requirements?.iteration === event.iteration.index &&
+          event.iteration.critique.checks !== undefined
+        )
+          state.requirements.checks = event.iteration.critique.checks;
         state.scores = [...state.scores, event.iteration.critique.score];
         if (state.comparisons !== undefined || event.iteration.comparison !== undefined) {
           const earlier = state.comparisons ?? state.scores.slice(1).map(() => null);
@@ -194,6 +217,24 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       return undefined;
     case "planning":
       return "計画を立てています…";
+    case "defining":
+      return `反復 ${event.iteration} の前: 指摘を要件にまとめています…`;
+    case "defined": {
+      const d = event.definition;
+      const before = `反復 ${event.iteration} の前: `;
+      if ("failed" in d)
+        return `${before}Planner の要件を使えないので、Critic の指示をそのまま渡します`;
+      const later = d.triage.filter((t) => t.decision === "defer").length;
+      const dropped = d.triage.filter((t) => t.decision === "reject").length;
+      const rest = [
+        ...(later > 0 ? [`後回し ${later} 件`] : []),
+        ...(dropped > 0 ? [`見送り ${dropped} 件`] : []),
+      ];
+      return shorten(
+        `${before}要件 ${d.requirements.map((r) => `${r.id} ${r.statement}`).join(" / ")}${rest.length > 0 ? `（${rest.join("、")}）` : ""}`,
+        200,
+      );
+    }
     case "planned":
       return `計画: ${event.plan.layers.map((l) => l.id).join(", ")}`;
     case "plan_review": {
@@ -227,7 +268,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
     case "base":
       return event.base === event.iteration - 1
         ? undefined
-        : `${step(event.iteration)}: ${versionName(event.base, "に戻して描き直します")}`;
+        : `${step(event.iteration)}: ${versionName(event.base, "に戻して描き直します")}${event.by === "planner" ? "（Planner が選択）" : ""}`;
     case "base_missing":
       return `${step(event.iteration)}: ${versionName(event.base, "はないので、その指定は使いません")}`;
     case "decision": {

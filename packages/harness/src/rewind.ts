@@ -7,6 +7,7 @@ import type { Critique } from "./critique.ts";
 import type { ImageInput } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
 import type { Progress } from "./progress.ts";
+import type { Finding } from "./requirements.ts";
 
 /** A finished version, with everything a revision that starts from it needs. */
 export interface Version {
@@ -26,6 +27,14 @@ export interface Version {
    * own notes, not by requests that only led to versions it does not build on.
    */
   requests: string[];
+  /** Numeric observations, and the layers that changed, for the Planner. */
+  metrics?: Record<string, unknown> | undefined;
+  changed?: string[] | undefined;
+  /** The findings about this version, and those put off on the way to it. */
+  findings: Finding[];
+  deferred: Finding[];
+  /** Ids of the requirements it does not meet yet. */
+  open: string[];
 }
 
 /** The Critic's fixes a revision of this version carries out. */
@@ -58,7 +67,13 @@ export function pickedBase(
 }
 
 /** Phases of progress.json during which a run still reads notes. */
-const RUNNING = new Set<Progress["phase"]>(["starting", "planning", "painting", "critiquing"]);
+const RUNNING = new Set<Progress["phase"]>([
+  "starting",
+  "planning",
+  "defining",
+  "painting",
+  "critiquing",
+]);
 
 export function isRunning(phase: Progress["phase"] | undefined): boolean {
   return phase !== undefined && RUNNING.has(phase);
@@ -84,6 +99,8 @@ export interface VersionQuestion {
   reasons: string[];
   /** Every version that can be picked, oldest first. */
   versions: { index: number; score?: number }[];
+  /** Set when the choice can be left to the Planner. */
+  planner?: boolean;
 }
 
 /** A version's name for a person, with the words that follow it spaced as in the other messages. */
@@ -102,7 +119,7 @@ export function formatVersionQuestion(q: VersionQuestion): string {
     .join("\n");
   const ask =
     q.purpose === "revise"
-      ? `次はどの版から描き直しますか？ Enter で${versionName(q.iteration, "のまま続ける")}、b で${versionName(q.base, "に戻す")}、番号でほかの版を選ぶ: `
+      ? `次はどの版から描き直しますか？ Enter で${versionName(q.iteration, "のまま続ける")}、b で${versionName(q.base, "に戻す")}${q.planner ? "、p で Planner に任せる" : ""}、番号でほかの版を選ぶ: `
       : `どの版を完成としますか？ Enter で${versionName(q.iteration)}、b で${versionName(q.base)}、番号でほかの版を選ぶ: `;
   return [
     `${versionName(q.iteration, "は、")}${versionName(q.base, "より悪くなったと Critic が判断しました。")}`,
@@ -114,8 +131,12 @@ export function formatVersionQuestion(q: VersionQuestion): string {
 }
 
 /** Reads the answer. Undefined when it names no version, so the question is asked again. */
-export function parseVersionAnswer(answer: string, q: VersionQuestion): number | undefined {
+export function parseVersionAnswer(
+  answer: string,
+  q: VersionQuestion,
+): number | "planner" | undefined {
   const text = answer.trim();
+  if (q.planner && /^p$/i.test(text)) return "planner";
   if (text === "") return q.iteration;
   if (/^b$/i.test(text)) return q.base;
   if (!/^\d+$/.test(text)) return undefined;

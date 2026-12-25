@@ -209,18 +209,9 @@ describe("gaka paint --from", () => {
     expect(r.stderr).toContain("needs --from");
   });
 
-  it("refuses a Planner on a branch, since the earlier plan still holds", () => {
-    const r = cli(
-      "--from",
-      "x",
-      "--planner",
-      "scripted",
-      "--painter",
-      "scripted",
-      "--critic",
-      "scripted",
-    );
+  it("has no plan to approve on a branch, since the earlier plan still holds", () => {
+    const r = cli("--from", "x", "--approve-plan", "--painter", "scripted", "--critic", "scripted");
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("--planner");
+    expect(r.stderr).toContain("none to approve");
   });
 });

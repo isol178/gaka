@@ -486,6 +486,157 @@
         "finalIteration": 1,
         "minFinalScore": 6
       }
+    },
+    {
+      "id": "findings-share-one-need",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-merged.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]],
+        "openFindingsLast": ["critic-1", "critic-2"],
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
+      "id": "deferred-finding-comes-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-deferred.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1", "critic-3"]
+      }
+    },
+    {
+      "id": "undecided-finding-is-sent-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-gap.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]]
+      }
+    },
+    {
+      "id": "unusable-requirements-fall-back-to-the-critic",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-gap.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", "failed"],
+        "changedLayersLast": ["sky", "water"]
+      }
+    },
+    {
+      "id": "person-request-cannot-be-deferred",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-person.json",
+      "condition": "B",
+      "requirements": true,
+      "notes": ["Make the sky darker."],
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "requirements": ["none", ["r1", "r2"]],
+        "openFindingsLast": ["critic-1", "person-1"],
+        "notesLast": ["Make the sky darker."]
+      }
+    },
+    {
+      "id": "planner-goes-back-to-the-version-before",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-planner-goes-back.json",
+      "condition": "B",
+      "requirements": true,
+      "compare": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1"],
+        "changedLayersLast": ["water"]
+      }
+    },
+    {
+      "id": "person-pick-binds-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-person-goes-back.json",
+      "condition": "B",
+      "requirements": true,
+      "compare": true,
+      "chosenVersions": [1],
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "bases": [null, null, 1],
+        "requirements": ["none", ["r1"], ["r2"]],
+        "openFindingsLast": ["critic-1"]
+      }
+    },
+    {
+      "id": "unmet-requirement-reaches-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-unmet.json",
+      "condition": "B",
+      "requirements": true,
+      "expect": {
+        "status": "done",
+        "iterations": 3,
+        "requirements": ["none", ["r1"], ["r1"]],
+        "openFindingsLast": ["r1", "critic-2"]
+      }
+    },
+    {
+      "id": "done-with-an-unmet-must-is-sent-back",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-unmet.json",
+      "condition": "B",
+      "requirements": true,
+      "maxRetries": 0,
+      "expect": {
+        "status": "invalid_output",
+        "iterations": 1
+      }
+    },
+    {
+      "id": "budget-stops-before-the-planner",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/requirements-merged.json",
+      "condition": "B",
+      "requirements": true,
+      "painter": "scripted-priced",
+      "budgetUsd": 0.005,
+      "expect": {
+        "status": "budget",
+        "iterations": 1,
+        "planned": true
+      }
     }
   ]
 }

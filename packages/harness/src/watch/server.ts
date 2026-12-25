@@ -35,6 +35,10 @@ const PAGE_HTML = `<!doctype html>
   #iterations { display: flex; flex-wrap: wrap; gap: .5rem; }
   #iterations figure { margin: 0; width: 160px; }
   #iterations figcaption { color: #52606d; font-size: .85rem; margin: .25rem 0; }
+  #requirements { max-width: 1024px; }
+  #requirements h2 { font-size: 1rem; }
+  #requirements li { margin: .2rem 0; }
+  #requirements .from { color: #52606d; font-size: .9rem; }
   #iterations button { font: inherit; font-size: .85rem; }
   #iterations img { width: 160px; height: auto; box-shadow: 0 1px 6px rgb(0 0 0 / 15%); }
   #note-form { display: flex; gap: .5rem; margin: 1rem 0 .25rem; max-width: 1024px; }
@@ -58,6 +62,7 @@ const PAGE_HTML = `<!doctype html>
 <p id="note-status"></p>
 <ul id="notes"></ul>
 <div id="iterations"></div>
+<section id="requirements" hidden></section>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

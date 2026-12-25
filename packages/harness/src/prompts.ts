@@ -1,5 +1,12 @@
 import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
 import { PLAN_SCHEMA, type Plan } from "./plan.ts";
+import {
+  type Definition,
+  type Finding,
+  MAX_REQUIREMENTS,
+  REQUIREMENTS_SCHEMA,
+  type Requirement,
+} from "./requirements.ts";
 import type { SizeLimits } from "./session.ts";
 
 // Plain instructions + the schema + one small example: no model-specific prompt tricks (7.1).
@@ -94,6 +101,8 @@ export function painterRevisePrompt(
   size: SizeLimits = {},
   /** Whether the request carries an image of the current painting. */
   seesPainting = false,
+  /** What the Planner decided for this revision. It takes the place of the Critic's fixes. */
+  definition?: Definition,
 ): string {
   const critic =
     fixes.length === 0
@@ -104,11 +113,13 @@ ${fixes.map((f, i) => `${i + 1}. [${f.layer}] ${f.instruction}`).join("\n")}
 `;
   const named = [...new Set(fixes.map((f) => f.layer))].join(", ");
   const ask =
-    notes.length === 0
-      ? fixes.length === 0
-        ? "Rewrite the layers that most need work."
-        : `${critic}Address every fix in this one reply: rewrite all the layers they name (${named}).`
-      : `The person asks for ${notes.length === 1 ? "this change" : "these changes"} (they come first):
+    definition !== undefined
+      ? requirementsAsk(definition, notes)
+      : notes.length === 0
+        ? fixes.length === 0
+          ? "Rewrite the layers that most need work."
+          : `${critic}Address every fix in this one reply: rewrite all the layers they name (${named}).`
+        : `The person asks for ${notes.length === 1 ? "this change" : "these changes"} (they come first):
 ${notes.map((n, i) => `${i + 1}. ${n}`).join("\n")}
 
 ${critic}Rewrite every layer needed to carry out the person's request.`;
@@ -125,6 +136,40 @@ ${ask} Reply with one JSON object, using only the keys you need, in this order:
 - "regions": existing regions cannot change. When a shape itself is wrong (an outline, a hard edge), add a region
   under a new name and use it in the rewritten layers.
 ${sizeLine(size)}`;
+}
+
+/** The Painter's task when the Planner has set requirements: what must hold, not how to paint it. */
+function requirementsAsk(d: Definition, notes: string[]): string {
+  const needs = d.needs.map((n) => {
+    const lines = d.requirements
+      .filter((r) => r.need === n.id)
+      .map(
+        (r) =>
+          `- ${r.id} (${r.priority}): ${r.statement}\n  Check: ${r.check}${r.layers.length > 0 ? `\n  Layers that will probably change: ${r.layers.join(", ")}` : ""}`,
+      );
+    return `Need: ${n.need}\n${lines.join("\n")}`;
+  });
+  const adopted = d.findings.filter(
+    (f) =>
+      f.layer !== undefined && d.triage.some((t) => t.finding === f.id && t.decision === "adopt"),
+  );
+  return `${
+    notes.length === 0
+      ? ""
+      : `The person asks for this, in their own words (it comes before everything else):
+${notes.map((n, i) => `${i + 1}. ${n}`).join("\n")}
+
+`
+  }The Planner set these requirements for the next version:
+${needs.join("\n")}
+${d.keep.length === 0 ? "" : `Keep these as good as they are now:\n${d.keep.map((k) => `- ${k}`).join("\n")}\n`}${
+  adopted.length === 0
+    ? ""
+    : `The Critic's suggestions behind them (one possible way each, not orders):
+${adopted.map((f) => `- [${f.layer}] ${f.text}`).join("\n")}
+`
+}
+Decide yourself how to paint it. Meet every requirement in this one reply: rewrite all the layers that takes.`;
 }
 
 export function retryPrompt(previousPrompt: string, errors: string[]): string {
@@ -183,6 +228,8 @@ export function criticPrompt(input: {
   size?: SizeLimits;
   /** What a person asked for so far in this run. */
   requests?: string[];
+  /** What this version was meant to achieve; each one needs an answer in "checks". */
+  requirements?: Requirement[] | undefined;
 }): string {
   const layers = input.painting.layers.map((l) => `${l.id}: ${l.ops.map((o) => o.op).join(", ")}`);
   const limit = sizeLine(input.size ?? {});
@@ -192,7 +239,18 @@ ${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
 ${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}
-Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.plan === undefined ? "" : criteriaBlock(input.plan)}`;
+Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.plan === undefined ? "" : criteriaBlock(input.plan)}${requirementsBlock(input.requirements ?? [])}`;
+}
+
+function requirementsBlock(requirements: Requirement[]): string {
+  if (requirements.length === 0) return "";
+  return `
+This version was painted to meet these requirements:
+${requirements.map((r) => `- ${r.id} (${r.priority}): ${r.statement} Check: ${r.check}`).join("\n")}
+Look at each one first, and start your JSON object with one more key, "checks", that answers every id once:
+"checks": [{"id": "<id>", "result": "met" | "partly" | "unmet", "evidence": "<what you see>"}]
+"done" cannot be true while a "must" is not "met". Then judge the whole painting as usual: "fixes" are for whatever
+matters most now, also outside these requirements.`;
 }
 
 function criteriaBlock(plan: Plan): string {
@@ -240,4 +298,97 @@ The person read this plan before any painting and asks for this change:
 ${note}
 Rework the plan to follow the person's request, keeping what they did not ask to change.
 ${sizeLine(size)}Return the full plan JSON.`;
+}
+
+export const REQUIREMENTS_SYSTEM = `You are the Planner in a painting harness. A painting is being revised in rounds. You do not paint.
+Before each round you turn findings into requirements, the way an analyst does in software development:
+- A finding is a symptom somebody saw. The Critic's findings name one possible fix; you need not follow it.
+- A need is what is really wanted behind the findings. Findings with the same cause share one need.
+- A requirement is a condition the next version must meet. Say what must hold, never how to paint it: no
+  tools, coordinates or color values. Make it something a Critic can check by looking or from the metrics.
+  "Make it more natural" is too vague; "the brightest area is on the lake, not in the sky" can be checked.
+Decide on every finding: adopt it, defer it to a later round, or reject it. Give a reason to defer or reject.
+What a person asks for is always adopted, as a "must", and wins where it differs from the Critic.
+At most ${MAX_REQUIREMENTS} requirements per round, not counting those from a person. Prefer the few that matter most to the
+brief, and early on settle composition and big shapes before finish. List in "keep" what already works.
+An open requirement (r1, r2, ...) counts as a finding. To carry it on, repeat it with its "id" and name that id
+in the need's "from". If it was missed twice in a row, do not repeat it as it is: split it, change the condition,
+or drop it.
+Reply with exactly one JSON value and nothing else.
+
+Requirements JSON Schema:
+${JSON.stringify(REQUIREMENTS_SCHEMA)}`;
+
+/** One version the Planner may paint from, with everything it has to decide on if it picks it. */
+export interface PlannerVersion {
+  key: "current" | "previous";
+  score?: number | undefined;
+  layers: string[];
+  /** Layers that differ from the version it was painted from. */
+  changed?: string[] | undefined;
+  metrics?: Record<string, unknown> | undefined;
+  findings: Finding[];
+}
+
+export function requirementsPrompt(input: {
+  brief: string;
+  plan?: Plan | undefined;
+  /** The round about to be painted. */
+  iteration: number;
+  maxIterations: number;
+  versions: PlannerVersion[];
+  /** The person picked the version, so there is nothing to choose. */
+  pickedByPerson: boolean;
+  /** How the newest version compared with the one it was painted from. */
+  comparison?: { verdict: string; reasons: string[] } | undefined;
+  /** How the requirements behind the current version went. */
+  checked: { requirement: Requirement; result: string; evidence: string }[];
+  /** What a person asked for earlier on the way to the current version. */
+  requests: string[];
+  size?: SizeLimits;
+  imageLabels: string[];
+}): string {
+  const two = input.versions.length > 1;
+  const versions = input.versions.map((v) => {
+    const findings =
+      v.findings.length === 0
+        ? "none; set requirements from the brief and the plan"
+        : `\n${v.findings
+            .map((f) => {
+              const who = f.id.startsWith("r")
+                ? `open requirement${f.by === "person" ? " from the person" : ""}`
+                : f.by === "person"
+                  ? "the person"
+                  : `the Critic${f.layer === undefined ? "" : `, layer ${f.layer}`}`;
+              return `- ${f.id} (${who}): ${f.text}`;
+            })
+            .join("\n")}`;
+    return `Version "${v.key}"${v.score === undefined ? "" : `, scored ${v.score}`}:
+Layers, back to front: ${v.layers.join(", ")}${v.changed === undefined ? "" : ` (changed last: ${v.changed.join(", ") || "none"})`}
+${v.metrics === undefined ? "" : `Metrics: ${JSON.stringify(v.metrics)}\n`}Findings to decide on${two ? ` if you pick "${v.key}"` : ""}: ${findings}`;
+  });
+  const compared =
+    input.comparison === undefined
+      ? ""
+      : `The Critic compared "current" with the version it was painted from: ${input.comparison.verdict}. ${input.comparison.reasons.join(" / ")}\n`;
+  const choice = two
+    ? `Choose the version to paint from in "base", with a short "baseReason". "previous" is the version "current" was
+painted from; go back to it only when that is a better start. Then decide on the findings of the version you picked, and only those.`
+    : input.pickedByPerson
+      ? `The person picked this version to paint from.`
+      : `The next version is painted from "current".`;
+  return `Brief: ${input.brief}
+${input.plan === undefined ? "" : `${planBlock(input.plan)}\nThe plan stays as it is; its layers must stay.\n`}${requestsBlock(input.requests)}Round ${input.iteration} of ${input.maxIterations}.
+${sizeLine(input.size ?? {})}
+${versions.join("\n\n")}
+
+${compared}${
+  input.checked.length === 0
+    ? ""
+    : `Requirements behind "current" and how they went:
+${input.checked.map((c) => `- ${c.requirement.id} (${c.requirement.priority}): ${c.requirement.statement} -> ${c.result}: ${c.evidence}`).join("\n")}
+`
+}${choice}
+Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (decide from the findings and metrics)"}
+Return the requirements JSON.`;
 }

@@ -3,6 +3,7 @@
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
+import { CHECK_LABEL } from "../labels.ts";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
 import { canRewind, versionName } from "../rewind.ts";
@@ -14,6 +15,7 @@ const POLL_MS = 700;
 const PHASE_LABEL: Record<Progress["phase"], string> = {
   starting: "準備しています",
   planning: "計画を立てています",
+  defining: "指摘を要件にまとめています",
   painting: "描いています",
   critiquing: "Critic が見ています",
   choosing_final: "完成とする版を端末で尋ねています",
@@ -167,7 +169,44 @@ const COMPARED_LABEL = {
   failed: "比較できず",
 } as const;
 
+/** Shows which findings led to which requirements, and how the Critic's checks went. */
+function showRequirements(p: Progress): void {
+  const section = $("requirements");
+  const d = p.requirements;
+  section.hidden = d === undefined;
+  if (d === undefined) return;
+  const el = (tag: string, text: string, className = "") => {
+    const e = document.createElement(tag);
+    e.textContent = text;
+    e.className = className;
+    return e;
+  };
+  const textOf = (id: string) => d.findings.find((f) => f.id === id)?.text ?? "";
+  const list = document.createElement("ul");
+  for (const n of d.needs) {
+    const item = el("li", `要求: ${n.need}`);
+    const inner = document.createElement("ul");
+    for (const id of n.from) inner.append(el("li", `指摘 ${id}: ${textOf(id)}`, "from"));
+    for (const r of d.requirements.filter((x) => x.need === n.id)) {
+      const c = d.checks?.find((x) => x.id === r.id);
+      const went = c === undefined ? "確認前" : `${CHECK_LABEL[c.result]}: ${c.evidence}`;
+      inner.append(el("li", `要件 ${r.id}: ${r.statement}（${went}）`));
+    }
+    item.append(inner);
+    list.append(item);
+  }
+  for (const t of d.triage) {
+    if (t.decision === "adopt") continue;
+    const what = t.decision === "defer" ? "後回し" : "見送り";
+    list.append(
+      el("li", `${what} ${t.finding}: ${textOf(t.finding)}（${t.reason ?? ""}）`, "from"),
+    );
+  }
+  section.replaceChildren(el("h2", `反復 ${d.iteration} の要件`), list);
+}
+
 function showProgress(p: Progress): void {
+  showRequirements(p);
   showNotes(p);
   $("brief").textContent = p.brief;
   const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";

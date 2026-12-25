@@ -36,7 +36,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ### カセット（replay）
 
-`evals/cassettes/*.json` は Painter と Critic の応答を順に並べたもの。`planner` の列を書くと、そのケースは Planner 付きで回る（期待値 `planned` で計画ができたかを検査できる）。`usage` を書くとトークン数をその値で記録する（省略時は文字数から見積もる）。
+`evals/cassettes/*.json` は Painter と Critic の応答を順に並べたもの。`planner` の列を書くと、そのケースは Planner 付きで回る（期待値 `planned` で計画ができたかを検査できる）。ケースに `"requirements": true` を書くと、描き直しのたびに Planner が要件を決めるので、`planner` の列には計画の後に描き直しの回数分の応答を並べる。`usage` を書くとトークン数をその値で記録する（省略時は文字数から見積もる）。
 
 ```json
 {

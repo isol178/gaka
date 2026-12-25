@@ -65,9 +65,35 @@ export function painterView(
   profile: CapabilityProfile,
   imageTokenBudget: number,
 ): ImageInput[] {
+  return fitted("current", png, profile, imageTokenBudget);
+}
+
+/**
+ * The versions a Planner may choose between, all at the same scale so neither looks finer. When
+ * there is no room for two, only the first; the words and metrics still describe the other.
+ */
+export function plannerViews(
+  versions: { label: string; png: Buffer }[],
+  profile: CapabilityProfile,
+  imageTokenBudget: number,
+): ImageInput[] {
+  const share = Math.floor(imageTokenBudget / versions.length);
+  const views = versions.flatMap((v) => fitted(v.label, v.png, profile, share));
+  const [first] = versions;
+  if (views.length === versions.length || first === undefined) return views;
+  return fitted(first.label, first.png, profile, imageTokenBudget);
+}
+
+/** The image at full size, or scaled down to the budget; nothing when that would be too small. */
+function fitted(
+  label: string,
+  png: Buffer,
+  profile: CapabilityProfile,
+  imageTokenBudget: number,
+): ImageInput[] {
   if (!profile.vision) return [];
   const cost = estimateImageTokens(profile, png);
-  if (cost <= imageTokenBudget) return [{ label: "current", png }];
+  if (cost <= imageTokenBudget) return [{ label, png }];
   const { width, height } = pngSize(png);
   // A little under the exact ratio, so rounding the sides never goes over.
   const side = Math.floor(Math.max(width, height) * Math.sqrt(imageTokenBudget / cost) * 0.99);
@@ -79,7 +105,7 @@ export function painterView(
     observerCli(["thumbnail", full, small, "--max-side", String(side)]);
     const reduced = readFileSync(small);
     const fits = estimateImageTokens(profile, reduced) <= imageTokenBudget;
-    return fits ? [{ label: "current-reduced", png: reduced }] : [];
+    return fits ? [{ label: `${label}-reduced`, png: reduced }] : [];
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

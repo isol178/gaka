@@ -1,0 +1,48 @@
+{
+  "description": "The revision comes out worse; the Planner goes back to the version before it and decides on that version's findings.",
+  "planner": [
+    {
+      "text": "```json\n{\"composition\": \"Low horizon at about y=0.62. A warm pale sky fills the top, two overlapping blue ridges sit across the middle with the darker one in front, and still water below mirrors the sky.\", \"palette\": [\"#f2d8b8\", \"#9db7d5\", \"#6b7d96\", \"#3b4a60\", \"#c9d8e8\"], \"layers\": [{\"id\": \"sky\", \"intent\": \"Vertical gradient from pale peach at the horizon to soft blue at the top, with faint horizontal strokes.\"}, {\"id\": \"mountains\", \"intent\": \"Two ridge polygons, the far one lighter and hazier, the near one darker with diagonal strokes.\"}, {\"id\": \"water\", \"intent\": \"Below the horizon: a glaze mirroring the sky colors with short horizontal strokes for ripples.\"}], \"doneWhen\": [\"The horizon sits in the lower half, not at the center\", \"The near ridge is clearly darker than the far ridge\", \"The water reflects the sky colors\"]}\n```"
+    },
+    {
+      "text": "{\"needs\": [{\"id\": \"n1\", \"need\": \"The scene should feel quiet at first sight\", \"from\": [\"critic-1\"]}], \"requirements\": [{\"need\": \"n1\", \"priority\": \"must\", \"statement\": \"The lake reads as still water at a glance\", \"check\": \"No separate strokes are visible on the water\", \"layers\": [\"water\"]}], \"keep\": [\"The two ridges and their overlap\"], \"triage\": [{\"finding\": \"critic-1\", \"decision\": \"adopt\"}]}"
+    },
+    {
+      "text": "{\"base\": \"previous\", \"baseReason\": \"The dawn light was better there\", \"needs\": [{\"id\": \"n1\", \"need\": \"The scene should feel quiet at first sight\", \"from\": [\"critic-1\"]}], \"requirements\": [{\"need\": \"n1\", \"priority\": \"must\", \"statement\": \"The lake is still and keeps the light of the sky\", \"check\": \"The water is flat and as light as the horizon\", \"layers\": [\"water\"]}], \"keep\": [\"The two ridges and their overlap\"], \"triage\": [{\"finding\": \"critic-1\", \"decision\": \"adopt\"}]}"
+    }
+  ],
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#20242c\", \"colorTo\": \"#5a5a5a\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#101010\"}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}, {\"op\": \"glaze\", \"region\": \"lake\", \"color\": \"#3b4a60\", \"opacity\": 0.15}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 6, \"done\": false, \"fixes\": [{\"layer\": \"water\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"checks\": [{\"id\": \"r1\", \"result\": \"partly\", \"evidence\": \"flat but almost black\"}], \"score\": 4, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"instruction\": \"Soften the hard strokes in the sky.\"}]}"
+    },
+    {
+      "text": "{\"better\": \"first\", \"reason\": \"The dawn light is gone.\"}"
+    },
+    {
+      "text": "{\"better\": \"second\", \"reason\": \"The dawn light is gone.\"}"
+    },
+    {
+      "text": "{\"checks\": [{\"id\": \"r2\", \"result\": \"met\", \"evidence\": \"flat, light water\"}], \"score\": 8, \"done\": true, \"fixes\": []}"
+    },
+    {
+      "text": "{\"better\": \"second\", \"reason\": \"The lake is calm.\"}"
+    },
+    {
+      "text": "{\"better\": \"first\", \"reason\": \"The lake is calm.\"}"
+    }
+  ]
+}
