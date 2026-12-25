@@ -5,6 +5,7 @@ import { renderPainting } from "@gaka/renderer/node";
 import { describe, expect, it } from "vitest";
 import {
   dropUnusedRegions,
+  estimateImageTokens,
   type ObservationCondition,
   painterView,
   replaceLayer,
@@ -12,6 +13,7 @@ import {
   ScriptedAdapter,
   SessionError,
   type SessionLimits,
+  type StartFrom,
 } from "../src/index.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
@@ -155,6 +157,55 @@ describe("what the Painter sees", () => {
     expect(painterView(png.png, profile("scripted"), 10_000)).toHaveLength(1);
     expect(painterView(png.png, profile("scripted-blind"), 10_000)).toEqual([]);
     expect(painterView(png.png, profile("scripted"), 1)).toEqual([]);
+  });
+
+  it("gets a reduced image when the full one does not fit the budget", () => {
+    const canvas = { width: 1200, height: 800, seed: 1 };
+    const { png } = renderPainting({ version: "0.1", canvas, layers: [{ id: "a", ops: [] }] });
+    const [view, ...rest] = painterView(png, profile("scripted"), 500);
+    expect(rest).toEqual([]);
+    expect(view?.label).toBe("current-reduced");
+    const tokens = estimateImageTokens(profile("scripted"), view?.png ?? png);
+    expect(tokens).toBeLessThanOrEqual(500);
+    expect(tokens).toBeGreaterThan(450);
+  });
+
+  it("is shown the version it revises in every iteration, and in a branch", async () => {
+    const c = cassette("landscape-multi-layer");
+    const revision = (color: string) => ({
+      text: JSON.stringify({
+        layers: [{ id: "water", ops: [{ op: "fill", region: "lake", color }] }],
+      }),
+    });
+    const go = async (painter: ScriptedAdapter, n: number, from?: StartFrom) =>
+      runSession({
+        brief: "b",
+        canvas: CANVAS,
+        painter,
+        critic: new ScriptedAdapter(
+          profile("scripted"),
+          Array.from({ length: n }, () => c.critic[0] ?? { text: "" }),
+        ),
+        maxIterations: n,
+        maxRetries: 0,
+        observation: "B",
+        imageTokenBudget: 10_000,
+        ...(from ? { from } : {}),
+      });
+    const first = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      revision("#112233"),
+      revision("#445566"),
+    ]);
+    const record = await go(first, 3);
+    const pngs = record.iterations.map((it) => renderPainting(it.painting).png);
+    expect(first.requests.map((r) => r.images?.[0]?.png)).toEqual([undefined, pngs[0], pngs[1]]);
+
+    const start = record.iterations[1]?.painting;
+    if (start === undefined) throw new Error("no painting");
+    const branch = new ScriptedAdapter(profile("scripted"), [revision("#778899")]);
+    await go(branch, 1, { painting: start, note: "Lighter water." });
+    expect(branch.requests[0]?.images?.[0]?.png).toEqual(pngs[1]);
   });
 });
 

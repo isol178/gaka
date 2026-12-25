@@ -131,6 +131,11 @@
           "minimum": 1,
           "description": "Cap on ops across all layers, like gaka paint --max-ops. No cap when omitted."
         },
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Spending limit, like gaka paint --budget-usd. Needs a priced painter or critic (scripted-priced)."
+        },
         "targetScore": {
           "type": "number",
           "description": "Stop once the Critic's score reaches this (auto mode's target score)."

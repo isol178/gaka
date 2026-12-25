@@ -25,6 +25,7 @@ export type Case =
       maxRetries?: number;
       imageTokenBudget?: number;
       targetScore?: number;
+      budgetUsd?: number;
       from?: string;
       note?: string;
       notes?: string[];

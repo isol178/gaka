@@ -141,11 +141,14 @@ export function criticPrompt(input: {
   iteration: number;
   maxIterations: number;
   plan?: Plan | undefined;
+  /** Size limits the next revision is held to. */
+  size?: SizeLimits;
 }): string {
   const layers = input.painting.layers.map((l) => `${l.id}: ${l.ops.map((o) => o.op).join(", ")}`);
+  const limit = sizeLine(input.size ?? {});
   return `Brief: ${input.brief}
 Iteration ${input.iteration} of ${input.maxIterations}.
-Layers:
+${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it.\n`}Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
 ${JSON.stringify(input.metrics)}

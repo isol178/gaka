@@ -152,6 +152,7 @@ async function runOne(
           : checkStyle({ source: `${c.id} (suite)`, text: c.style });
       const limits = {
         ...(c.targetScore !== undefined ? { targetScore: c.targetScore } : {}),
+        ...(c.budgetUsd !== undefined ? { budgetUsd: c.budgetUsd } : {}),
         ...(c.maxLayers !== undefined ? { maxLayers: c.maxLayers } : {}),
         ...(c.maxOps !== undefined ? { maxOps: c.maxOps } : {}),
       };

@@ -209,6 +209,8 @@ export interface IterationRecord {
   critique: Critique;
   /** Images the Painter was shown for this iteration. Absent when there were none. */
   painterImages?: string[];
+  /** Images meant for a Painter that sees images, left out because they do not fit the budget. */
+  painterImagesDropped?: string[];
   /** Notes from a person that the Painter got for this iteration. */
   notes?: PersonNote[];
 }
@@ -266,7 +268,15 @@ async function callWithRetry<T>(
   onUsage: (u: Usage) => void,
   /** Called with the reply so far while a streaming adapter sends it, and the attempt number. */
   onPartial?: (soFar: string, attempt: number) => void,
-): Promise<{ value?: T; refused?: true; attempts: number; rejected: string[][] }> {
+  /** Asked before each retry, with what the last reply used: whether the budget allows another. */
+  canRetry: (last: Usage) => boolean = () => true,
+): Promise<{
+  value?: T;
+  /** Why there is no value: the model refused, no reply was valid, or a retry would cost too much. */
+  failed?: "refused" | "invalid_output" | "budget";
+  attempts: number;
+  rejected: string[][];
+}> {
   const rejected: string[][] = [];
   let prompt = req.prompt;
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
@@ -284,7 +294,7 @@ async function callWithRetry<T>(
         : {}),
     });
     onUsage(res.usage);
-    if (res.stopReason === "refusal") return { refused: true, attempts: attempt, rejected };
+    if (res.stopReason === "refusal") return { failed: "refused", attempts: attempt, rejected };
     const parsed: Parsed<T> =
       res.stopReason === "max_tokens"
         ? {
@@ -296,25 +306,37 @@ async function callWithRetry<T>(
         : parse(res.text);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, rejected };
     rejected.push(parsed.errors);
+    if (attempt <= maxRetries && !canRetry(res.usage))
+      return { failed: "budget", attempts: attempt, rejected };
     prompt = retryPrompt(req.prompt, parsed.errors);
   }
-  return { attempts: maxRetries + 1, rejected };
+  return { failed: "invalid_output", attempts: maxRetries + 1, rejected };
 }
 
 const opCount = (p: Painting): number => p.layers.reduce((n, l) => n + l.ops.length, 0);
 
 /**
- * Errors for a painting past the size limits. A branch can start from a painting that is already
- * over them; it may stay as big as it was, but not grow.
+ * The limits a change to `painting` is held to. A branch can start from a painting that is already
+ * over the configured ones; it may stay as big as it is, but not grow.
  */
+export function limitsInForce(size: SizeLimits = {}, painting?: Painting): SizeLimits {
+  if (painting === undefined) return size;
+  const { maxLayers, maxOps } = size;
+  return {
+    ...(maxLayers !== undefined ? { maxLayers: Math.max(maxLayers, painting.layers.length) } : {}),
+    ...(maxOps !== undefined ? { maxOps: Math.max(maxOps, opCount(painting)) } : {}),
+  };
+}
+
+/** Errors for a painting past the size limits in force. */
 function sizeErrors(next: Painting, size: SizeLimits = {}, before?: Painting): string[] {
+  const { maxLayers, maxOps } = limitsInForce(size, before);
   const errors: string[] = [];
-  const check = (what: string, n: number, was: number, max?: number) => {
-    const cap = max === undefined ? undefined : Math.max(max, was);
+  const check = (what: string, n: number, cap?: number) => {
     if (cap !== undefined && n > cap) errors.push(`/layers: ${n} ${what}; at most ${cap} allowed`);
   };
-  check("layers", next.layers.length, before?.layers.length ?? 0, size.maxLayers);
-  check("ops across all layers", opCount(next), before ? opCount(before) : 0, size.maxOps);
+  check("layers", next.layers.length, maxLayers);
+  check("ops across all layers", opCount(next), maxOps);
   return errors;
 }
 
@@ -351,6 +373,17 @@ export function changedLayers(prev: Painting | undefined, next: Painting): strin
   return next.layers.filter((l) => before.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
 }
 
+/** Whether layers that both paintings have changed places. */
+export function reorderedLayers(prev: Painting | undefined, next: Painting): boolean {
+  const ids = (p: Painting) => p.layers.map((l) => l.id);
+  if (prev === undefined) return false;
+  const [a, b] = [ids(prev), ids(next)];
+  return !isDeepStrictEqual(
+    a.filter((id) => b.includes(id)),
+    b.filter((id) => a.includes(id)),
+  );
+}
+
 /** Ids of the layers the next painting no longer has. */
 export function removedLayers(prev: Painting | undefined, next: Painting): string[] {
   const ids = new Set(next.layers.map((l) => l.id));
@@ -380,6 +413,19 @@ function spentUsd(cfg: SessionConfig, usage: SessionRecord["usage"]): number {
     costUsd(cfg.painter.profile, usage.painter) +
     costUsd(cfg.critic.profile, usage.critic)
   );
+}
+
+/**
+ * Whether a role may try again after an unusable reply: not when another reply as costly as the
+ * last one would take the spend past the budget. A first iteration has no such check before it.
+ */
+function retryWithinBudget(cfg: SessionConfig, record: SessionRecord, model: ModelAdapter) {
+  return (last: Usage): boolean => {
+    const budget = cfg.limits?.budgetUsd;
+    return (
+      budget === undefined || spentUsd(cfg, record.usage) + costUsd(model.profile, last) <= budget
+    );
+  };
 }
 
 export function replaceLayer(painting: Painting, layer: Layer): Painting {
@@ -466,13 +512,25 @@ function numberedAsInReply(errors: string[], painting: Painting, reply: unknown[
   );
 }
 
+/**
+ * The reply without the keys it leaves empty. The prompt shows every key, so some models send the
+ * ones they do not need as null, or an empty "order"; that means the same as leaving them out.
+ */
+function withoutEmptyKeys(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const empty = (key: string, v: unknown) =>
+    v === null || (key === "order" && Array.isArray(v) && v.length === 0);
+  return Object.fromEntries(Object.entries(value).filter(([key, v]) => !empty(key, v)));
+}
+
 /** Applies a revision reply as a whole, or not at all: one bad part sends the whole reply back. */
 function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const { remove = [], order } = (json.value ?? {}) as { remove?: unknown; order?: unknown };
-    const layers = replyLayers(json.value) ?? [];
+    const reply = withoutEmptyKeys(json.value);
+    const { remove = [], order } = (reply ?? {}) as { remove?: unknown; order?: unknown };
+    const layers = replyLayers(reply) ?? [];
     if (!isIdList(remove)) return { ok: false, errors: ["/remove: must be a list of layer ids"] };
     if (order !== undefined && !isIdList(order))
       return { ok: false, errors: ["/order: must be a list of layer ids"] };
@@ -485,7 +543,7 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
         errors: ['(root): expected {"layers": [{...}]} with at least one layer'],
       };
     }
-    const base = addRegions(current, json.value);
+    const base = addRegions(current, reply);
     const errors: string[] = base.ok ? [] : [...base.errors];
     const seen = new Set<unknown>();
     layers.forEach((layer, i) => {
@@ -500,7 +558,7 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
         errors.push(`/remove: '${id}' is a planned layer and must stay; rewrite it instead`);
     }
     if (!base.ok || errors.length > 0) return { ok: false, errors };
-    const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), json.value);
+    const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), reply);
     const r = validatePainting(next);
     if (!r.ok) return { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
     const ids = r.painting.layers.map((l) => l.id);
@@ -571,10 +629,11 @@ async function reviewPlan(
       (u) => {
         record.usage.planner = addUsage(record.usage.planner, u);
       },
+      undefined,
+      retryWithinBudget(cfg, record, planner),
     );
-    if (revised.refused) record.status = "refused";
     if (revised.value === undefined) {
-      if (!revised.refused) record.status = "invalid_output";
+      record.status = revised.failed ?? "invalid_output";
       return undefined;
     }
     plan = revised.value;
@@ -649,10 +708,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         (u) => {
           record.usage.planner = addUsage(record.usage.planner, u);
         },
+        undefined,
+        retryWithinBudget(cfg, record, cfg.planner),
       );
       record.plannerAttempts = planned.attempts;
-      if (planned.refused) record.status = "refused";
-      else if (planned.value === undefined) record.status = "invalid_output";
+      if (planned.value === undefined) record.status = planned.failed ?? "invalid_output";
       else {
         plan = planned.value;
         record.plan = plan;
@@ -703,7 +763,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 pendingNote === undefined ? (lastCritique?.fixes ?? []) : [],
                 plan,
                 notes,
-                cfg.limits,
+                limitsInForce(cfg.limits, painting),
                 view.length > 0,
               ),
           cfg.style,
@@ -741,13 +801,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           record.usage.painter = addUsage(record.usage.painter, u);
         },
         onPartial,
+        retryWithinBudget(cfg, record, cfg.painter),
       );
-      if (painted.refused) {
-        record.status = "refused";
-        break;
-      }
       if (painted.value === undefined) {
-        record.status = "invalid_output";
+        record.status = painted.failed ?? "invalid_output";
         break;
       }
       const changed = changedLayers(painting, painted.value);
@@ -774,6 +831,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           imageLabels: obs.images.map((im) => im.label),
           iteration: i,
           maxIterations: cfg.maxIterations,
+          size: limitsInForce(cfg.limits, painting),
           plan,
         }),
         images: obs.images,
@@ -786,13 +844,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         (u) => {
           record.usage.critic = addUsage(record.usage.critic, u);
         },
+        undefined,
+        retryWithinBudget(cfg, record, cfg.critic),
       );
-      if (critiqued.refused) {
-        record.status = "refused";
-        break;
-      }
       if (critiqued.value === undefined) {
-        record.status = "invalid_output";
+        record.status = critiqued.failed ?? "invalid_output";
         break;
       }
 
@@ -808,6 +864,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         imagesDropped: obs.dropped,
         critique: critiqued.value,
         ...(view.length > 0 ? { painterImages: view.map((im) => im.label) } : {}),
+        ...(revising && view.length === 0 && cfg.painter.profile.vision
+          ? { painterImagesDropped: ["current"] }
+          : {}),
         ...(taken.length > 0 ? { notes: taken } : {}),
       };
       record.iterations.push(iteration);

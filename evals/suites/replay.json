@@ -273,6 +273,40 @@
         "planRounds": 1,
         "iterations": 0
       }
+    },
+    {
+      "id": "no-retry-past-the-budget",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "painter": "scripted-priced",
+      "budgetUsd": 0.000001,
+      "expect": { "status": "budget", "iterations": 0 }
+    },
+    {
+      "id": "empty-keys-mean-nothing-to-change",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-empty-keys.json",
+      "condition": "B",
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "changedLayersLast": ["sky", "water"],
+        "finalLayers": ["sky", "mountains", "water"]
+      }
+    },
+    {
+      "id": "large-canvas-is-shown-reduced",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-retry.json",
+      "condition": "B",
+      "canvas": { "width": 1024, "height": 768, "seed": 42 },
+      "imageTokenBudget": 500,
+      "expect": { "status": "done", "iterations": 2, "painterImagesLast": ["current-reduced"] }
     }
   ]
 }

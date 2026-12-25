@@ -6,6 +6,7 @@ import {
   changedLayers,
   type IterationRecord,
   removedLayers,
+  reorderedLayers,
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
@@ -158,6 +159,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       const removed = removedLayers(prev, it.painting);
       const layers =
         (changedLayers(prev, it.painting).join(", ") || "なし") +
+        (reorderedLayers(prev, it.painting) ? "（並べ替えあり）" : "") +
         (removed.length > 0 ? `（消した: ${removed.join(", ")}）` : "");
       const retries = it.painterAttempts - 1 + (it.criticAttempts - 1);
       out.push(
