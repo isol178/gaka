@@ -30,6 +30,7 @@ pnpm bootstrap
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
 | `pnpm eval:live --suite <スイート> --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
 | `pnpm gaka paint ...` | 実モデルで1枚描く |
+| `pnpm gaka replay --case <replay のケース id>` | カセットを間隔を空けて再生し、`runs/` に実行として残す。モデルは呼ばないので料金はかからない。見守りページや WebUI を試すときに使う。`--interval-ms` で間隔（標準は 1500）、`--cassette <ファイル> --brief "..."` で任意のカセット |
 | `pnpm site:build` | ブラウザ用ギャラリーを `dist/site` に生成 |
 | `pnpm adr:new <slug> --title "..."` | ADR の雛形を採番して作る |
 
