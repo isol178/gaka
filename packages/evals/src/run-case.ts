@@ -262,6 +262,18 @@ async function runOne(
           `openFindings ${JSON.stringify(ids)} != ${JSON.stringify(e.openFindingsLast)}`,
         );
       }
+      if (e.plannedFocus !== undefined)
+        check(
+          (record.plan?.focus !== undefined) === e.plannedFocus,
+          `plannedFocus ${record.plan?.focus !== undefined} != ${e.plannedFocus}`,
+        );
+      if (e.plannedGaze) {
+        const gaze = record.plan?.gaze ?? [];
+        check(
+          JSON.stringify(gaze) === JSON.stringify(e.plannedGaze),
+          `plannedGaze ${JSON.stringify(gaze)} != ${JSON.stringify(e.plannedGaze)}`,
+        );
+      }
       if (e.aspectsLast) {
         const d = record.iterations.at(-1)?.definition;
         const found = d === undefined || "failed" in d ? [] : d.findings;

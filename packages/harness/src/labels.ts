@@ -1,6 +1,7 @@
 // Words for people that the terminal, the recap and the watch page share. No runtime imports, so
 // the browser bundle stays small.
 import type { Aspect, Composition } from "./critique.ts";
+import type { Plan } from "./plan.ts";
 import type { Check, Finding } from "./requirements.ts";
 
 export const CHECK_LABEL: Record<Check["result"], string> = {
@@ -33,4 +34,15 @@ export function findingLine(f: Finding): string {
 export function gazeLine(c: Composition): string {
   const rest = c.rest === undefined ? "" : `（止まる所: ${c.rest}）`;
   return `${c.path.map((p, i) => `${i + 1}. ${p.what}`).join(" → ")}${rest}`;
+}
+
+/** What the plan wants the eye to do, one line each; none when the plan does not say. */
+export function gazePlanLines({ focus, gaze }: Plan): string[] {
+  const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+  return [
+    ...(focus === undefined
+      ? []
+      : [`狙う焦点: ${focus.what}（左から ${percent(focus.x)}、上から ${percent(focus.y)}）`]),
+    ...(gaze === undefined ? [] : [`狙う視線の順: ${gaze.join(" → ")}`]),
+  ];
 }

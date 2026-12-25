@@ -275,6 +275,8 @@ export function criticPrompt(input: {
   requests?: string[];
   /** What this version was meant to achieve; each one needs an answer in "checks". */
   requirements?: Requirement[] | undefined;
+  /** Whether the Critic is asked how the picture reads. */
+  composition?: boolean;
 }): string {
   const layers = input.painting.layers.map((l) => `${l.id}: ${l.ops.map((o) => o.op).join(", ")}`);
   const limit = sizeLine(input.size ?? {});
@@ -284,7 +286,7 @@ ${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
 ${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}
-Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.plan === undefined ? "" : criteriaBlock(input.plan)}${requirementsBlock(input.requirements ?? [])}`;
+Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.imageLabels.includes("tones") ? TONES_VIEW : ""}${input.plan === undefined ? "" : `${criteriaBlock(input.plan)}${input.composition ? intentBlock(input.plan) : ""}`}${requirementsBlock(input.requirements ?? [])}`;
 }
 
 function requirementsBlock(requirements: Requirement[]): string {
@@ -298,6 +300,18 @@ Look at each one first, and start your JSON object with one more key, "checks", 
 matters most now, also outside these requirements.`;
 }
 
+const TONES_VIEW = `
+"tones" is the whole picture made small and reduced to dark, middle and light. Use it only to judge the big light and
+dark shapes: colors, soft steps and small things are missing from it on purpose.`;
+
+/** What the plan wants the eye to do, for the Critic to hold its own reading against. */
+function intentBlock({ focus, gaze }: Plan): string {
+  if (focus === undefined && gaze === undefined) return "";
+  return `
+${focus === undefined ? "" : `Planned focus: ${focus.what}, at x ${focus.x.toFixed(2)}, y ${focus.y.toFixed(2)}\n`}${gaze === undefined ? "" : `Planned order for the eye: ${gaze.join(" -> ")}\n`}Write the "path" in "composition" from the picture alone, not from this plan. Then compare the two: where the eye goes
+elsewhere and the picture is weaker for it, say so in "problems". Where it works as well another way, leave it.`;
+}
+
 function criteriaBlock(plan: Plan): string {
   return `
 Planned composition: ${plan.composition}
@@ -305,17 +319,32 @@ Set "done": true only when every one of these holds:
 ${plan.doneWhen.map((d) => `- ${d}`).join("\n")}`;
 }
 
-export const PLANNER_SYSTEM = `You are the Planner in a painting harness. You do not paint. You decide the composition,
+const plannerSystem = (
+  more: string,
+  schema: object,
+) => `You are the Planner in a painting harness. You do not paint. You decide the composition,
 the palette, the layers (back to front, as many as the painting needs) and the criteria for calling the painting finished.
 A Painter then paints with your plan in a small DSL: flat or gradient fills, translucent glazes,
 brush strokes, noise texture, each limited to a rectangular or polygon region given as 0..1 ratios,
 and words set inside a rectangle in a sans, serif, heavy (very thick) or hand (handwritten) font, whose letters
 can be painted with those same tools and vary in size, tilt and height.
 Keep the plan achievable with those tools, and make each criterion something a Critic can check by looking.
-Reply with exactly one JSON value and nothing else.
+${more}Reply with exactly one JSON value and nothing else.
 
 Plan JSON Schema:
-${JSON.stringify(PLAN_SCHEMA)}`;
+${JSON.stringify(schema)}`;
+
+const { focus: _focus, gaze: _gaze, ...plainPlan } = PLAN_SCHEMA.properties;
+export const PLANNER_SYSTEM = plannerSystem("", { ...PLAN_SCHEMA, properties: plainPlan });
+
+/** The Planner's instructions when the Critic will also look at composition. */
+export const PLANNER_COMPOSITION_SYSTEM = plannerSystem(
+  `Say in "focus" where the eye should land first and in "gaze" what it should come to after that, big words such as a
+title included. The Critic compares the picture with both. Leave them out when the brief wants no such order, as in a
+pattern.
+`,
+  PLAN_SCHEMA,
+);
 
 export function plannerPrompt(
   brief: string,

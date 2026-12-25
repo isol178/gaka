@@ -45,6 +45,10 @@ describe("reading a person's answer to a plan", () => {
       ],
       doneWhen: ["The horizon is low"],
     };
+    expect(formatPlan(plan, { round: 1, revisionsLeft: 1 })).not.toContain("狙う");
+    const aimed = { ...plan, focus: { what: "湖", x: 0.5, y: 0.7 }, gaze: ["湖", "山"] };
+    const shown = formatPlan(aimed, { round: 1, revisionsLeft: 1 });
+    expect(shown).toContain("狙う焦点: 湖（左から 50%、上から 70%）\n狙う視線の順: 湖 → 山");
     const text = formatPlan(plan, { round: 2, revisionsLeft: 1 });
     expect(text).toContain("直した計画です（2 版目）");
     expect(text).toContain("パレット: #112233 #ddeeff");

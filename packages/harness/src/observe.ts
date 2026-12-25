@@ -118,11 +118,14 @@ export interface ObserveInput {
   condition: ObservationCondition;
   criticProfile: CapabilityProfile;
   imageTokenBudget: number;
+  /** Also prepare the picture in three tones, to judge composition by. */
+  tones?: boolean;
 }
 
 interface ObserverResult {
   metrics: Record<string, unknown>;
   thumbnail?: string;
+  tones?: string;
   focus?: string;
   changed_region?: Box | null;
   changed?: string;
@@ -136,6 +139,7 @@ export function observe(input: ObserveInput): Observation {
     const args = ["observe", cur, join(dir, "views")];
     const c = input.condition;
     if (c === "B" || c === "C") args.push("--thumbnail", "--max-side", "256");
+    if (c !== "numeric" && input.tones) args.push("--tones");
     if (c === "C" && input.focus) {
       const { x, y, w, h } = input.focus;
       args.push("--focus", ...[x, y, w, h].map(String));
@@ -168,6 +172,15 @@ export function observe(input: ObserveInput): Observation {
       } else {
         dropped.push(img.label);
       }
+    }
+    // An extra, so it goes first: shown only when everything else fitted.
+    if (r.tones) {
+      const png = readFileSync(r.tones);
+      const cost = estimateImageTokens(input.criticProfile, png);
+      if (dropped.length === 0 && spent + cost <= input.imageTokenBudget) {
+        images.push({ label: "tones", png });
+        spent += cost;
+      } else dropped.push("tones");
     }
     return { metrics, images, dropped, imageTokens: spent };
   } finally {

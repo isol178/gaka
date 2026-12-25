@@ -13,7 +13,12 @@ import {
   type SessionEvent,
 } from "../src/index.ts";
 import { pngSize } from "../src/model/types.ts";
-import { CRITIC_COMPOSITION_SYSTEM, CRITIC_SYSTEM } from "../src/prompts.ts";
+import {
+  CRITIC_COMPOSITION_SYSTEM,
+  CRITIC_SYSTEM,
+  PLANNER_COMPOSITION_SYSTEM,
+  PLANNER_SYSTEM,
+} from "../src/prompts.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -181,5 +186,40 @@ describe("composition in a session", () => {
     expect(record.iterations[0]).toMatchObject({ criticAttempts: 2, critique: { score: 5 } });
     expect(record.iterations[0]?.critique.fixes[1]?.aspect).toBe("focus");
     expect(record.status).toBe("done");
+  });
+
+  it("holds the Critic's reading against the focus and order the plan names", async () => {
+    const { record, planner, painter, critic } = await run("plan-with-focus");
+    expect(planner?.requests[0]?.system).toBe(PLANNER_COMPOSITION_SYSTEM);
+    expect(painter.requests[0]?.prompt).toContain('"focus":{"what":"the near ridge"');
+    const judged = critic.requests[0]?.prompt ?? "";
+    expect(judged).toContain("Planned focus: the near ridge, at x 0.35, y 0.55");
+    expect(judged).toContain("Planned order for the eye: the near ridge -> its reflection");
+    expect(renderRecap(record)).toContain("- 狙う焦点: the near ridge（左から 35%、上から 55%）");
+
+    const plain = await run("composition-finding");
+    expect(plain.critic.requests[0]?.prompt).not.toContain("Planned focus");
+    const off = await run("plan-with-focus", { composition: false });
+    expect(off.planner?.requests[0]?.system).toBe(PLANNER_SYSTEM);
+    expect(PLANNER_SYSTEM).not.toContain("gaze");
+    expect(off.critic.requests[0]?.prompt).not.toContain("Planned focus");
+    expect(off.record.iterations[0]?.imagesShown).toEqual(["thumbnail"]);
+  });
+
+  it("shows the picture in three tones, only when every other image fits", async () => {
+    const roomy = await run("composition-put-off-place", { observation: "C" });
+    expect(roomy.record.iterations[1]?.imagesShown).toEqual(["thumbnail", "changed", "tones"]);
+    expect(roomy.critic.requests[1]?.prompt).toContain('"tones" is the whole picture');
+    // Room for the thumbnail and the tones, but not for the changed region: the tones go too.
+    const tight = await run("composition-put-off-place", {
+      observation: "C",
+      imageTokenBudget: 86,
+    });
+    expect(tight.record.iterations[0]?.imagesShown).toEqual(["thumbnail", "tones"]);
+    expect(tight.record.iterations[1]).toMatchObject({
+      imagesShown: ["thumbnail"],
+      imagesDropped: ["changed", "tones"],
+    });
+    expect(tight.critic.requests[1]?.prompt).not.toContain('"tones" is');
   });
 });

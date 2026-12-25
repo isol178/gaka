@@ -12,11 +12,48 @@
       "minLength": 1,
       "maxLength": 800
     },
+    "focus": {
+      "description": "The one place the eye should land on first. x and y are 0..1 ratios. Leave it out when the picture should have none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "x", "y"],
+      "properties": {
+        "what": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "gaze": {
+      "description": "What the eye should come to, in order, starting with the focus. Name big words, such as a title, too.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
     "palette": {
       "type": "array",
       "minItems": 2,
       "maxItems": 8,
-      "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      "items": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      }
     },
     "layers": {
       "description": "Back to front. Ids become the painting's layer ids.",
@@ -27,8 +64,15 @@
         "additionalProperties": false,
         "required": ["id", "intent"],
         "properties": {
-          "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$" },
-          "intent": { "type": "string", "minLength": 1, "maxLength": 400 }
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"
+          },
+          "intent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
         }
       }
     },
@@ -37,7 +81,11 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 5,
-      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
     }
   }
 }

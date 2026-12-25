@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from gaka_observer import change_bbox, crop, thumbnail
+from gaka_observer import change_bbox, crop, thumbnail, tones
 from gaka_observer.cli import main
 from gaka_observer.views import RatioBox
 
@@ -12,6 +12,25 @@ from gaka_observer.views import RatioBox
 def test_thumbnail_keeps_aspect() -> None:
     out = thumbnail(Image.new("RGB", (1024, 512)), 256)
     assert out.size == (256, 128)
+
+
+def test_tones_keep_big_shapes_and_drop_fine_detail() -> None:
+    img = Image.new("RGB", (512, 256), (120, 130, 125))
+    img.paste((250, 250, 240), (0, 0, 256, 256))
+    img.paste((10, 10, 20), (384, 0, 512, 256))
+    img.paste((0, 0, 0), (100, 100, 104, 104))  # a speck: gone when squinting
+    out = tones(img)
+    assert out.size == (128, 64)
+    assert out.mode == "L"
+    assert [out.getpixel((x, 26)) for x in (10, 25, 80, 120)] == [255, 255, 128, 0]
+    assert {v for _, v in out.getcolors() or []} == {0, 128, 255}
+    assert out.tobytes() == tones(img).tobytes()
+
+
+def test_tones_of_a_picture_without_contrast_are_flat() -> None:
+    img = Image.new("RGB", (64, 64), (120, 120, 120))
+    img.paste((140, 140, 140), (0, 0, 32, 64))
+    assert tones(img).getcolors() == [(64 * 64, 128)]
 
 
 def test_crop_uses_ratios() -> None:
@@ -41,10 +60,11 @@ def test_cli_observe_writes_requested_views(
     b.paste((0, 0, 0), (10, 20, 30, 60))
     b.save(after)
     args = ["observe", str(after), str(tmp_path / "out"), "--thumbnail", "--max-side", "50"]
+    args += ["--tones"]
     args += ["--focus", "1", "1", "0.2", "0.2", "--previous", str(before)]
     assert main(args) == 0
     data = json.loads(capsys.readouterr().out)
-    assert set(data) == {"metrics", "thumbnail", "focus", "changed_region", "changed"}
+    assert set(data) == {"metrics", "thumbnail", "tones", "focus", "changed_region", "changed"}
     assert data["changed_region"] == {"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.4}
     with Image.open(data["thumbnail"]) as t:
         assert t.size == (50, 50)

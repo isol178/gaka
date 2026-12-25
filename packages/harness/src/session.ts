@@ -40,6 +40,7 @@ import {
   comparePrompt,
   criticPrompt,
   PAINTER_SYSTEM,
+  PLANNER_COMPOSITION_SYSTEM,
   PLANNER_SYSTEM,
   type PlannerVersion,
   painterFirstPrompt,
@@ -702,11 +703,13 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
 function parsePlanResult(size?: SizeLimits) {
   return (text: string): Parsed<Plan> => {
     const r = parsePlan(text);
-    if (!r.ok) return r;
-    const n = r.plan.layers.length;
-    if (size?.maxLayers !== undefined && n > size.maxLayers)
-      return { ok: false, errors: [`/layers: ${n} layers; at most ${size.maxLayers} allowed`] };
-    return { ok: true, value: r.plan };
+    const plan = r.ok ? r.plan : r.usable;
+    const n = plan?.layers.length ?? 0;
+    if (size?.maxLayers !== undefined && n > size.maxLayers) {
+      const tooMany = `/layers: ${n} layers; at most ${size.maxLayers} allowed`;
+      return { ok: false, errors: [...(r.ok ? [] : r.errors), tooMany] };
+    }
+    return r.ok ? { ok: true, value: r.plan } : r;
   };
 }
 
@@ -746,7 +749,7 @@ async function reviewPlan(
     const revised = await callWithRetry(
       planner,
       {
-        system: PLANNER_SYSTEM,
+        system: cfg.composition ? PLANNER_COMPOSITION_SYSTEM : PLANNER_SYSTEM,
         prompt: withStyle(
           plannerRevisePrompt(cfg.brief, cfg.canvas, plan, answer.note, cfg.limits),
           cfg.style,
@@ -1004,7 +1007,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const planned = await callWithRetry(
         cfg.planner,
         {
-          system: PLANNER_SYSTEM,
+          system: cfg.composition ? PLANNER_COMPOSITION_SYSTEM : PLANNER_SYSTEM,
           prompt: withStyle(plannerPrompt(cfg.brief, cfg.canvas, cfg.limits), cfg.style),
         },
         parsePlanResult(cfg.limits),
@@ -1366,6 +1369,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
+        tones: cfg.composition === true,
       });
       const texts = textReport(painting);
       if (texts.length > 0) obs.metrics.text = texts;
@@ -1386,6 +1390,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
             plan,
             requests,
             requirements,
+            composition: askComposition,
           }),
           cfg.style,
         ),

@@ -223,6 +223,15 @@
               },
               "description": "Ids of the requirements each iteration was painted to meet; none when the Planner was not asked, failed when it gave no usable answer."
             },
+            "plannedFocus": {
+              "type": "boolean",
+              "description": "Whether the plan names where the eye should land first."
+            },
+            "plannedGaze": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "What the plan wants the eye to come to, in order."
+            },
             "aspectsLast": {
               "type": "array",
               "items": { "type": ["string", "null"] },
