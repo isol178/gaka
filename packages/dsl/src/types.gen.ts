@@ -4,7 +4,7 @@
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Region".
  */
-export type Region = RectRegion | PolygonRegion;
+export type Region = RectRegion | PolygonRegion | EllipseRegion;
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Ratio".
@@ -41,7 +41,7 @@ export type Feather = number;
 export type RegionRef = string;
 
 /**
- * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles or polygons.
+ * Gaka brush-stroke DSL (MVP subset: stroke / fill / glaze / noise / text). Coordinates and sizes are ratios in [0, 1]. Regions are rectangles, polygons or ellipses.
  */
 export interface Painting {
   version: "0.1";
@@ -86,6 +86,10 @@ export interface PolygonRegion {
    * @minItems 3
    */
   points: [Point, Point, Point, ...Point[]];
+  /**
+   * Rounds the outline into a curve through the same points: 0 straight sides, 1 fully curved. For round or soft things such as fruit, clouds, hills, faces and limbs. Every corner is rounded, so leave it out for things with sharp ones. Sides along the canvas edge stay straight.
+   */
+  smooth?: number;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -94,6 +98,28 @@ export interface PolygonRegion {
 export interface Point {
   x: Ratio;
   y: Ratio;
+}
+/**
+ * Ellipse: center (cx, cy) and radii, for a sun, a moon, fruit, a bowl, a head. It may reach past the canvas edge. Ops are clipped to it.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "EllipseRegion".
+ */
+export interface EllipseRegion {
+  cx: Ratio;
+  cy: Ratio;
+  /**
+   * Horizontal radius as a ratio of the canvas's shorter side, so equal rx and ry make a circle on any canvas.
+   */
+  rx: number;
+  /**
+   * Vertical radius, also a ratio of the canvas's shorter side.
+   */
+  ry: number;
+  /**
+   * Degrees the ellipse is turned, clockwise.
+   */
+  angle?: number;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -131,7 +157,10 @@ export interface StrokeOp {
    * Name of a region declared in `regions`. Omit to target the whole canvas.
    */
   region?: string;
-  dir?: "horizontal" | "vertical" | "diagonal" | "random";
+  /**
+   * outline: strokes run along the region's outline and bend with it, around a round region and lengthwise in a narrow one. For the form of fruit, limbs, trunks and folds of cloth. Sides along the canvas edge are not followed.
+   */
+  dir?: "horizontal" | "vertical" | "diagonal" | "random" | "outline";
   length?: "short" | "medium" | "long";
   width?: "fine" | "medium" | "broad";
   density?: "low" | "medium" | "high";

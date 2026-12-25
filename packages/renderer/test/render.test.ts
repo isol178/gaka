@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+  type EllipseRegion,
   type Layer,
   type Painting,
   type PolygonRegion,
@@ -9,7 +10,7 @@ import {
 } from "@gaka/dsl";
 import { describe, expect, it } from "vitest";
 import { renderPainting } from "../src/node.ts";
-import { insideSpans, keepMap } from "../src/render.ts";
+import { insideSpans, keepMap, outlineDirection, smoothed } from "../src/render.ts";
 
 function load(): Painting {
   const text = readFileSync(
@@ -336,5 +337,206 @@ describe("soft edges and scattered shapes", () => {
     expect(inked(p, 0, 0, 60, 60)).toBe(0);
     expect(inked(p, 60, 120, 80, 80)).toBeGreaterThan(0.05);
     expect(renderPainting(p).pixelHash).toBe(renderPainting(p).pixelHash);
+  });
+});
+
+describe("smooth regions", () => {
+  const canvas = { width: 200, height: 200, seed: 1 };
+  const box = (pts: { x: number; y: number }[]) => ({
+    left: Math.min(...pts.map((p) => p.x)),
+    right: Math.max(...pts.map((p) => p.x)),
+    top: Math.min(...pts.map((p) => p.y)),
+    bottom: Math.max(...pts.map((p) => p.y)),
+  });
+
+  it("paints the same picture as before when smooth is 0", () => {
+    const tri: PolygonRegion = {
+      points: [
+        { x: 0.1, y: 0.9 },
+        { x: 0.5, y: 0.1 },
+        { x: 0.9, y: 0.9 },
+      ],
+    };
+    const hash = (smooth?: number) =>
+      renderPainting({
+        version: "0.1",
+        canvas,
+        regions: { tri: smooth === undefined ? tri : { ...tri, smooth } },
+        layers: [{ id: "a", ops: [{ op: "fill", region: "tri", color: "#000000" }] }],
+      }).pixelHash;
+    expect(hash(0)).toBe(hash());
+    expect(hash(1)).not.toBe(hash());
+  });
+
+  it("turns an octagon into nearly a circle that passes through its points", () => {
+    const octagon = Array.from({ length: 8 }, (_, i) => ({
+      x: 100 + 60 * Math.cos((i * Math.PI) / 4),
+      y: 100 + 60 * Math.sin((i * Math.PI) / 4),
+    }));
+    const curve = smoothed(octagon, 1, canvas);
+    for (const pt of octagon) expect(curve).toContainEqual(pt);
+    // The straight sides of the octagon come as near as 55.4 to the centre.
+    for (const { x, y } of curve) {
+      const r = Math.hypot(x - 100, y - 100);
+      expect(r).toBeGreaterThan(58.5);
+      expect(r).toBeLessThan(60.5);
+    }
+  });
+
+  it("keeps sides along the canvas edge, and the corners at their ends, straight", () => {
+    const sea = [
+      { x: 0, y: 120 },
+      { x: 200, y: 120 },
+      { x: 200, y: 200 },
+      { x: 0, y: 200 },
+    ];
+    expect(smoothed(sea, 1, canvas)).toEqual(sea);
+  });
+
+  it("does not swell a thin bar or a pointed tip", () => {
+    const bar = [
+      { x: 20, y: 95 },
+      { x: 180, y: 95 },
+      { x: 180, y: 105 },
+      { x: 20, y: 105 },
+    ];
+    const b = box(smoothed(bar, 1, canvas));
+    expect(b.top).toBeGreaterThan(92);
+    expect(b.bottom).toBeLessThan(108);
+    expect(b.right).toBeLessThan(184);
+    const spike = [
+      { x: 95, y: 180 },
+      { x: 100, y: 20 },
+      { x: 105, y: 180 },
+    ];
+    const near = smoothed(spike, 1, canvas).filter((pt) => pt.y < 100);
+    expect(box(near).right - box(near).left).toBeLessThan(10);
+  });
+});
+
+describe("ellipse regions", () => {
+  const W = 120;
+  const H = 80;
+  const paint = (region: EllipseRegion, ops: Layer["ops"]) => {
+    const { rgba } = renderPainting({
+      version: "0.1",
+      canvas: { width: W, height: H, seed: 1 },
+      regions: { r: region },
+      layers: [{ id: "a", ops }],
+    });
+    return (x: number, y: number) => rgba[(y * W + x) * 4] ?? 255;
+  };
+  const black: Layer["ops"] = [{ op: "fill", region: "r", color: "#000000" }];
+
+  it("is a circle for equal radii on a canvas that is not square", () => {
+    // Radius 20 around (60, 40).
+    const at = paint({ cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 }, black);
+    for (const [x, y] of [
+      [42, 40],
+      [77, 40],
+      [60, 22],
+      [60, 57],
+      [47, 27],
+    ] as const)
+      expect(at(x, y)).toBe(0);
+    for (const [x, y] of [
+      [38, 40],
+      [81, 40],
+      [60, 18],
+      [60, 61],
+      [44, 24],
+    ] as const)
+      expect(at(x, y)).toBe(255);
+  });
+
+  it("turns clockwise and is cut at the canvas edge", () => {
+    const at = paint({ cx: 0.5, cy: 0.5, rx: 0.45, ry: 0.05, angle: 45 }, black);
+    expect(at(80, 60)).toBe(0);
+    expect(at(80, 20)).toBe(255);
+    const corner = paint({ cx: 0, cy: 0, rx: 0.5, ry: 0.5 }, black);
+    expect(corner(0, 0)).toBe(0);
+    expect(corner(40, 40)).toBe(255);
+  });
+
+  it.each(["noise", "scatter", "stroke", "glaze"] as const)("keeps %s inside", (op) => {
+    const ops: Layer["ops"] = {
+      noise: [{ op: "noise" as const, region: "r", strength: 0.5 }],
+      scatter: [
+        {
+          op: "scatter" as const,
+          region: "r",
+          shape: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 0.5, y: 1 },
+          ] as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }],
+          size: 0.02,
+          count: 200,
+          palette: ["#000000"] as [string],
+        },
+      ],
+      stroke: [
+        {
+          op: "stroke" as const,
+          region: "r",
+          dir: "outline" as const,
+          palette: ["#000000"] as [string],
+        },
+      ],
+      glaze: [{ op: "glaze" as const, region: "r", color: "#000000", opacity: 1, feather: 0.1 }],
+    }[op];
+    const at = paint({ cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 }, ops);
+    let inside = 0;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (at(x, y) === 255) continue;
+        inside++;
+        expect(Math.hypot(x + 0.5 - 60, y + 0.5 - 40)).toBeLessThan(23);
+      }
+    expect(inside).toBeGreaterThan(100);
+  });
+});
+
+describe("strokes along the outline", () => {
+  const turnedFrom = (a: number, b: number) => Math.abs(Math.sin(a - b));
+
+  it("run around a circle", () => {
+    const ring = Array.from({ length: 60 }, (_, i) => ({
+      x: 100 + 50 * Math.cos((i * Math.PI) / 30),
+      y: 100 + 50 * Math.sin((i * Math.PI) / 30),
+    }));
+    const direction = outlineDirection(ring.map((a, i) => [a, ring[(i + 1) % 60] ?? a] as const));
+    for (let i = 0; i < 24; i++) {
+      const t = (i * Math.PI) / 12 + 0.05;
+      for (const r of [15, 30, 45]) {
+        const d = direction(100 + r * Math.cos(t), 100 + r * Math.sin(t));
+        expect(turnedFrom(d, t + Math.PI / 2)).toBeLessThan(0.1);
+      }
+    }
+  });
+
+  it("run lengthwise in a narrow band, whichever way it lies", () => {
+    for (const lie of [0, 0.7, Math.PI / 2, 2.5]) {
+      const corner = (along: number, across: number) => ({
+        x: 100 + along * Math.cos(lie) - across * Math.sin(lie),
+        y: 100 + along * Math.sin(lie) + across * Math.cos(lie),
+      });
+      const band = [corner(-60, -5), corner(60, -5), corner(60, 5), corner(-60, 5)];
+      const direction = outlineDirection(band.map((a, i) => [a, band[(i + 1) % 4] ?? a] as const));
+      for (const along of [-40, 0, 40]) {
+        const { x, y } = corner(along, 1);
+        expect(turnedFrom(direction(x, y), lie)).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  it("stay horizontal on the whole canvas, which has no outline", () => {
+    const hash = (dir: "horizontal" | "outline") =>
+      renderPainting({
+        version: "0.1",
+        canvas: { width: 64, height: 64, seed: 2 },
+        layers: [{ id: "a", ops: [{ op: "stroke", dir, palette: ["#000000"] }] }],
+      }).pixelHash;
+    expect(hash("outline")).toBe(hash("horizontal"));
   });
 });
