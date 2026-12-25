@@ -3,7 +3,7 @@
 import type { Painting } from "@gaka/dsl";
 import type { LineageStep } from "./branch.ts";
 import { COMPARISON_LABEL } from "./compare.ts";
-import { CHECK_LABEL } from "./labels.ts";
+import { CHECK_LABEL, findingLine, gazeLine } from "./labels.ts";
 import { requirementLine } from "./requirements.ts";
 import { baseOf, isRewound, versionName } from "./rewind.ts";
 import {
@@ -74,7 +74,10 @@ function requirementLines(iterations: IterationRecord[]): string[] {
       out.push(`${why}ので、Critic の指示をそのまま Painter に渡した。`, "");
       continue;
     }
-    const textOf = (id: string) => cell(d.findings.find((f) => f.id === id)?.text ?? "");
+    const textOf = (id: string) => {
+      const f = d.findings.find((x) => x.id === id);
+      return cell(f === undefined ? "" : findingLine(f));
+    };
     for (const n of d.needs) {
       out.push(`- 要求: ${cell(n.need)}`);
       for (const id of n.from) out.push(`  - 指摘 ${id}: ${textOf(id)}`);
@@ -219,6 +222,19 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   }
 
   out.push(...requirementLines(iterations));
+
+  const read = iterations.filter((it) => it.critique.composition !== undefined);
+  if (read.length > 0) {
+    out.push("## 視線の順（推定）", "");
+    out.push("Critic の推定で、人の視線を測ったものではない。", "");
+    for (const it of read) {
+      const c = it.critique.composition;
+      if (c === undefined) continue;
+      const problems = (c.problems ?? []).join(" / ") || "なし";
+      out.push(`- 反復 ${it.index}: ${cell(gazeLine(c))}。構図の問題: ${cell(problems)}`);
+    }
+    out.push("");
+  }
 
   if (iterations.length > 0) {
     out.push("## 反復ごと", "");

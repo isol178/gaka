@@ -12,11 +12,13 @@ import {
   type ImageInput,
   type ModelAdapter,
   type ModelRequest,
+  type ModelResponse,
   type Usage,
   ZERO_USAGE,
 } from "./model/types.ts";
 import type { PersonNote } from "./notes.ts";
 import {
+  type Box,
   type Observation,
   type ObservationCondition,
   observe,
@@ -33,6 +35,7 @@ import {
 } from "./plan-review.ts";
 import {
   COMPARE_SYSTEM,
+  CRITIC_COMPOSITION_SYSTEM,
   CRITIC_SYSTEM,
   comparePrompt,
   criticPrompt,
@@ -83,6 +86,11 @@ export interface SessionConfig {
    * usable answer, the Critic's fixes go to the Painter as they do without this.
    */
   requirements?: boolean;
+  /**
+   * Ask the Critic to say how the picture reads and to look at its composition. Left out for a
+   * version the Critic does not see whole, since it could only guess.
+   */
+  composition?: boolean;
   maxIterations: number;
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
@@ -330,8 +338,11 @@ interface Prepared {
 
 type Parsed<T> =
   | { ok: true; value: T }
-  /** `usable`: what to go on with if no later reply is better. */
-  | { ok: false; errors: string[]; usable?: T };
+  /**
+   * `usable`: what to go on with if no later reply is better. `patched`: something asked for had to
+   * be filled in, so a usable reply without that is better, also an earlier one.
+   */
+  | { ok: false; errors: string[]; usable?: T; patched?: boolean };
 
 /**
  * Thrown when a session aborts on an unexpected error (network, provider, observer). Carries the
@@ -369,23 +380,32 @@ async function callWithRetry<T>(
   const rejected: string[][] = [];
   let prompt = req.prompt;
   let usable: { value: T } | undefined;
+  let patched = false;
   /** Without a valid reply, a usable one is still better than none. */
   const giveUp = (failed: "refused" | "invalid_output" | "budget", attempts: number) =>
     usable !== undefined ? { ...usable, attempts, rejected } : { failed, attempts, rejected };
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     let soFar = "";
-    const res = await model.complete({
-      ...req,
-      prompt,
-      ...(onPartial !== undefined
-        ? {
-            onText: (delta: string) => {
-              soFar += delta;
-              onPartial(soFar, attempt);
-            },
-          }
-        : {}),
-    });
+    let res: ModelResponse;
+    try {
+      res = await model.complete({
+        ...req,
+        prompt,
+        ...(onPartial !== undefined
+          ? {
+              onText: (delta: string) => {
+                soFar += delta;
+                onPartial(soFar, attempt);
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      // Asking again was only for a better reply: a failed call must not cost the one in hand.
+      if (usable === undefined) throw err;
+      rejected.push([`the call failed: ${err instanceof Error ? err.message : String(err)}`]);
+      return { ...usable, attempts: attempt, rejected };
+    }
     onUsage(res.usage);
     if (res.stopReason === "refusal") return giveUp("refused", attempt);
     const parsed: Parsed<T> =
@@ -399,7 +419,13 @@ async function callWithRetry<T>(
         : parse(res.text);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, rejected };
     rejected.push(parsed.errors);
-    if (parsed.usable !== undefined) usable = { value: parsed.usable };
+    if (
+      parsed.usable !== undefined &&
+      (usable === undefined || patched || parsed.patched !== true)
+    ) {
+      usable = { value: parsed.usable };
+      patched = parsed.patched === true;
+    }
     if (attempt <= maxRetries && !canRetry(res.usage)) return giveUp("budget", attempt);
     prompt = retryPrompt(req.prompt, parsed.errors);
   }
@@ -801,18 +827,45 @@ async function compareVersions(
   return { verdict: verdictOf(votes), votes };
 }
 
-function parseCritiqueResult(requirements: Requirement[]) {
+/** The place of the first fix carried out that names one; not of those the Planner put off. */
+function placeToCheck(base: Version | undefined, defined: Definition | undefined): Box | undefined {
+  if (defined === undefined) return base?.critique?.fixes.find((f) => f.where)?.where;
+  const adopted = new Set(
+    defined.triage.filter((t) => t.decision === "adopt").map((t) => t.finding),
+  );
+  return defined.findings.find((f) => f.where !== undefined && adopted.has(f.id))?.where;
+}
+
+/** Reads a critique, without the parts that were not asked for: those would be guesses. */
+function parseCritiqueResult(requirements: Requirement[], composition: boolean) {
+  const asked = (critique: Critique): Critique => {
+    const { checks, composition: reading, ...rest } = critique;
+    return {
+      ...(requirements.length > 0 && checks !== undefined ? { checks } : {}),
+      ...(composition && reading !== undefined ? { composition: reading } : {}),
+      ...rest,
+    };
+  };
   return (text: string): Parsed<Critique> => {
-    const r = parseCritique(text);
-    if (!r.ok) return r;
-    if (requirements.length === 0) {
-      // Nothing was asked, so there is nothing to check.
-      const { checks: _, ...critique } = r.critique;
-      return { ok: true, value: critique };
+    const parsed = parseCritique(text);
+    if (!parsed.ok) {
+      if (parsed.usable === undefined) return parsed;
+      // The painting is paid for: a faulty note on composition must not cost it.
+      const usable = asked(parsed.usable);
+      const answered = checkErrors(requirements, usable).length === 0;
+      return answered
+        ? { ...parsed, usable }
+        : { ...parsed, usable: withPlainChecks(requirements, usable), patched: true };
     }
+    const r = { critique: asked(parsed.critique) };
     const errors = checkErrors(requirements, r.critique);
     return errors.length > 0
-      ? { ok: false, errors, usable: withPlainChecks(requirements, r.critique) }
+      ? {
+          ok: false,
+          errors,
+          usable: withPlainChecks(requirements, r.critique),
+          patched: true,
+        }
       : { ok: true, value: r.critique };
   };
 }
@@ -904,11 +957,11 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   );
   /** Numbers the Critic's fixes, so each can be followed through the run. */
   const criticFindings = (fixes: Critique["fixes"]): Finding[] =>
-    fixes.map((f) => ({
+    fixes.map(({ instruction, ...said }) => ({
       id: `critic-${++critics}`,
       by: "critic",
-      text: f.instruction,
-      layer: f.layer,
+      text: instruction,
+      ...said,
     }));
 
   let failure: unknown;
@@ -1061,6 +1114,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                   layers: v.painting.layers.map((l) => l.id),
                   changed: v.changed,
                   metrics: v.metrics,
+                  composition: v.critique?.composition,
                   findings,
                 }),
               ),
@@ -1306,7 +1360,9 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         png: rendered.png,
         previousPng: base?.png,
         // The Critic's focus was for its own fixes; a person's note may be about another place.
-        focus: notes.length > 0 ? undefined : base?.critique?.focus,
+        // Without one, the most important fix this version was to carry out shows how that went.
+        focus:
+          notes.length > 0 ? undefined : (base?.critique?.focus ?? placeToCheck(base, defined)),
         condition: record.observation,
         criticProfile: cfg.critic.profile,
         imageTokenBudget: cfg.imageTokenBudget,
@@ -1314,8 +1370,10 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const texts = textReport(painting);
       if (texts.length > 0) obs.metrics.text = texts;
 
+      const currentView = overview(obs);
+      const askComposition = cfg.composition === true && currentView !== undefined;
       const criticReq: ModelRequest = {
-        system: CRITIC_SYSTEM,
+        system: askComposition ? CRITIC_COMPOSITION_SYSTEM : CRITIC_SYSTEM,
         prompt: withStyleToJudge(
           criticPrompt({
             brief: cfg.brief,
@@ -1336,7 +1394,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const critiqued = await callWithRetry(
         cfg.critic,
         criticReq,
-        parseCritiqueResult(requirements),
+        parseCritiqueResult(requirements, askComposition),
         cfg.maxRetries,
         (u) => {
           record.usage.critic = addUsage(record.usage.critic, u);
@@ -1349,7 +1407,6 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         break;
       }
 
-      const currentView = overview(obs);
       const comparison: Comparison | undefined =
         cfg.compare && base?.view !== undefined && currentView !== undefined
           ? rendered.pixelHash === base.pixelHash

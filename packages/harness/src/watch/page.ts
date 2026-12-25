@@ -3,7 +3,7 @@
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
-import { CHECK_LABEL } from "../labels.ts";
+import { CHECK_LABEL, findingLine } from "../labels.ts";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
 import { canRewind, versionName } from "../rewind.ts";
@@ -67,6 +67,41 @@ function continues(prev: BrushStep[], next: BrushStep[], count: number): boolean
   return true;
 }
 
+/** The newest estimate of how the eye moves; it is about one iteration's picture. */
+let gaze: Progress["composition"];
+
+/** Numbers on the picture, only while the picture they are about is shown. */
+function markGaze(): void {
+  const on = $<HTMLInputElement>("gaze-toggle").checked && gaze?.iteration === replay?.iteration;
+  const marks = (on ? (gaze?.path ?? []) : []).map((p, i) => {
+    const mark = document.createElement("span");
+    mark.textContent = String(i + 1);
+    mark.style.left = `${p.x * 100}%`;
+    mark.style.top = `${p.y * 100}%`;
+    return mark;
+  });
+  $("gaze-marks").replaceChildren(...marks);
+}
+$("gaze-toggle").addEventListener("change", markGaze);
+
+function showGaze(p: Progress): void {
+  gaze = p.composition;
+  $("gaze").hidden = gaze === undefined;
+  if (gaze !== undefined) {
+    $("gaze-title").textContent = `反復 ${gaze.iteration} の視線の順（推定）`;
+    const stops = gaze.path.map(({ what }) => {
+      const li = document.createElement("li");
+      li.textContent = what;
+      return li;
+    });
+    $("gaze-path").replaceChildren(...stops);
+    const rest = gaze.rest === undefined ? "" : `止まる所: ${gaze.rest}。`;
+    $("gaze-notes").textContent =
+      `${rest}構図の問題: ${(gaze.problems ?? []).join(" / ") || "なし"}`;
+  }
+  markGaze();
+}
+
 function draw(r: Replay): void {
   if (!ctx) return;
   if (canvas.width !== r.painting.canvas.width) canvas.width = r.painting.canvas.width;
@@ -103,6 +138,7 @@ function startReplay(latest: LatestRender): void {
   }
   if (timer !== undefined) clearTimeout(timer);
   replay = { iteration: latest.iteration, painting: latest.painting, steps, frame: 0 };
+  markGaze();
   draw(replay);
   timer = setTimeout(tick, FRAME_MS);
 }
@@ -181,7 +217,10 @@ function showRequirements(p: Progress): void {
     e.className = className;
     return e;
   };
-  const textOf = (id: string) => d.findings.find((f) => f.id === id)?.text ?? "";
+  const textOf = (id: string) => {
+    const f = d.findings.find((x) => x.id === id);
+    return f === undefined ? "" : findingLine(f);
+  };
   const list = document.createElement("ul");
   for (const n of d.needs) {
     const item = el("li", `要求: ${n.need}`);
@@ -206,6 +245,7 @@ function showRequirements(p: Progress): void {
 }
 
 function showProgress(p: Progress): void {
+  showGaze(p);
   showRequirements(p);
   showNotes(p);
   $("brief").textContent = p.brief;

@@ -6,7 +6,7 @@
 import { extractJson } from "@gaka/dsl";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../schema/requirements.schema.json" with { type: "json" };
-import type { Critique } from "./critique.ts";
+import type { Critique, Fix } from "./critique.ts";
 
 export const REQUIREMENTS_SCHEMA = schema;
 
@@ -22,8 +22,11 @@ export interface Finding {
   /** Who it comes from in the end. A person's findings can be neither put off nor turned down. */
   by: "critic" | "person";
   text: string;
-  /** The layer the Critic named. */
+  /** The layer the Critic named, and what it said about the problem beyond its suggested fix. */
   layer?: string;
+  aspect?: Fix["aspect"];
+  where?: Fix["where"];
+  problem?: Fix["problem"];
 }
 
 export interface Need {
@@ -106,7 +109,7 @@ interface Reply {
 const validate = new Ajv2020({ allErrors: true }).compile<Reply>(schema);
 
 /** Drops keys set to null: some models write out the ones they do not need that way. */
-function withoutNulls(value: unknown): unknown {
+export function withoutNulls(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutNulls);
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(

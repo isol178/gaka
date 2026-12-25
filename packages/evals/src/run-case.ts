@@ -173,6 +173,7 @@ async function runOne(
         ...(style ? { style } : {}),
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
         ...(c.requirements !== undefined ? { requirements: c.requirements } : {}),
+        ...(c.composition !== undefined ? { composition: c.composition } : {}),
         ...(c.chosenVersions !== undefined
           ? {
               chooseVersion: async () => {
@@ -259,6 +260,24 @@ async function runOne(
         check(
           JSON.stringify(ids) === JSON.stringify(e.openFindingsLast),
           `openFindings ${JSON.stringify(ids)} != ${JSON.stringify(e.openFindingsLast)}`,
+        );
+      }
+      if (e.aspectsLast) {
+        const d = record.iterations.at(-1)?.definition;
+        const found = d === undefined || "failed" in d ? [] : d.findings;
+        const aspects = found.map((f) => f.aspect ?? null);
+        check(
+          JSON.stringify(aspects) === JSON.stringify(e.aspectsLast),
+          `aspects ${JSON.stringify(aspects)} != ${JSON.stringify(e.aspectsLast)}`,
+        );
+      }
+      if (e.gaze) {
+        const gaze = record.iterations.map(
+          (it) => it.critique.composition?.path.map((p) => p.what) ?? null,
+        );
+        check(
+          JSON.stringify(gaze) === JSON.stringify(e.gaze),
+          `gaze ${JSON.stringify(gaze)} != ${JSON.stringify(e.gaze)}`,
         );
       }
       if (e.finalIteration !== undefined)
