@@ -398,6 +398,19 @@ export function dropUnusedRegions(painting: Painting): Painting {
   return { ...painting, regions };
 }
 
+/**
+ * Rewrites the layer numbers in errors about the revised painting to those in the reply: the model
+ * only knows the order it wrote its layers in, not where they ended up.
+ */
+function numberedAsInReply(errors: string[], painting: Painting, reply: unknown[]): string[] {
+  return errors.map((e) =>
+    e.replace(/^\/layers\/(\d+)/, (whole, n: string) => {
+      const at = reply.indexOf(painting.layers[Number(n)]);
+      return at < 0 ? whole : `/layers/${at}`;
+    }),
+  );
+}
+
 /** Replaces every layer in the reply, or none: one bad layer sends the whole reply back. */
 function parseLayerReplacements(current: Painting, plan?: Plan) {
   return (text: string): Parsed<Painting> => {
@@ -429,10 +442,11 @@ function parseLayerReplacements(current: Painting, plan?: Plan) {
       }
     });
     if (!base.ok || errors.length > 0) return { ok: false, errors };
-    const r = validatePainting((layers as Layer[]).reduce(replaceLayer, base.value));
+    const next = (layers as Layer[]).reduce(replaceLayer, base.value);
+    const r = validatePainting(next);
     return r.ok
       ? { ok: true, value: dropUnusedRegions(r.painting) }
-      : { ok: false, errors: r.errors };
+      : { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
   };
 }
 
