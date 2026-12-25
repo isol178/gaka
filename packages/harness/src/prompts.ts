@@ -146,9 +146,18 @@ ${TASTE}
 Reply with exactly one JSON object:
 {"better": "first" | "second" | "same", "reason": "<one sentence>"}`;
 
-export function comparePrompt(brief: string): string {
+/** What a person asked for along the way. The Critic must not count it against the painting. */
+function requestsBlock(requests: string[]): string {
+  if (requests.length === 0) return "";
+  return `The person asked for these changes while the painting was being made. Judge by them too: they come
+before the brief, the plan and any style memo where they differ, and a later one before an earlier one:
+${requests.map((r, i) => `${i + 1}. ${r}`).join("\n")}
+`;
+}
+
+export function comparePrompt(brief: string, requests: string[] = []): string {
   return `Brief: ${brief}
-The first image is the first version and the second image is the second version.`;
+${requestsBlock(requests)}The first image is the first version and the second image is the second version.`;
 }
 
 const TEXT_METRICS = `
@@ -164,11 +173,16 @@ export function criticPrompt(input: {
   iteration: number;
   maxIterations: number;
   plan?: Plan | undefined;
+  /** Size limits the next revision is held to. */
+  size?: SizeLimits;
+  /** What a person asked for so far in this run. */
+  requests?: string[];
 }): string {
   const layers = input.painting.layers.map((l) => `${l.id}: ${l.ops.map((o) => o.op).join(", ")}`);
+  const limit = sizeLine(input.size ?? {});
   return `Brief: ${input.brief}
-Iteration ${input.iteration} of ${input.maxIterations}.
-Layers:
+${requestsBlock(input.requests ?? [])}Iteration ${input.iteration} of ${input.maxIterations}.
+${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it.\n`}Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
 ${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}

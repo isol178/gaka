@@ -7,6 +7,7 @@ import {
   changedLayers,
   REPO_ROOT,
   renderRecap,
+  reorderedLayers,
   runSession,
   ScriptedAdapter,
   type SessionConfig,
@@ -119,6 +120,16 @@ describe("renderRecap", () => {
     expect(md).toContain("- 最終スコア: —");
     expect(md).not.toContain("## 反復ごと");
     expect(md).not.toContain("<img");
+  });
+});
+
+describe("reorderedLayers", () => {
+  const p = (...ids: string[]) => ({ layers: ids.map((id) => ({ id, ops: [] })) }) as never;
+
+  it("sees layers that changed places, not ones that came or went", () => {
+    expect(reorderedLayers(p("a", "b"), p("b", "a"))).toBe(true);
+    expect(reorderedLayers(p("a", "b", "c"), p("a", "x", "c"))).toBe(false);
+    expect(reorderedLayers(undefined, p("a"))).toBe(false);
   });
 });
 

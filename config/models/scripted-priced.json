@@ -1,0 +1,13 @@
+{
+  "$schema": "../../packages/harness/schema/capability-profile.schema.json",
+  "id": "scripted-priced",
+  "adapter": "scripted",
+  "model": "scripted",
+  "vision": true,
+  "imageTokensPerMegapixel": 1334,
+  "contextTokens": 1000000,
+  "pricing": {
+    "inputPerMTok": 1,
+    "outputPerMTok": 1
+  }
+}
