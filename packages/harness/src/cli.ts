@@ -35,6 +35,7 @@ import {
   parseVersionAnswer,
   type VersionQuestion,
 } from "./rewind.ts";
+import { newestRun, startWatchServer } from "./serve/server.ts";
 import {
   type LargeChange,
   runSession,
@@ -44,7 +45,6 @@ import {
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { recordCostUsd } from "./usage.ts";
-import { newestRun, startWatchServer } from "./serve/server.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
