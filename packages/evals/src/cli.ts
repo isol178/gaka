@@ -3,14 +3,15 @@
 //   pnpm eval run --tier live --max-cost-usd 5              (real models, costs money)
 //   pnpm eval run --suite evals/suites/replay.json
 //   pnpm eval run --tier live --update-baseline             (accept current live means)
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+// Suites marked `onlyWhenNamed` run only when given with --suite.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { loadProfiles, MODEL_PROFILES_DIR, REPO_ROOT } from "@gaka/harness";
 import { compareToBaseline, writeBaseline } from "./baseline.ts";
 import { summarize, toMarkdown } from "./report.ts";
 import { type CaseResult, type RunContext, runCase } from "./run-case.ts";
-import { loadSuite, SUITES_DIR, type Suite, type Tier } from "./suite.ts";
+import { defaultSuites, loadSuite, type Suite, type Tier } from "./suite.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -31,11 +32,7 @@ if (positionals[0] !== "run") {
   process.exit(2);
 }
 
-const suites: Suite[] = values.suite?.length
-  ? values.suite.map(loadSuite)
-  : readdirSync(SUITES_DIR)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => loadSuite(join(SUITES_DIR, f)));
+const suites: Suite[] = values.suite?.length ? values.suite.map(loadSuite) : defaultSuites();
 const tiers = (values.tier ?? ["deterministic", "replay"]) as Tier[];
 const selected = suites.filter((s) => tiers.includes(s.tier));
 if (selected.length === 0) {
@@ -79,7 +76,10 @@ const deltas = selected
   .filter((s) => s.tier === "live")
   .flatMap((s) => compareToBaseline(s.id, summary));
 if (values["update-baseline"]) {
-  for (const s of selected.filter((s) => s.tier === "live")) writeBaseline(s.id, summary);
+  for (const s of selected.filter((s) => s.tier === "live")) {
+    if (!writeBaseline(s.id, summary))
+      console.error(`${s.id}: nothing ran, so its baseline is unchanged`);
+  }
 }
 
 writeFileSync(

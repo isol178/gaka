@@ -2,6 +2,7 @@
   "$schema": "../schema/suite.schema.json",
   "id": "live-composition-probes",
   "tier": "live",
+  "onlyWhenNamed": true,
   "description": "Can the Critic name a composition problem put into a painting on purpose, and does it leave paintings without one alone? Costs money; run manually only.",
   "cases": [
     {

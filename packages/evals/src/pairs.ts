@@ -6,8 +6,8 @@ import { join } from "node:path";
 import type { SessionRecord } from "@gaka/harness";
 import { createRng, deriveSeed } from "@gaka/renderer";
 import { renderPainting } from "@gaka/renderer/node";
-import { type CaseResult, fileStem } from "./run-case.ts";
-import type { Suite } from "./suite.ts";
+import { type CaseResult, fileStem, liveCell } from "./run-case.ts";
+import type { LivePair, Suite } from "./suite.ts";
 
 export type Answer = "left" | "right" | "same";
 
@@ -28,8 +28,6 @@ export interface Question {
   right: Buffer;
 }
 
-const cellOf = (variant: string) => variant.replace(/#\d+$/, "");
-
 /** Fisher-Yates with the project's seeded generator. */
 function shuffled<T>(items: T[], rng: () => number): T[] {
   const out = [...items];
@@ -40,7 +38,11 @@ function shuffled<T>(items: T[], rng: () => number): T[] {
   return out;
 }
 
-/** Questions for every two neighbouring variants of a case that both finished with a painting. */
+/**
+ * Questions for every two neighbouring `pairs` of a case, under the same condition, whose runs both
+ * finished with a painting. Neighbours are taken from the suite, not from the results: a pair whose
+ * runs failed must not bring the pairs around it together.
+ */
 export function pairQuestions(suite: Suite, dir: string, results: CaseResult[]): Question[] {
   const painted = (caseId: string, variant: string): Buffer | undefined => {
     const file = join(dir, "sessions", suite.id, caseId, fileStem(variant), "session.json");
@@ -53,17 +55,21 @@ export function pairQuestions(suite: Suite, dir: string, results: CaseResult[]):
   const rng = createRng(deriveSeed(0, suite.id, "pairs"));
   for (const c of suite.cases) {
     if (c.kind !== "live-session") continue;
-    const variants = results
-      .filter((r) => r.suite === suite.id && r.caseId === c.id && r.variant && r.pass)
-      .map((r) => r.variant as string);
-    // Results keep the order of the suite: pairs, then conditions, then repeats.
-    const cells = [...new Set(variants.map(cellOf))];
-    for (const [i, before] of cells.entries()) {
-      const after = cells[i + 1];
-      if (after === undefined) continue;
+    const finished = new Set(
+      results
+        .filter((r) => r.suite === suite.id && r.caseId === c.id && r.pass)
+        .map((r) => r.variant),
+    );
+    const compared = c.conditions.flatMap((condition) =>
+      c.pairs.slice(1).map((pair, i) => ({
+        before: liveCell(c.pairs[i] as LivePair, condition),
+        after: liveCell(pair, condition),
+      })),
+    );
+    for (const { before, after } of compared) {
       for (let rep = 1; rep <= (c.repeats ?? 1); rep++) {
         const [a, b] = [before, after].map((v) =>
-          variants.includes(`${v}#${rep}`) ? painted(c.id, `${v}#${rep}`) : undefined,
+          finished.has(`${v}#${rep}`) ? painted(c.id, `${v}#${rep}`) : undefined,
         );
         if (a === undefined || b === undefined) continue;
         const flip = rng() < 0.5;

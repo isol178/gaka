@@ -27,7 +27,7 @@ import {
 } from "@gaka/harness";
 import { renderPainting } from "@gaka/renderer/node";
 import { JudgeError, judge } from "./judge.ts";
-import { type Case, repoPath } from "./suite.ts";
+import { type Case, type LivePair, repoPath } from "./suite.ts";
 
 export interface CaseResult {
   suite: string;
@@ -117,6 +117,13 @@ export function revisionMetrics(record: SessionRecord): CaseResult["metrics"] {
   };
 }
 
+/** The matrix cell a live run belongs to: its variant without the repeat number. */
+export function liveCell(pair: LivePair, condition: string): string {
+  const planner = pair.planner ? `${pair.planner}>` : "";
+  const settings = `${pair.composition ? "+composition" : ""}${pair.requirements ? "+requirements" : ""}`;
+  return `${planner}${pair.painter}/${pair.critic}${settings}/${condition}`;
+}
+
 /** A variant as a file name. */
 export function fileStem(variant: string): string {
   return variant.replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -170,7 +177,9 @@ async function probeCritics(
           ? `cost guard: $${ctx.spentUsd.toFixed(2)} spent`
           : missing.length > 0
             ? `missing env ${missing.join(", ")}`
-            : undefined;
+            : !profile.vision
+              ? "the Critic does not accept images"
+              : undefined;
       if (skipped !== undefined) {
         out.push({ variant, pass: false, skipped, errors: [], metrics: {} });
         continue;
@@ -207,7 +216,10 @@ async function probeCritics(
       saveCassette(ctx, c.id, variant, record.status, { painter, critic });
       const cost = costUsd(profile, record.usage.critic);
       ctx.spentUsd += cost;
-      const critique = record.iterations[0]?.critique;
+      // A Critic that was not shown the painting cannot have missed anything in it.
+      const seen = record.iterations[0]?.imagesShown.includes("thumbnail");
+      if (seen === false) errors.push("the painting did not fit in imageTokenBudget");
+      const critique = seen ? record.iterations[0]?.critique : undefined;
       if (critique === undefined && errors.length === 0) errors.push(`status ${record.status}`);
       const fixes = critique?.fixes ?? [];
       const metrics: CaseResult["metrics"] = {
@@ -493,7 +505,7 @@ async function runOne(
       for (const pair of c.pairs) {
         for (const condition of c.conditions) {
           for (let rep = 1; rep <= (c.repeats ?? 1); rep++) {
-            const variant = `${pair.planner ? `${pair.planner}>` : ""}${pair.painter}/${pair.critic}${pair.composition ? "+composition" : ""}${pair.requirements ? "+requirements" : ""}/${condition}#${rep}`;
+            const variant = `${liveCell(pair, condition)}#${rep}`;
             if (ctx.spentUsd >= ctx.maxCostUsd) {
               out.push({
                 variant,

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { loadProfiles, MODEL_PROFILES_DIR, REPO_ROOT, type SessionRecord } from "@gaka/harness";
 import { describe, expect, it } from "vitest";
 import {
+  baselinePath,
   type CaseResult,
+  defaultSuites,
   fileStem,
+  liveCell,
   loadSuite,
   type PairKey,
   pairQuestions,
@@ -15,14 +18,20 @@ import {
   revisionMetrics,
   runCase,
   type Suite,
+  summarize,
   tallyAnswers,
+  writeBaseline,
 } from "../src/index.ts";
 
 const LIGHTHOUSE = "evals/probes/lighthouse.json";
 
 describe("critic-probe", () => {
   /** Runs one probe against a stand-in model server that always gives `reply`. */
-  async function probe(reply: string, problem?: ("focus" | "values")[]) {
+  async function probe(
+    reply: string,
+    problem?: ("focus" | "values")[],
+    { vision = true, imageTokenBudget = 4000 } = {},
+  ) {
     const prompts: string[] = [];
     const server = createServer((req, res) => {
       let body = "";
@@ -49,7 +58,8 @@ describe("critic-probe", () => {
       profiles.set("mock", {
         ...local,
         id: "mock",
-        vision: true,
+        vision,
+        imageTokensPerMegapixel: 1000,
         baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
       });
       const results = await runCase(
@@ -60,13 +70,15 @@ describe("critic-probe", () => {
           brief: "a lighthouse",
           critics: ["mock"],
           maxRetries: 0,
+          imageTokenBudget,
           ...(problem ? { problem } : {}),
         },
         { suite: "s", profiles, env: {}, spentUsd: 0, maxCostUsd: 1, sessionDir },
       );
-      const saved = JSON.parse(
-        readFileSync(join(sessionDir, "s/p/mock_1/session.json"), "utf8"),
-      ) as SessionRecord;
+      const file = join(sessionDir, "s/p/mock_1/session.json");
+      const saved = existsSync(file)
+        ? (JSON.parse(readFileSync(file, "utf8")) as SessionRecord)
+        : undefined;
       return { result: results[0], prompts, saved };
     } finally {
       server.close();
@@ -89,7 +101,7 @@ describe("critic-probe", () => {
     });
     expect(result?.metrics.fixes).not.toContain("|");
     expect(prompts).toHaveLength(1);
-    expect(saved.iterations).toHaveLength(1);
+    expect(saved?.iterations).toHaveLength(1);
   });
 
   it("does not count a fix about something else", async () => {
@@ -106,6 +118,19 @@ describe("critic-probe", () => {
   it("reports an unusable reply as an error, not as a miss", async () => {
     const { result } = await probe("no json here", ["focus"]);
     expect(result?.pass).toBe(false);
+    expect(result?.metrics).not.toHaveProperty("found");
+  });
+
+  it("skips a Critic that does not accept images", async () => {
+    const { result, prompts } = await probe(critique("color"), ["focus"], { vision: false });
+    expect(result?.skipped).toMatch(/does not accept images/);
+    expect(prompts).toHaveLength(0);
+  });
+
+  it("reports an error, not a miss, when the painting was not shown", async () => {
+    const { result } = await probe(critique("color"), ["focus"], { imageTokenBudget: 0 });
+    expect(result?.pass).toBe(false);
+    expect(result?.errors.join()).toMatch(/imageTokenBudget/);
     expect(result?.metrics).not.toHaveProperty("found");
   });
 });
@@ -193,6 +218,46 @@ describe("blind pairs", () => {
     }
   });
 
+  it("compares neighbouring pairs of the suite under one condition, and skips a missing one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gaka-pairs-"));
+    try {
+      const pairs = [
+        { painter: "p", critic: "q" },
+        { painter: "p", critic: "q", composition: true },
+        { planner: "r", painter: "p", critic: "q", composition: true, requirements: true },
+      ];
+      const conditions = ["A", "B"] as const;
+      const [c] = suite.cases;
+      const wide = {
+        ...suite,
+        cases: [{ ...c, pairs, conditions: [...conditions], repeats: 1 }],
+      } as Suite;
+      const finalPainting = JSON.parse(readFileSync(join(REPO_ROOT, LIGHTHOUSE), "utf8"));
+      const runs = pairs.flatMap((pair) =>
+        conditions.map((condition): CaseResult => {
+          const variant = `${liveCell(pair, condition)}#1`;
+          const d = join(dir, "sessions/effect/c", fileStem(variant));
+          mkdirSync(d, { recursive: true });
+          writeFileSync(join(d, "session.json"), JSON.stringify({ finalPainting }));
+          // Under B, the pair in the middle failed.
+          const pass = variant !== "p/q+composition/B#1";
+          const base = { suite: "effect", caseId: "c", errors: [], metrics: {}, durationMs: 1 };
+          return { ...base, variant, pass };
+        }),
+      );
+      const compared = pairQuestions(wide, dir, runs).map(({ key }) => [
+        key.before,
+        key.left === key.before ? key.right : key.left,
+      ]);
+      expect(compared.sort()).toEqual([
+        ["p/q+composition/A", "r>p/q+composition+requirements/A"],
+        ["p/q/A", "p/q+composition/A"],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("counts wins by variant, whichever side it was on", () => {
     const [before = "", after = ""] = cells;
     const key = (id: string, left: string, right: string): PairKey => ({
@@ -213,6 +278,16 @@ describe("blind pairs", () => {
 });
 
 describe("live suites", () => {
+  it("leaves experiments out of a run that names no suite", () => {
+    const live = defaultSuites().filter((s) => s.tier === "live");
+    expect(live.map((s) => s.id).sort()).toEqual(["live-haiku", "live-mvp"]);
+  });
+
+  it("writes no baseline for a suite that did not run", () => {
+    expect(writeBaseline("never-ran", summarize("r", ["live"], []))).toBe(false);
+    expect(existsSync(baselinePath("never-ran"))).toBe(false);
+  });
+
   it("rejects requirements without a planner", () => {
     const dir = mkdtempSync(join(tmpdir(), "gaka-suite-"));
     try {

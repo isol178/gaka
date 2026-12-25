@@ -9,6 +9,10 @@
     "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
     "tier": { "enum": ["deterministic", "replay", "live"] },
     "description": { "type": "string" },
+    "onlyWhenNamed": {
+      "type": "boolean",
+      "description": "Run this suite only when --suite names it. For experiments that would use up the budget of the other suites."
+    },
     "cases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Case" } }
   },
   "$defs": {

@@ -12,7 +12,7 @@ Gaka の評価は3層に分かれる（理由は [ADR 0002](decisions/0002-three
 pnpm eval:offline                                    # deterministic + replay
 pnpm eval run --suite evals/suites/replay.json       # スイートを指定
 pnpm eval run --tier replay --case retry-then-done-C # ケースを指定
-pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金が発生する）
+pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライブ評価（料金が発生する）
 ```
 
 結果は `evals/results/<runId>/` に出る（git の管理外）。
@@ -58,7 +58,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ## ライブ評価
 
-ライブのスイートは4つある。`pnpm eval:live` はスイートを指定しないとすべて回すので、`--suite` を付ける。
+ライブのスイートは4つある。`pnpm eval:live` にスイートを指定しないと、`live-haiku` と `live-mvp` を続けて回す。実験用の `live-composition-*` は、ほかのスイートの予算を使い切らないよう `"onlyWhenNamed": true` を付けてあり、`--suite` で指定したときだけ回る。
 
 | スイート | 中身 |
 |---|---|
@@ -75,17 +75,17 @@ GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `sui
 
 - `pairs` の各組に `planner` を書くと、その組は Planner 付きで回る。変種名は `planner>painter/critic/条件#回` になる
 - `pairs` の各組に `composition` と `requirements` を書くと、構図の講評と、Planner が決める要件を有効にする。変種名には `+composition`、`+requirements` が付く
-- `critic-probe` の `found` は、指摘の観点が合ったことしか示さない。入れた問題を本当に指しているかは、`fixes` の文を人が読んで確かめる
+- `critic-probe` の `found` は、指摘の観点が合ったことしか示さない。Critic に絵を見せられなかった実行には付かない（画像非対応ならスキップ、予算に収まらなければエラー）。入れた問題を本当に指しているかは、`fixes` の文を人が読んで確かめる
 - `repeatedFixes` は、続けて同じレイヤーに出た修正指示の数。同じ指摘が繰り返された回数の代わりに使う
 - 各セル（描き手 / 批評役 / 観察条件）で、ループの最終スコアとは別に、`judge` に指定したモデルが最終画像を同じ基準で採点する（`judgeScore`）。ループ内の Critic に自分の結果を採点させると甘くなるため
 - 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン（観察条件の比較に使う `imageTokens` は Critic の分だけ。描き手の分は `painterImageTokens`）、費用（`config/models` の単価から計算）
 - `--max-cost-usd` を超えると、それ以降の実行は始めずにスキップとして記録する。API キーがない組もスキップになる
 - ライブ評価はゲートしない。`evals/baselines/<suite>.json` との差をレポートに出し、人が判断する
-- 結果を基準として受け入れるときは `pnpm eval:live --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）
+- 結果を基準として受け入れるときは `pnpm eval:live --suite <スイート> --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）。1回も回らなかったスイートのベースラインは書き換えない
 
 ### 人による一対比較
 
-`pairs` の隣り合う組の絵を、どちらの設定かを伏せて左右に並べる。左右と順番はシードから決まる。設定の対応は `pairs-key.json` に分けて書くので、答え終わるまで開かない。
+`pairs` の隣り合う組の絵を、観察条件ごとに、どちらの設定かを伏せて左右に並べる。左右と順番はシードから決まる。設定の対応は `pairs-key.json` に分けて書くので、答え終わるまで開かない。どちらかの絵ができなかった問題は飛ばす。
 
 ```bash
 pnpm eval:pairs page evals/results/<runId> evals/suites/live-composition-effect.json  # pairs.html を作る

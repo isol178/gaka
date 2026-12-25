@@ -2,6 +2,7 @@
   "$schema": "../schema/suite.schema.json",
   "id": "live-composition-effect",
   "tier": "live",
+  "onlyWhenNamed": true,
   "description": "Does the composition critique, and then the Planner's requirements, make better paintings? Each pair adds one setting to the pair before it; compare neighbours blind with `pnpm eval:pairs`. Costs money; run manually only.",
   "cases": [
     {

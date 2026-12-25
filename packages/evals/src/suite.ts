@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { type Aspect, REPO_ROOT, type SessionStatus } from "@gaka/harness";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -100,6 +100,8 @@ export interface Suite {
   id: string;
   tier: Tier;
   description: string;
+  /** Left out of a run that names no suite: an experiment would use up the budget of the rest. */
+  onlyWhenNamed?: boolean;
   cases: Case[];
 }
 
@@ -121,4 +123,12 @@ export function loadSuite(path: string): Suite {
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${path}: duplicate case id '${dup}'`);
   return value;
+}
+
+/** The suites of a run that names none. */
+export function defaultSuites(): Suite[] {
+  return readdirSync(SUITES_DIR)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => loadSuite(join(SUITES_DIR, f)))
+    .filter((s) => !s.onlyWhenNamed);
 }
