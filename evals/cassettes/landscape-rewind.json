@@ -1,0 +1,37 @@
+{
+  "description": "Three versions with comparisons. The first revision darkens sky and water and the Critic finds it worse in both orders. The second revision rewrites only water, so its other layers show which version it was painted from; the Critic finds it better and calls it done.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#20242c\", \"colorTo\": \"#5a5a5a\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#101010\"}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}, {\"op\": \"glaze\", \"region\": \"lake\", \"color\": \"#3b4a60\", \"opacity\": 0.15}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 6, \"done\": false, \"fixes\": [{\"layer\": \"water\", \"instruction\": \"Calm the surface: no strokes, a soft dark reflection.\"}]}"
+    },
+    {
+      "text": "{\"score\": 4, \"done\": false, \"fixes\": [{\"layer\": \"sky\", \"instruction\": \"Bring the dawn light back.\"}, {\"layer\": \"water\", \"instruction\": \"Lighten the lake.\"}]}"
+    },
+    {
+      "text": "{\"better\": \"first\", \"reason\": \"The dawn light is gone.\"}"
+    },
+    {
+      "text": "{\"better\": \"second\", \"reason\": \"The dawn light is gone.\"}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    },
+    {
+      "text": "{\"better\": \"second\", \"reason\": \"The lake is calm.\"}"
+    },
+    {
+      "text": "{\"better\": \"first\", \"reason\": \"The lake is calm.\"}"
+    }
+  ]
+}

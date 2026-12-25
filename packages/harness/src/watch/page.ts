@@ -3,7 +3,9 @@
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
+import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
+import { canRewind, versionName } from "../rewind.ts";
 
 /** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
 const FRAME_MS = 300;
@@ -14,6 +16,7 @@ const PHASE_LABEL: Record<Progress["phase"], string> = {
   planning: "計画を立てています",
   painting: "描いています",
   critiquing: "Critic が見ています",
+  choosing_final: "完成とする版を端末で尋ねています",
   done: "完成",
   max_iterations: "反復の上限で終了",
   target_score: "目標点に届いて終了",
@@ -103,17 +106,48 @@ function startReplay(latest: LatestRender): void {
 }
 
 /** Notes sent from this page, shown until progress.json says which iteration used them. */
-const sent: { text: string; at: string }[] = [];
+const sent: PersonNote[] = [];
+
+/** What a note asks for, in words: the version to go back to, the instruction, or both. */
+function noteLabel(n: PersonNote): string {
+  return [
+    ...(n.base === undefined ? [] : [versionName(n.base, "から描き直す")]),
+    ...(n.text === undefined ? [] : [n.text]),
+  ].join(": ");
+}
 
 function showNotes(p: Progress | undefined): void {
   const used = p?.notesUsed ?? [];
   const items = sent.map((n) => {
-    const hit = used.find((u) => u.at === n.at && u.text === n.text);
+    const hit = used.find((u) => u.at === n.at && u.text === n.text && u.base === n.base);
     const li = document.createElement("li");
-    li.textContent = `${n.text}（${hit ? `反復 ${hit.iteration} で使いました` : "次の描き直しで使います"}）`;
+    li.textContent = `${noteLabel(n)}（${hit ? `反復 ${hit.iteration} で使いました` : "次の描き直しで使います"}）`;
     return li;
   });
   $("notes").replaceChildren(...items);
+}
+
+/** Sends an instruction, or a version to paint from next, to the running run. */
+async function send(body: { text?: string; base?: number; run?: string }): Promise<boolean> {
+  try {
+    const res = await fetch("notes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const reply = (await res.json()) as PersonNote & { error?: string };
+    if (!res.ok) {
+      $("note-status").textContent = `送れませんでした: ${reply.error ?? res.status}`;
+      return false;
+    }
+    sent.push(reply);
+    $("note-status").textContent = "送りました";
+    showNotes(lastProgress === "" ? undefined : (JSON.parse(lastProgress) as Progress));
+    return true;
+  } catch {
+    $("note-status").textContent = "送れませんでした: gaka watch に接続できません";
+    return false;
+  }
 }
 
 $<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
@@ -121,26 +155,9 @@ $<HTMLFormElement>("note-form").addEventListener("submit", (e) => {
   const input = $<HTMLInputElement>("note-text");
   const text = input.value.trim();
   if (text === "") return;
-  void (async () => {
-    try {
-      const res = await fetch("notes", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const body = (await res.json()) as { text: string; at: string; error?: string };
-      if (!res.ok) {
-        $("note-status").textContent = `送れませんでした: ${body.error ?? res.status}`;
-        return;
-      }
-      sent.push({ text: body.text, at: body.at });
-      input.value = "";
-      $("note-status").textContent = "送りました";
-      showNotes(lastProgress === "" ? undefined : (JSON.parse(lastProgress) as Progress));
-    } catch {
-      $("note-status").textContent = "送れませんでした: gaka watch に接続できません";
-    }
-  })();
+  void send({ text }).then((ok) => {
+    if (ok) input.value = "";
+  });
 });
 
 const COMPARED_LABEL = {
@@ -156,19 +173,37 @@ function showProgress(p: Progress): void {
   const step = p.iteration > 0 ? `反復 ${p.iteration}/${p.maxIterations}・` : "";
   $("phase").textContent = `${step}${PHASE_LABEL[p.phase]}${p.error ? `: ${p.error}` : ""}`;
   const last = p.comparisons?.at(-1);
-  const compared = last ? `（前の版との比較: ${COMPARED_LABEL[last]}）` : "";
+  const lastBase = p.bases?.at(-1);
+  const compared = last
+    ? `（${lastBase == null ? "前の版との比較" : versionName(lastBase, "との比較")}: ${COMPARED_LABEL[last]}）`
+    : "";
   $("scores").textContent = p.scores.length > 0 ? `点数: ${p.scores.join(" → ")}${compared}` : "";
   const strip = $("iterations");
   while (strip.children.length < p.scores.length) {
     const n = strip.children.length + 1;
-    const img = document.createElement("img");
-    img.src = `run/iter-${String(n).padStart(2, "0")}.png`;
+    const base = p.bases?.[n - 1];
     const verdict = p.comparisons?.[n - 1];
-    const compared = verdict ? `、前の版より: ${COMPARED_LABEL[verdict]}` : "";
+    const against = base == null ? "前の版より" : versionName(base, "より");
+    const compared = verdict ? `、${against}: ${COMPARED_LABEL[verdict]}` : "";
+    const img = document.createElement("img");
+    // The run in the address keeps the browser from reusing another run's picture.
+    img.src = `run/iter-${String(n).padStart(2, "0")}.png?run=${p.runId}`;
     img.alt = `反復 ${n}（${p.scores[n - 1]} 点${compared}）`;
     img.title = img.alt;
-    strip.append(img);
+    const caption = document.createElement("figcaption");
+    caption.textContent = `反復 ${n}（${p.scores[n - 1]} 点）${base == null ? "" : `・${versionName(base, "から")}`}`;
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.textContent = "この版から描き直す";
+    pick.setAttribute("aria-label", `反復 ${n} から描き直す`);
+    pick.addEventListener("click", () => void send({ base: n, run: p.runId }));
+    const figure = document.createElement("figure");
+    figure.append(img, caption, pick);
+    strip.append(figure);
   }
+  for (const pick of strip.querySelectorAll("button")) pick.hidden = !canRewind(p);
+  if (p.finalIteration !== undefined)
+    $("phase").textContent += `・完成とした版: ${versionName(p.finalIteration)}`;
   document.title = `Gaka: ${PHASE_LABEL[p.phase]}`;
 }
 
@@ -185,8 +220,10 @@ async function poll(): Promise<void> {
     } else if (progress !== lastProgress) {
       const p = JSON.parse(progress) as Progress;
       // A different run (gaka watch follows the newest one) starts with a clean strip.
-      if (lastProgress !== "" && (JSON.parse(lastProgress) as Progress).brief !== p.brief) {
+      if (lastProgress !== "" && (JSON.parse(lastProgress) as Progress).runId !== p.runId) {
         $("iterations").replaceChildren();
+        $("note-status").textContent = "";
+        sent.length = 0;
       }
       lastProgress = progress;
       showProgress(p);

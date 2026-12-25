@@ -3,6 +3,7 @@
 import type { Painting } from "@gaka/dsl";
 import type { LineageStep } from "./branch.ts";
 import { COMPARISON_LABEL } from "./compare.ts";
+import { baseOf, isRewound, versionName } from "./rewind.ts";
 import {
   changedLayers,
   type IterationRecord,
@@ -63,6 +64,14 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   out.push("## 結果", "");
   out.push(`- 状態: ${STATUS_LABEL[record.status]}`);
   if (opts.error) out.push(`- エラー: ${cell(opts.error)}`);
+  const last = iterations.at(-1);
+  if (record.finalIteration !== undefined) {
+    out.push(`- 完成とした版: ${versionName(record.finalIteration)}（人が選択）`);
+  } else if (last?.comparison?.verdict === "worse") {
+    out.push(
+      `- 注意: 最後の版は、${versionName(baseOf(last), "より悪くなったと Critic が判断しました")}`,
+    );
+  }
   out.push(
     `- 最終スコア: ${record.finalScore ?? "—"}`,
     `- 反復: ${iterations.length} 回`,
@@ -111,11 +120,22 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("");
   }
 
-  const noted = iterations.filter((it) => it.notes && it.notes.length > 0);
+  const rewound = iterations.filter(isRewound);
+  if (rewound.length > 0) {
+    out.push("## 前の版への巻き戻し", "");
+    for (const it of rewound) {
+      out.push(`- 反復 ${it.index} は、${versionName(baseOf(it), "から描き直した")}（人が選択）`);
+    }
+    out.push("");
+  }
+
+  const noted = iterations.filter((it) => it.notes?.some((n) => n.text !== undefined));
   if (noted.length > 0) {
     out.push("## 途中で入った指示", "");
     for (const it of noted) {
-      for (const n of it.notes ?? []) out.push(`- 反復 ${it.index}: ${cell(n.text)}`);
+      for (const n of it.notes ?? []) {
+        if (n.text !== undefined) out.push(`- 反復 ${it.index}: ${cell(n.text)}`);
+      }
     }
     out.push("");
   }
@@ -155,8 +175,9 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     out.push("## 反復ごと", "");
     out.push("| 反復 | 点数 | 描いたレイヤー | 再試行 | 見せた画像 | 次への指示 |");
     out.push("|---|---|---|---|---|---|");
-    let prev: Painting | undefined;
+    const byIndex = new Map<number, Painting>(iterations.map((it) => [it.index, it.painting]));
     for (const it of iterations) {
+      const prev = byIndex.get(baseOf(it));
       const removed = removedLayers(prev, it.painting);
       const layers =
         (changedLayers(prev, it.painting).join(", ") || "なし") +
@@ -168,7 +189,6 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
           it.imagesShown.join(", "),
         )} | ${cell(nextStep(it))} |`,
       );
-      prev = it.painting;
     }
     out.push("");
 
@@ -180,7 +200,8 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
         const c = it.comparison;
         if (c === undefined) continue;
         const why = c.error ?? (c.votes.map((v) => v.reason).join(" / ") || "絵は前の版と同じ");
-        out.push(`- 反復 ${it.index}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
+        const versus = isRewound(it) ? `（${versionName(baseOf(it), "と比較")}）` : "";
+        out.push(`- 反復 ${it.index}${versus}: ${COMPARISON_LABEL[c.verdict]}。${cell(why)}`);
       }
       out.push("");
     }

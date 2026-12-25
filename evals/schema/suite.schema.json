@@ -101,8 +101,35 @@
         },
         "notes": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "Notes a person sends during the run; all of them reach the first revision, like gaka note."
+          "items": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "anyOf": [{ "required": ["text"] }, { "required": ["base"] }],
+                "properties": {
+                  "text": { "type": "string" },
+                  "base": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version to paint from next, like gaka note --base."
+                  },
+                  "before": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The iteration the note is sent just before. The first revision when omitted."
+                  }
+                }
+              }
+            ]
+          },
+          "description": "Notes a person sends during the run, like gaka note. A plain string reaches the first revision."
+        },
+        "chosenVersions": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "A person's answers, in order, when a revision came out worse: the version to go on from or, after the last one, the finished one. Needs compare. Nobody is asked when omitted, and every answer must be used."
         },
         "style": {
           "type": "string",
@@ -177,6 +204,20 @@
             "comparisonLast": {
               "enum": ["better", "worse", "tie", "failed", "none"],
               "description": "How the last iteration compared with the version before it; none when they were not compared."
+            },
+            "bases": {
+              "type": "array",
+              "items": { "type": ["integer", "null"] },
+              "description": "The version picked as each iteration's starting point; null when nobody picked one."
+            },
+            "finalIteration": {
+              "type": ["integer", "null"],
+              "description": "The version a person picked as finished; null when nobody did."
+            },
+            "notesLast": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Texts of the person's notes the last iteration used."
             },
             "painterImagesLast": {
               "type": "array",

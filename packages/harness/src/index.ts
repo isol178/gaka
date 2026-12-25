@@ -14,6 +14,7 @@ export * from "./plan.ts";
 export * from "./plan-review.ts";
 export * from "./progress.ts";
 export * from "./recap.ts";
+export * from "./rewind.ts";
 export * from "./session.ts";
 export * from "./stream.ts";
 export * from "./style.ts";

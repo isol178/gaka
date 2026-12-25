@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FONTS } from "@gaka/renderer";
 import { fontPath } from "@gaka/renderer/node";
-import { appendNote, MAX_NOTE_CHARS } from "../notes.ts";
+import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
+import { isRunning } from "../rewind.ts";
 
 /** Files of a run directory the page may read. Anything else is refused. */
 const RUN_FILE = /^(progress\.json|latest\.json|latest\.png|recap\.md|iter-\d{2}\.(png|json))$/;
@@ -32,6 +33,9 @@ const PAGE_HTML = `<!doctype html>
   canvas { display: block; max-width: 100%; height: auto; margin: 1rem 0; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   #iterations { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #iterations figure { margin: 0; width: 160px; }
+  #iterations figcaption { color: #52606d; font-size: .85rem; margin: .25rem 0; }
+  #iterations button { font: inherit; font-size: .85rem; }
   #iterations img { width: 160px; height: auto; box-shadow: 0 1px 6px rgb(0 0 0 / 15%); }
   #note-form { display: flex; gap: .5rem; margin: 1rem 0 .25rem; max-width: 1024px; }
   #note-text { flex: 1; font: inherit; padding: .4rem .6rem; }
@@ -58,9 +62,6 @@ const PAGE_HTML = `<!doctype html>
 </body>
 </html>
 `;
-
-/** Phases of progress.json during which a run still reads notes. */
-const ACTIVE = new Set<Progress["phase"]>(["starting", "planning", "painting", "critiquing"]);
 
 /** Reads a small request body; rejects anything over `limit` bytes. */
 function readBody(req: import("node:http").IncomingMessage, limit: number): Promise<string> {
@@ -152,8 +153,8 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       if (dir === undefined || progressFile === undefined || !existsSync(progressFile)) {
         return send(409, "application/json", JSON.stringify({ error: "実行が見つかりません" }));
       }
-      const phase = (JSON.parse(readFileSync(progressFile, "utf8")) as Progress).phase;
-      if (!ACTIVE.has(phase)) {
+      const { phase, runId } = JSON.parse(readFileSync(progressFile, "utf8")) as Progress;
+      if (!isRunning(phase)) {
         return send(
           409,
           "application/json",
@@ -162,7 +163,14 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       }
       readBody(req, 4 * MAX_NOTE_CHARS + 256)
         .then((body) => {
-          const note = appendNote(dir, (JSON.parse(body) as { text?: unknown }).text);
+          const { text, base, run } = JSON.parse(body) as Record<string, unknown>;
+          // Version numbers only mean something within the run the page was showing.
+          if (base !== undefined && run !== runId) {
+            const error =
+              "表示していた実行とは別の実行です。ページの絵が変わってから選んでください";
+            return send(409, "application/json", JSON.stringify({ error }));
+          }
+          const note = base === undefined ? appendNote(dir, text) : appendRewind(dir, base, text);
           send(201, "application/json", JSON.stringify(note));
         })
         .catch((err: unknown) => {

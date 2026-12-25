@@ -1,9 +1,10 @@
-// Comparison with the previous version: the Critic sees both and says which fits the brief better.
+// Comparison with the version a revision was painted from ("previous" below): the Critic sees both and says which fits the brief better.
 // It is asked twice with the images swapped, and only a pick that survives the swap counts, so a
 // habit of preferring the image shown first (or second) ends in a tie instead of a verdict. In a
 // trial with gemini-4-carbon (2026-12-25), one close pair went 4 of 4 to a painting shown second but
 // 1 of 4 to the same painting shown first; a clearer pair barely moved (5 of 5 and 4 of 5). The
-// result is recorded and shown; it never stops a run or brings an earlier version back.
+// result is recorded and shown. "worse" makes the harness ask a person which version to go on from
+// when someone is at the terminal; it never stops a run or brings an earlier version back by itself.
 import { extractJson } from "@gaka/dsl";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../schema/comparison.schema.json" with { type: "json" };
@@ -18,7 +19,7 @@ export interface ComparisonVote {
 }
 
 export interface Comparison {
-  /** Whether the current version is better than the one before it; "failed" without two answers. */
+  /** Whether the current version is better than the one it was painted from; "failed" without two answers. */
   verdict: "better" | "worse" | "tie" | "failed";
   /** Empty for a tie between two identical pictures, which the Critic is not asked about. */
   votes: ComparisonVote[];
