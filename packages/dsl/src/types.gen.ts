@@ -19,12 +19,19 @@ export type Identifier = string;
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Op".
  */
-export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | TextOp;
+export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | ScatterOp | TextOp;
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Color".
  */
 export type Color = string;
+/**
+ * Soft edge: within this distance of the region's outline (ratio of the canvas's shorter side), fills and glazes fade out, and strokes and scattered shapes get sparser instead of being cut off. Sides along the canvas edge stay full. 0 is a hard edge.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Feather".
+ */
+export type Feather = number;
 /**
  * Name of a region declared in `regions`. Omit to target the whole canvas.
  *
@@ -112,6 +119,7 @@ export interface FillOp {
    */
   colorTo?: string;
   opacity?: number;
+  feather?: Feather;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -134,6 +142,7 @@ export interface StrokeOp {
   palette: [Color, ...Color[]];
   jitter?: number;
   opacity?: number;
+  feather?: Feather;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -147,6 +156,7 @@ export interface GlazeOp {
   region?: string;
   color: Color;
   opacity: Ratio;
+  feather?: Feather;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -159,6 +169,50 @@ export interface NoiseOp {
    */
   region?: string;
   strength: number;
+}
+/**
+ * Many copies of one small shape (leaves, petals, birds, stars) at random places in the region. Whole shapes are drawn, even across the region's edge.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "ScatterOp".
+ */
+export interface ScatterOp {
+  op: "scatter";
+  /**
+   * Name of a region declared in `regions`. Omit to target the whole canvas.
+   */
+  region?: string;
+  /**
+   * Outline of the shape in a square box of its own: x and y from 0 to 1, y down, centered on (0.5, 0.5).
+   *
+   * @minItems 3
+   * @maxItems 32
+   */
+  shape: [Point, Point, Point, ...Point[]];
+  /**
+   * Side of the shape's box as a ratio of the canvas's shorter side.
+   */
+  size: number;
+  count: number;
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  palette: [Color, ...Color[]];
+  /**
+   * How much sizes differ: 0 all the same, 0.5 from half to one and a half times the size.
+   */
+  sizeJitter?: number;
+  /**
+   * Degrees every shape is turned, clockwise.
+   */
+  angle?: number;
+  /**
+   * How much angles differ: 0 all the same, 1 any direction.
+   */
+  angleJitter?: number;
+  opacity?: number;
+  feather?: Feather;
 }
 /**
  * Words set in a font. Lines are broken to fit the region, which must be a rectangle large enough for the text.
@@ -191,7 +245,7 @@ export interface TextOp {
   /**
    * Ops painted on top of `color`, only inside the letter shapes: strokes, gradients or grain that give a title the look of the painting. Without a region they cover the whole text.
    */
-  paint?: (FillOp | StrokeOp | GlazeOp | NoiseOp)[];
+  paint?: (FillOp | StrokeOp | GlazeOp | NoiseOp | ScatterOp)[];
   /**
    * Hand-lettered variation for a title: how each character (spaces not counted) differs, in order. A shorter list starts over.
    *
