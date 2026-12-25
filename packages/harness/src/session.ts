@@ -453,6 +453,19 @@ export function arrangeLayers(painting: Painting, value: unknown): Painting {
   return { ...painting, layers: layers as unknown as Painting["layers"] };
 }
 
+/**
+ * Rewrites the layer numbers in errors about the revised painting to those in the reply: the model
+ * only knows the order it wrote its layers in, not where they ended up.
+ */
+function numberedAsInReply(errors: string[], painting: Painting, reply: unknown[]): string[] {
+  return errors.map((e) =>
+    e.replace(/^\/layers\/(\d+)/, (whole, n: string) => {
+      const at = reply.indexOf(painting.layers[Number(n)]);
+      return at < 0 ? whole : `/layers/${at}`;
+    }),
+  );
+}
+
 /** Applies a revision reply as a whole, or not at all: one bad part sends the whole reply back. */
 function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
   return (text: string): Parsed<Painting> => {
@@ -489,7 +502,7 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
     if (!base.ok || errors.length > 0) return { ok: false, errors };
     const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), json.value);
     const r = validatePainting(next);
-    if (!r.ok) return { ok: false, errors: r.errors };
+    if (!r.ok) return { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
     const ids = r.painting.layers.map((l) => l.id);
     if (order !== undefined && !isDeepStrictEqual(order, ids)) {
       errors.push(`/order: must list each of these layers once: ${JSON.stringify(ids)}`);

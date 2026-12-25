@@ -200,6 +200,31 @@ describe("multi-layer revisions", () => {
     expect([after?.[0], after?.[2]]).toEqual(good.layers);
   });
 
+  it("names a bad layer by its place in the reply, not in the painting", async () => {
+    const [sky, water] = good.layers;
+    const bad = { id: "sky", ops: [{ op: "fill", color: "blue" }] };
+    const painter = new ScriptedAdapter(profile("scripted"), [
+      ...c.painter.slice(0, 1),
+      { text: JSON.stringify({ layers: [water, bad] }) },
+      { text: JSON.stringify({ layers: [water, sky] }) },
+    ]);
+    const record = await runSession({
+      brief: "b",
+      canvas: CANVAS,
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 2,
+      maxRetries: 1,
+      observation: "B",
+      imageTokenBudget: 10_000,
+    });
+    expect(record.status).toBe("done");
+    // sky is the first layer of the painting but the second of the reply.
+    const errors = record.iterations[1]?.rejected[0] ?? [];
+    expect(errors.some((e) => e.startsWith("/layers/1/ops/0"))).toBe(true);
+    expect(errors.some((e) => e.startsWith("/layers/0/"))).toBe(false);
+  });
+
   it("adds new regions, accepts an existing one repeated as it is, and drops those no longer used", async () => {
     const shore = {
       points: [
