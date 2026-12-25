@@ -1,0 +1,22 @@
+{
+  "description": "Critic asks for a softer ridge outline. Painter first redefines the existing nearRidge region (and rewrites water too), which is rejected because other layers may share a region; then it adds a new region nearRidgeSoft and rewrites only the mountains layer to use it. Critic approves.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"regions\": {\"skyArea\": {\"x\": 0, \"y\": 0, \"w\": 1, \"h\": 0.62}, \"farRidge\": {\"points\": [{\"x\": 0, \"y\": 0.5}, {\"x\": 0.25, \"y\": 0.36}, {\"x\": 0.5, \"y\": 0.46}, {\"x\": 0.78, \"y\": 0.33}, {\"x\": 1, \"y\": 0.44}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.58}, {\"x\": 0.3, \"y\": 0.47}, {\"x\": 0.62, \"y\": 0.56}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}, \"lake\": {\"x\": 0, \"y\": 0.62, \"w\": 1, \"h\": 0.38}}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#9db7d5\", \"colorTo\": \"#f2d8b8\"}, {\"op\": \"stroke\", \"region\": \"skyArea\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#c9d8e8\"], \"opacity\": 0.4}]}, {\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#9db7d5\"}, {\"op\": \"stroke\", \"region\": \"lake\", \"dir\": \"horizontal\", \"length\": \"short\", \"palette\": [\"#f2d8b8\", \"#6b7d96\"], \"opacity\": 0.35}]}]}"
+    },
+    {
+      "text": "{\"regions\": {\"nearRidge\": {\"points\": [{\"x\": 0, \"y\": 0.57}, {\"x\": 0.1, \"y\": 0.53}, {\"x\": 0.18, \"y\": 0.5}, {\"x\": 0.27, \"y\": 0.475}, {\"x\": 0.36, \"y\": 0.48}, {\"x\": 0.45, \"y\": 0.52}, {\"x\": 0.55, \"y\": 0.55}, {\"x\": 0.66, \"y\": 0.555}, {\"x\": 0.78, \"y\": 0.53}, {\"x\": 0.9, \"y\": 0.505}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}}, \"layers\": [{\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidge\", \"color\": \"#3b4a60\"}]}, {\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"region\": \"lake\", \"color\": \"#c9d8e8\", \"colorTo\": \"#8fa9c9\"}]}]}"
+    },
+    {
+      "text": "{\"regions\": {\"nearRidgeSoft\": {\"points\": [{\"x\": 0, \"y\": 0.57}, {\"x\": 0.1, \"y\": 0.53}, {\"x\": 0.18, \"y\": 0.5}, {\"x\": 0.27, \"y\": 0.475}, {\"x\": 0.36, \"y\": 0.48}, {\"x\": 0.45, \"y\": 0.52}, {\"x\": 0.55, \"y\": 0.55}, {\"x\": 0.66, \"y\": 0.555}, {\"x\": 0.78, \"y\": 0.53}, {\"x\": 0.9, \"y\": 0.505}, {\"x\": 1, \"y\": 0.5}, {\"x\": 1, \"y\": 0.62}, {\"x\": 0, \"y\": 0.62}]}}, \"layers\": [{\"id\": \"mountains\", \"ops\": [{\"op\": \"fill\", \"region\": \"farRidge\", \"color\": \"#6b7d96\"}, {\"op\": \"fill\", \"region\": \"nearRidgeSoft\", \"color\": \"#3b4a60\"}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"mountains\", \"instruction\": \"The near ridge outline is a crude zigzag; give it a softer, more natural contour.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

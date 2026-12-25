@@ -128,6 +128,20 @@
       }
     },
     {
+      "id": "revision-adds-a-region",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-new-region.json",
+      "condition": "B",
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 1,
+        "minFinalScore": 8,
+        "changedLayersLast": ["mountains"]
+      }
+    },
+    {
       "id": "branch-from-iteration-with-note",
       "kind": "replay-session",
       "brief": "A quiet mountain lake at dawn",

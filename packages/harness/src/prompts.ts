@@ -84,9 +84,10 @@ ${critic}Rewrite every layer needed to carry out the person's request.`;
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
 ${JSON.stringify(painting)}
 
-${ask} Reply with {"layers": [<each complete new layer object>]}.
+${ask} Reply with {"regions": {<new regions only>}, "layers": [<each complete new layer object>]}.
 Each layer replaces the existing layer with the same id. Leave out layers that stay as they are.
-Region names must exist in the painting, and the regions themselves cannot change.`;
+Existing regions cannot change. When a shape itself is wrong (an outline, a hard edge), add a region
+under a new name and use it in the rewritten layers. Omit "regions" when you add none.`;
 }
 
 export function retryPrompt(previousPrompt: string, errors: string[]): string {

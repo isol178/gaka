@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { extractJson, type Layer, type Painting, validatePainting } from "@gaka/dsl";
 import { renderPainting } from "@gaka/renderer/node";
 import { type Critique, parseCritique } from "./critique.ts";
@@ -362,6 +363,41 @@ export function replyLayers(value: unknown): unknown[] | undefined {
   return layer === undefined ? undefined : [layer];
 }
 
+/**
+ * Adds the regions a revision reply declares. Layers share regions, so an existing one must keep
+ * its shape: changing it would alter layers the reply does not rewrite. Repeating it unchanged is
+ * harmless. The shapes themselves are checked later, with the whole painting.
+ */
+export function addRegions(
+  current: Painting,
+  value: unknown,
+): { ok: true; value: Painting } | { ok: false; errors: string[] } {
+  const added = (value as { regions?: unknown } | null)?.regions;
+  if (added === undefined) return { ok: true, value: current };
+  if (typeof added !== "object" || added === null || Array.isArray(added)) {
+    return { ok: false, errors: ["/regions: must be an object of new regions by name"] };
+  }
+  const have = current.regions ?? {};
+  const errors = Object.entries(added)
+    .filter(([name, r]) => Object.hasOwn(have, name) && !isDeepStrictEqual(have[name], r))
+    .map(([name]) => `/regions/${name}: already exists and cannot change; use a new name`);
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, value: { ...current, regions: { ...have, ...added } } };
+}
+
+/**
+ * Drops regions no layer paints in, so shapes a revision replaced do not pile up in the painting
+ * (and in every later prompt). The picture is the same without them.
+ */
+export function dropUnusedRegions(painting: Painting): Painting {
+  if (painting.regions === undefined) return painting;
+  const used = new Set(painting.layers.flatMap((l) => l.ops.map((o) => o.region)));
+  const regions = Object.fromEntries(
+    Object.entries(painting.regions).filter(([name]) => used.has(name)),
+  );
+  return { ...painting, regions };
+}
+
 /** Replaces every layer in the reply, or none: one bad layer sends the whole reply back. */
 function parseLayerReplacements(current: Painting, plan?: Plan) {
   return (text: string): Parsed<Painting> => {
@@ -378,11 +414,8 @@ function parseLayerReplacements(current: Painting, plan?: Plan) {
         errors: ['(root): expected {"layers": [{...}]} with at least one layer'],
       };
     }
-    const errors: string[] = [];
-    // Dropping changed regions silently would paint something the model did not mean.
-    if ((json.value as { regions?: unknown }).regions !== undefined) {
-      errors.push("/regions: a revision cannot change regions; reply with the layers only");
-    }
+    const base = addRegions(current, json.value);
+    const errors: string[] = base.ok ? [] : [...base.errors];
     const planned = plan?.layers.map((l) => l.id);
     const seen = new Set<unknown>();
     layers.forEach((layer, i) => {
@@ -395,9 +428,11 @@ function parseLayerReplacements(current: Painting, plan?: Plan) {
         );
       }
     });
-    if (errors.length > 0) return { ok: false, errors };
-    const r = validatePainting((layers as Layer[]).reduce(replaceLayer, current));
-    return r.ok ? { ok: true, value: r.painting } : { ok: false, errors: r.errors };
+    if (!base.ok || errors.length > 0) return { ok: false, errors };
+    const r = validatePainting((layers as Layer[]).reduce(replaceLayer, base.value));
+    return r.ok
+      ? { ok: true, value: dropUnusedRegions(r.painting) }
+      : { ok: false, errors: r.errors };
   };
 }
 

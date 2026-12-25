@@ -2,7 +2,7 @@
 // Only whole ops count: the reply is cut right after the last op that is fully closed, the open
 // brackets are closed, and each op is checked against the schema before it is shown.
 import { type Layer, type Painting, validatePainting } from "@gaka/dsl";
-import { replaceLayer, replyLayers } from "./session.ts";
+import { addRegions, replaceLayer, replyLayers } from "./session.ts";
 
 interface Frame {
   closer: "}" | "]";
@@ -151,10 +151,12 @@ export function partialPainting(
   const value = completePartialJson(text);
   if (!isObject(value)) return undefined;
   if (current !== undefined) {
-    const layers = validPrefix(replyLayers(value) ?? [], canvas, current.regions);
+    const base = addRegions(current, value);
+    if (!base.ok) return undefined;
+    const layers = validPrefix(replyLayers(value) ?? [], canvas, base.value.regions);
     if (layers.length === 0) return undefined;
     return {
-      painting: layers.reduce(replaceLayer, current),
+      painting: layers.reduce(replaceLayer, base.value),
       changed: layers.map((l) => l.id),
       ops: layers.reduce((n, l) => n + l.ops.length, 0),
     };
