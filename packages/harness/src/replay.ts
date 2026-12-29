@@ -48,7 +48,15 @@ export interface ReplaySetup {
 }
 
 /** Settings of a replay case that need a person or a file this command does not provide. */
-const UNSUPPORTED = ["from", "note", "notes", "chosenVersions", "planReviews", "style"] as const;
+const UNSUPPORTED = [
+  "from",
+  "note",
+  "notes",
+  "chosenVersions",
+  "planReviews",
+  "style",
+  "stopAfter",
+] as const;
 
 /** Reads a replay-session case of an eval suite as a replay setup. */
 export function loadReplayCase(suitePath: string, id: string): ReplaySetup {

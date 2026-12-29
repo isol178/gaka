@@ -46,6 +46,8 @@ export type Case =
       maxOps?: number;
       compare?: boolean;
       planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
+      /** A person stops the run once this iteration has ended (0: before the plan). */
+      stopAfter?: number;
       expect: {
         status?: SessionStatus;
         planned?: boolean;

@@ -907,6 +907,32 @@
         "iterations": 2,
         "imagesShownLast": ["thumbnail"]
       }
+    },
+    {
+      "id": "stopped-after-first-iteration",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "stopAfter": 1,
+      "expect": {
+        "status": "stopped",
+        "planned": true,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "stopped-before-the-plan",
+      "kind": "replay-session",
+      "brief": "A quiet mountain lake at dawn",
+      "cassette": "evals/cassettes/landscape-planned.json",
+      "condition": "B",
+      "stopAfter": 0,
+      "expect": {
+        "status": "stopped",
+        "planned": false,
+        "iterations": 0
+      }
     }
   ]
 }

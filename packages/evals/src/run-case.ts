@@ -340,11 +340,20 @@ async function runOne(
       };
       const notes = c.notes === undefined ? undefined : scriptedNotes(c.notes);
       const answers = [...(c.chosenVersions ?? [])];
+      // A person who stops the run: once the iteration named has ended, as the pages or Ctrl+C would.
+      const stop = new AbortController();
+      if (c.stopAfter === 0) stop.abort();
+      const onEvent = (e: SessionEvent) => {
+        notes?.onEvent(e);
+        if (e.type === "iteration" && e.iteration.index === c.stopAfter) stop.abort();
+      };
       const record = await runSession({
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
         ...(start ? { from: start.from } : {}),
-        ...(notes !== undefined ? { notes: notes.read, onEvent: notes.onEvent } : {}),
+        ...(notes !== undefined ? { notes: notes.read } : {}),
+        ...(notes !== undefined || c.stopAfter !== undefined ? { onEvent } : {}),
+        ...(c.stopAfter !== undefined ? { signal: stop.signal } : {}),
         ...(style ? { style } : {}),
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
         ...(c.requirements !== undefined ? { requirements: c.requirements } : {}),

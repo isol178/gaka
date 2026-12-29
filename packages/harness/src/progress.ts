@@ -226,6 +226,7 @@ const END_LABEL: Record<SessionStatus, string> = {
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
   plan_rejected: "計画を却下して終了",
+  stopped: "途中で止めて終了",
   invalid_output: "規定を満たす出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
