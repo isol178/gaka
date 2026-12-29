@@ -177,29 +177,83 @@ if (positionals[0] === "watch") {
 
 if (positionals[0] === "replay") {
   // A cassette replayed slowly, so the local pages can be tried without paying for a model.
+  // Its own options, without defaults, so that what is given can override a case, and any other
+  // option is refused instead of quietly ignored: a replay with other settings goes out of step.
   let setup: ReplaySetup;
   try {
-    if (values.case !== undefined) {
-      const suite = values.suite ?? join(REPO_ROOT, "evals/suites/replay.json");
-      setup = loadReplayCase(suite, values.case);
-    } else if (values.cassette !== undefined && values.brief !== undefined) {
-      setup = {
-        brief: values.brief,
-        cassette: values.cassette,
-        condition: values.condition as ObservationCondition,
-        maxIterations: Number(values.iterations),
-        ...(values.compare ? { compare: true } : {}),
-        ...(values.composition ? { composition: true } : {}),
-        ...(values.requirements ? { requirements: true } : {}),
-      };
+    const { values: r } = parseArgs({
+      allowPositionals: true,
+      options: {
+        case: { type: "string" },
+        suite: { type: "string" },
+        cassette: { type: "string" },
+        brief: { type: "string" },
+        condition: { type: "string" },
+        iterations: { type: "string" },
+        retries: { type: "string" },
+        "image-budget": { type: "string" },
+        width: { type: "string" },
+        height: { type: "string" },
+        seed: { type: "string" },
+        out: { type: "string" },
+        "interval-ms": { type: "string" },
+        compare: { type: "boolean" },
+        composition: { type: "boolean" },
+        requirements: { type: "boolean" },
+        "budget-usd": { type: "string" },
+        "target-score": { type: "string" },
+        "max-layers": { type: "string" },
+        "max-ops": { type: "string" },
+      },
+    });
+    const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+    let base: ReplaySetup;
+    if (r.case !== undefined) {
+      if (r.cassette !== undefined)
+        throw new Error("--case and --cassette cannot be used together");
+      base = loadReplayCase(r.suite ?? join(REPO_ROOT, "evals/suites/replay.json"), r.case);
+    } else if (r.cassette !== undefined && r.brief !== undefined) {
+      base = { brief: r.brief, cassette: r.cassette, condition: "B" };
     } else {
       throw new Error(
         'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
-          "[--compare] [--composition] [--requirements] [--interval-ms N] [--out dir]",
+          "[--condition A|B|C] [--iterations N] [--retries N] [--image-budget N] [--compare] " +
+          "[--composition] [--requirements] [--budget-usd N] [--target-score N] [--max-layers N] " +
+          "[--max-ops N] [--interval-ms N] [--out dir]",
       );
     }
+    const limits = {
+      ...base.limits,
+      ...(r["budget-usd"] !== undefined ? { budgetUsd: Number(r["budget-usd"]) } : {}),
+      ...(r["target-score"] !== undefined ? { targetScore: Number(r["target-score"]) } : {}),
+      ...(r["max-layers"] !== undefined ? { maxLayers: Number(r["max-layers"]) } : {}),
+      ...(r["max-ops"] !== undefined ? { maxOps: Number(r["max-ops"]) } : {}),
+    };
+    const given = {
+      ...(r.brief !== undefined ? { brief: r.brief } : {}),
+      ...(r.condition !== undefined ? { condition: r.condition as ObservationCondition } : {}),
+      ...(num(r.iterations) !== undefined ? { maxIterations: Number(r.iterations) } : {}),
+      ...(num(r.retries) !== undefined ? { maxRetries: Number(r.retries) } : {}),
+      ...(num(r["image-budget"]) !== undefined
+        ? { imageTokenBudget: Number(r["image-budget"]) }
+        : {}),
+      ...(r.compare ? { compare: true } : {}),
+      ...(r.composition ? { composition: true } : {}),
+      ...(r.requirements ? { requirements: true } : {}),
+      ...(Object.keys(limits).length > 0 ? { limits } : {}),
+      ...(r.width !== undefined || r.height !== undefined || r.seed !== undefined
+        ? {
+            canvas: {
+              width: Number(r.width ?? base.canvas?.width ?? values.width),
+              height: Number(r.height ?? base.canvas?.height ?? values.height),
+              seed: Number(r.seed ?? base.canvas?.seed ?? values.seed),
+            },
+          }
+        : {}),
+    };
+    setup = { ...base, ...given };
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    console.error(`gaka replay: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(2);
   }
   const delayMs = Number(values["interval-ms"]);
@@ -223,6 +277,7 @@ if (positionals[0] === "replay") {
   const replayIterations = setup.maxIterations ?? 5;
   console.error(`再生しています。pnpm gaka watch ${replayDir} で見られます`);
   let replayed: SessionRecord;
+  let replayError: string | undefined;
   try {
     replayed = await runSession({
       ...replaySession(setup, turns, loadProfiles(MODEL_PROFILES_DIR), { canvas, delayMs }),
@@ -237,10 +292,14 @@ if (positionals[0] === "replay") {
   } catch (err) {
     if (!(err instanceof SessionError)) throw err;
     replayed = err.record;
+    replayError = err.message;
   }
-  writeFileSync(join(replayDir, "recap.md"), renderRecap(replayed));
+  // Like gaka paint: the reason goes into the recap, and a replay that broke off is a failure.
+  const recap = renderRecap(replayed, replayError !== undefined ? { error: replayError } : {});
+  writeFileSync(join(replayDir, "recap.md"), recap);
+  if (replayError !== undefined) console.error(`gaka replay: ${replayError}`);
   console.log(replayDir);
-  process.exit(0);
+  process.exit(replayError === undefined ? 0 : 1);
 }
 
 if (values.base !== undefined) {

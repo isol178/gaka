@@ -142,6 +142,7 @@ describe("the history", () => {
   it("names every state in words, and says when it is not known", () => {
     expect(stateLabel("done")).toBe("完成");
     expect(stateLabel("painting")).toBe("描いています");
+    expect(stateLabel("interrupted")).toBe("途中で止まりました");
     expect(stateLabel(null)).toBe("記録なし");
   });
 

@@ -76,22 +76,72 @@ function updatedAt(dir: string): Date {
   return new Date(Math.max(statSync(dir).mtimeMs, ...times));
 }
 
+/** A session.json that has the parts the pages read; anything else counts as no record. */
+function asRecord(value: unknown): SessionRecord | null {
+  const r = value as Partial<SessionRecord> | null;
+  return r !== null && typeof r === "object" && Array.isArray(r.iterations) && r.usage !== undefined
+    ? (r as SessionRecord)
+    : null;
+}
+
+/** A progress.json that has the parts the pages read; anything else counts as no progress. */
+function asProgress(value: unknown): Progress | null {
+  const p = value as Partial<Progress> | null;
+  return p !== null &&
+    typeof p === "object" &&
+    typeof p.phase === "string" &&
+    Array.isArray(p.scores)
+    ? (p as Progress)
+    : null;
+}
+
+/** How long progress without a pid may go unchanged before its run counts as stopped. */
+export const STALE_PROGRESS_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a run whose progress says it goes was in fact stopped part way: the process that wrote
+ * the progress is gone, or, for progress that kept no pid, it has not changed for an hour.
+ * Such a run's phase is never written again, so without this it would go on forever.
+ */
+export function isAbandoned(progress: Progress | null, progressFile: string, now = Date.now()) {
+  if (progress === null || !(isRunning(progress.phase) || progress.phase === "choosing_final"))
+    return false;
+  if (progress.pid === undefined) {
+    return existsSync(progressFile) && now - statSync(progressFile).mtimeMs > STALE_PROGRESS_MS;
+  }
+  try {
+    process.kill(progress.pid, 0);
+    return false;
+  } catch (err) {
+    // EPERM: the process is there, it belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
 function summarize(
   name: string,
   dir: string,
   record: SessionRecord | null,
   progress: Progress | null,
 ): RunSummary {
-  const running = isRunning(progress?.phase);
-  // A record still waiting for a person to pick the finished version is not the last word yet.
+  // A run waiting for a person to pick the finished version has written session.json, but its
+  // result is not the last word yet, so it still counts as going.
+  const abandoned = isAbandoned(progress, join(dir, "progress.json"));
+  const running =
+    !abandoned && (isRunning(progress?.phase) || progress?.phase === "choosing_final");
   const ended = record !== null && !running;
-  const kept = record?.models ?? progress?.models;
+  // While a run goes, its progress is the newer word on everything it holds.
+  const kept = running ? progress?.models : (record?.models ?? progress?.models);
   const finalIndex = record?.finalIteration ?? record?.iterations.at(-1)?.index;
-  const finalImage = ended && finalIndex !== undefined ? iterationImage(finalIndex) : undefined;
+  const candidate = ended && finalIndex !== undefined ? iterationImage(finalIndex) : undefined;
+  // Version 0 of a branched run is the earlier run's picture; this run has no file for it.
+  const finalImage =
+    candidate !== undefined && existsSync(join(dir, candidate)) ? candidate : undefined;
+  const newest = progress?.lastIterationImage;
   return {
     name,
-    brief: record?.brief ?? progress?.brief ?? null,
-    state: (ended ? record.status : progress?.phase) ?? null,
+    brief: (running ? progress?.brief : (record?.brief ?? progress?.brief)) ?? null,
+    state: (ended ? record.status : abandoned ? "interrupted" : progress?.phase) ?? null,
     running,
     iterations: (ended ? record.iterations.length : progress?.scores.length) ?? null,
     finalScore: (ended ? record.finalScore : undefined) ?? null,
@@ -103,10 +153,18 @@ function summarize(
             painter: kept.painter.profile,
             critic: kept.critic.profile,
           },
-    spentUsd: (ended ? recordCostUsd(record) : undefined) ?? progress?.spentUsd ?? null,
-    budgetUsd: record?.limits?.budgetUsd ?? progress?.budgetUsd ?? null,
-    image: finalImage ?? progress?.lastIterationImage ?? null,
-    parent: record?.parent ?? progress?.parent ?? null,
+    // Records from before the models were kept still have the spend their limits worked out.
+    spentUsd:
+      (ended ? (recordCostUsd(record) ?? record.limits?.spentUsd) : undefined) ??
+      progress?.spentUsd ??
+      null,
+    budgetUsd: (running ? progress?.budgetUsd : record?.limits?.budgetUsd) ?? null,
+    image: ended
+      ? (finalImage ?? null)
+      : newest !== undefined && existsSync(join(dir, newest))
+        ? newest
+        : null,
+    parent: (running ? progress?.parent : (record?.parent ?? progress?.parent)) ?? null,
     updatedAt: updatedAt(dir).toISOString(),
   };
 }
@@ -115,8 +173,10 @@ function summarize(
 export function readRun(runsDir: string, name: string): RunDetail | undefined {
   const dir = findRun(runsDir, name);
   if (dir === undefined) return undefined;
-  const record = readJson<SessionRecord>(join(dir, "session.json"));
-  const progress = readJson<Progress>(join(dir, "progress.json"));
+  const progress = asProgress(readJson(join(dir, "progress.json")));
+  // A session.json in a run that is painting is left over from an earlier run in the same folder:
+  // a session writes it only at its end, or just before asking which version is finished.
+  const record = isRunning(progress?.phase) ? null : asRecord(readJson(join(dir, "session.json")));
   return {
     summary: summarize(name, dir, record, progress),
     record,
@@ -138,8 +198,12 @@ export function listRuns(runsDir: string): RunSummary[] {
     if (!entry.isDirectory()) continue;
     const dir = join(runsDir, entry.name);
     if (!existsSync(join(dir, "session.json")) && !existsSync(join(dir, "progress.json"))) continue;
-    const run = readRun(runsDir, entry.name);
-    if (run !== undefined) summaries.push(run.summary);
+    try {
+      const run = readRun(runsDir, entry.name);
+      if (run !== undefined) summaries.push(run.summary);
+    } catch {
+      // A run that is being written or removed right now is left out of this list, not the rest.
+    }
   }
   return summaries.sort(
     (a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.name.localeCompare(a.name),

@@ -39,6 +39,8 @@ export function activeRole(phase: Progress["phase"] | undefined): Role | undefin
 /** The phase or status of a run in words; "記録なし" when it is not known. */
 export function stateLabel(state: string | null | undefined): string {
   if (state === null || state === undefined) return "記録なし";
+  // Not a phase a run writes: the server's word for a run whose process went away part way.
+  if (state === "interrupted") return "途中で止まりました";
   return (PHASE_LABEL as Record<string, string>)[state] ?? state;
 }
 
