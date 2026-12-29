@@ -138,11 +138,19 @@ describe("examples from runs", () => {
 });
 
 describe("the examples in config/examples", () => {
-  it("all pass the DSL check and can be drawn", () => {
-    const { examples, errors } = loadExamples(EXAMPLES_DIR);
+  const { examples, errors } = loadExamples(EXAMPLES_DIR);
+
+  it("all pass the DSL check", () => {
     expect(errors).toEqual([]);
-    for (const e of examples) expect(renderPainting(e.painting).png.length).toBeGreaterThan(0);
+    expect(examples.length).toBeGreaterThan(0);
   });
+
+  // They are large: all of them take 13 to 24 seconds in CI. So only `pnpm test:examples` draws them.
+  it.runIf(process.env.GAKA_DRAW_EXAMPLES === "1").each(examples.map((e) => [e.id, e] as const))(
+    "%s can be drawn",
+    (_id, e) => expect(renderPainting(e.painting).png.length).toBeGreaterThan(0),
+    60_000,
+  );
 });
 
 describe("examples in gaka serve", () => {
