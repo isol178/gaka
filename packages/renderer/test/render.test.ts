@@ -7,6 +7,7 @@ import {
   type PolygonRegion,
   parsePainting,
   type ScatterOp,
+  type ScriptOp,
   type StrokeOp,
   type TextOp,
 } from "@gaka/dsl";
@@ -742,5 +743,46 @@ describe("blend modes", () => {
       expect(Math.abs(v - (mixed[i] ?? 0))).toBeLessThanOrEqual(2);
     });
     expect(inked).toBeGreaterThan(50);
+  });
+});
+
+describe("script op", () => {
+  const W = 100;
+  const paint = (op: Partial<ScriptOp>) => {
+    const { rgba } = renderPainting({
+      version: "0.1",
+      canvas: { width: W * 2, height: W, seed: 1 },
+      layers: [
+        // The code would fail if anything ran it.
+        { id: "a", ops: [{ op: "script", code: ["throw 1;"], palette: ["#000000"], ...op }] },
+      ],
+    });
+    return (x: number, y: number) => rgba[(y * W * 2 + x) * 4] ?? -1;
+  };
+
+  it("draws a line that tapers, measured in the canvas's shorter side", () => {
+    const at = paint({ drawn: [[0, 0, 0.5, 0.4, 2, 0.5, 0]] });
+    expect(at(2, 35)).toBe(0); // 20 px to each side of the middle at the start
+    expect(at(2, 25)).toBe(255);
+    expect(at(150, 50)).toBe(0); // 5 px to each side three quarters along
+    expect(at(150, 40)).toBe(255);
+  });
+
+  it("leaves no hole or notch in a sharp bend", () => {
+    const at = paint({ drawn: [[0, 0.2, 0.8, 0.2, 1, 0.3, 0.2, 0.2, 0.7, 0.2]] });
+    expect(at(100, 30)).toBe(0);
+    expect(at(107, 30)).toBe(0); // the outside of the bend is round
+    for (let x = 30; x < 100; x++) expect(at(x, Math.round(80 - ((x - 20) * 50) / 80))).toBe(0);
+  });
+
+  it("applies opacity once where lines overlap", () => {
+    const line: NonNullable<ScriptOp["drawn"]>[number] = [0, 0, 0.5, 0.2, 2, 0.5, 0.2];
+    const at = paint({ drawn: [line, line, line], opacity: 0.5 });
+    // Painted three times over, it would be 32.
+    expect(Math.abs(at(100, 50) - 128)).toBeLessThanOrEqual(2);
+  });
+
+  it("refuses to draw a script that has not been run", () => {
+    expect(() => paint({})).toThrow(/has not been run/);
   });
 });

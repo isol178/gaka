@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { filledArea, parsePainting, validatePainting } from "../src/index.ts";
+import { filledArea, parsePainting, schemaForModel, validatePainting } from "../src/index.ts";
 
 const fixtures = (kind: "valid" | "invalid") => {
   const dir = new URL(`./fixtures/${kind}/`, import.meta.url);
@@ -370,5 +370,44 @@ describe("blend", () => {
     expect(errorsOf({ op: "stroke", palette: ["#000000"], blend: "normal" })).toEqual([]);
     expect(errorsOf({ op: "noise", strength: 0.1, blend: "screen" })).toHaveLength(1);
     expect(errorsOf({ op: "fill", color: "#000000", blend: "burn" })[0]).toContain("soft-light");
+  });
+});
+
+describe("script op", () => {
+  const withOp = (op: object) => ({
+    version: "0.1",
+    canvas: { width: 64, height: 64, seed: 0 },
+    layers: [
+      { id: "a", ops: [{ op: "script", code: ["return x;"], palette: ["#000000"], ...op }] },
+    ],
+  });
+
+  it("is accepted once the harness has run it", () => {
+    expect(validatePainting(withOp({ drawn: [[0, 0, 0, 0.1, 1, 1, 0]] })).ok).toBe(true);
+  });
+
+  it.each([
+    ["not run yet", {}, /drawn: missing/],
+    ["a color the palette lacks", { drawn: [[1, 0, 0, 0.1, 1, 1, 0]] }, /drawn\/0\/0: must be/],
+    ["half a point", { drawn: [[0, 0, 0, 0.1, 1, 1, 0, 1]] }, /drawn\/0: needs x, y and width/],
+    ["a negative width", { drawn: [[0, 0, 0, -0.1, 1, 1, 0]] }, /widths must not be negative/],
+  ])("is rejected with %s", (_what, op, error) => {
+    expect(validatePainting(withOp(op))).toMatchObject({
+      ok: false,
+      errors: [expect.stringMatching(error)],
+    });
+  });
+
+  it("is not in the schema a model sees unless scripts are on", () => {
+    const off = JSON.stringify(schemaForModel({ scripts: false }));
+    expect(off).not.toMatch(/ScriptOp|"script"|"drawn"/);
+    const on = JSON.stringify(schemaForModel({ scripts: true }));
+    expect(on).toContain('"const":"script"');
+    expect(on).not.toContain('"drawn"');
+  });
+
+  it("is not suggested to a model that made up an op", () => {
+    const r = validatePainting(withOp({ op: "splash" }));
+    expect(r.ok ? [] : r.errors.join()).not.toContain('"script"');
   });
 });

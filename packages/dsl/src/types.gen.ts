@@ -19,7 +19,7 @@ export type Identifier = string;
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Op".
  */
-export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | ScatterOp | TextOp;
+export type Op = FillOp | StrokeOp | GlazeOp | NoiseOp | ScatterOp | TextOp | ScriptOp;
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
  * via the `definition` "Color".
@@ -356,4 +356,43 @@ export interface Letter {
    * Moves the character down (negative: up) by this many times the size.
    */
   shift?: number;
+}
+/**
+ * Lines computed by JavaScript, for shapes that are easier to compute than to list: many similar lines, waves, branches. The code only returns geometry; colors come from the palette. Plain JavaScript, no DOM and no canvas drawing.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "ScriptOp".
+ */
+export interface ScriptOp {
+  op: "script";
+  /**
+   * Named points that fix the composition, as canvas ratios like a region's. The code gets them as anchors.<name>.x and .y, already converted to its own units.
+   */
+  anchors?: {
+    [k: string]: Point;
+  };
+  /**
+   * Body of function(anchors, canvas), one string per line of code. It returns an array of { points: [[x, y, width], ...], color }: each a line through at least 2 points with its width at each point (0 is a tip), and color the index of its palette color. Units inside the code: the canvas's shorter side is 1, so x runs from 0 to canvas.w, y down from 0 to canvas.h, and angles are true. Available: Math, random() from 0 to 1, noise(x, y) smooth from -1 to 1. At most 5000 lines.
+   *
+   * @minItems 1
+   */
+  code: [string, ...string[]];
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  palette: [Color, ...Color[]];
+  /**
+   * Of the op as a whole: lines that overlap do not add up.
+   */
+  opacity?: number;
+  /**
+   * Written by the harness, never by a model: the lines the code returned, each as [color, x, y, width, x, y, width, ...] in the code's units. Renderers draw these and do not run the code.
+   *
+   * @minItems 1
+   */
+  drawn?: [
+    [number, number, number, number, number, number, number, ...number[]],
+    ...[number, number, number, number, number, number, number, ...number[]][]
+  ];
 }
