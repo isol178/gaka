@@ -1,5 +1,6 @@
 // The pages of gaka serve (docs/plans/web-ui.md, P2): the history of runs, and the atelier of one
 // run with the three roles, what they handed on and what they used. Runs in the browser.
+
 import type { Painting } from "@gaka/dsl";
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -11,6 +12,7 @@ import type { PersonNote } from "../../notes.ts";
 import { canRewind } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
+import { versionLabel } from "../../version.ts";
 import type { ExportInfo } from "../export-route.ts";
 import type { FeedbackSummary, RunFeedback } from "../feedback-route.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -414,6 +416,9 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           {maxIterations !== undefined ? `/${maxIterations}` : ""}・費用の目安 {usd(s.spentUsd)}
           {s.budgetUsd !== null ? ` / 予算 $${s.budgetUsd}` : ""}
         </p>
+        {detail.record?.gaka !== undefined && !s.running && (
+          <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
+        )}
         {lineage.parent !== null && (
           <p class="meta">
             分岐元: <a href={runHref(lineage.parent)}>{lineage.parent}</a>
@@ -1189,6 +1194,9 @@ function Examples() {
                 <p class="meta">
                   {e.models.planner !== undefined ? `Planner ${e.models.planner}・` : ""}Painter{" "}
                   {e.models.painter}・Critic {e.models.critic}
+                </p>
+                <p class="meta">
+                  Gaka {versionLabel(e.gaka)}・{e.paintedOn}
                 </p>
                 <button type="button" onClick={() => setChosen(e)}>
                   このお題を使う

@@ -15,6 +15,7 @@ import {
   type SessionStatus,
 } from "./session.ts";
 import { hasUnmetered, type ModelRecord, recordCostUsd } from "./usage.ts";
+import { versionLabel } from "./version.ts";
 
 export interface RecapOptions {
   /**
@@ -148,6 +149,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       `- モデル: ${m.planner ? `Planner ${m.planner} / ` : ""}Painter ${m.painter} / Critic ${m.critic}`,
     );
   }
+  if (record.gaka !== undefined) out.push(`- Gaka: ${versionLabel(record.gaka)}`);
   const scores = iterations.map((it) => it.critique.score);
   if (scores.length > 1) out.push(`- 点数の推移: ${scores.join(" → ")}`);
   const limits = record.limits;

@@ -54,6 +54,7 @@ import {
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { isUnmetered, type Role, recordCostUsd } from "./usage.ts";
+import { readGakaVersion } from "./version-read.ts";
 
 /** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
 const EXPORT_OPTIONS = {
@@ -713,6 +714,7 @@ try {
     ...(attended ? { chooseVersion: askVersion } : {}),
     ...(start ? { from: start.from } : {}),
     notes: noteInbox(outDir),
+    gaka: readGakaVersion(),
     ...(style ? { style } : {}),
     compare: !values["no-compare"],
     composition: !values["no-composition"],

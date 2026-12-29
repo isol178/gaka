@@ -9,6 +9,7 @@ import { EXAMPLE_CATEGORIES, type ExampleCategory, type ExampleModels } from "./
 import { REPO_ROOT } from "./paths.ts";
 import type { SessionRecord } from "./session.ts";
 import { hasUnmetered, recordCostUsd } from "./usage.ts";
+import { type GakaVersion, isGakaVersion } from "./version.ts";
 
 export { EXAMPLE_CATEGORIES, type ExampleCategory, paintCommand } from "./examples-plan.ts";
 
@@ -32,6 +33,8 @@ export interface Example {
   iterations: number;
   /** The day the run was painted, YYYY-MM-DD. */
   paintedOn: string;
+  /** Which Gaka painted it. Absent for a run from before it was kept. */
+  gaka?: GakaVersion;
 }
 
 export class ExampleError extends Error {}
@@ -68,6 +71,7 @@ export function parseExample(value: unknown, id: string): Example {
   } else if (typeof v.costUsd !== "number" || !(v.costUsd >= 0)) fail("costUsd がありません");
   if (!Number.isInteger(v.iterations) || (v.iterations as number) < 1)
     fail("iterations がありません");
+  if (v.gaka !== undefined && !isGakaVersion(v.gaka)) fail("gaka のバージョンが読めません");
   return v as unknown as Example;
 }
 
@@ -128,6 +132,7 @@ export function exampleFromRun(
     ...(costUsd === undefined ? { unmetered: true } : { costUsd: Number(costUsd.toFixed(4)) }),
     iterations: record.iterations.length,
     paintedOn: paintedOn(runDir),
+    ...(record.gaka !== undefined ? { gaka: record.gaka } : {}),
   };
   return parseExample(example, meta.id);
 }

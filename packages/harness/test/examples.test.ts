@@ -87,6 +87,18 @@ describe("examples from runs", () => {
     expect(() => exampleFromRun(another, { ...meta, category: "sky" })).toThrow(ExampleError);
   });
 
+  it("keeps which Gaka painted it, when the run recorded it", async () => {
+    const run = await finishedRun();
+    expect(exampleFromRun(run, meta)).not.toHaveProperty("gaka");
+    const file = join(run, "session.json");
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    const gaka = { version: "0.1.0", commit: "a".repeat(40) };
+    writeFileSync(file, JSON.stringify({ ...record, gaka }));
+    const e = exampleFromRun(run, meta);
+    expect(e.gaka).toEqual(gaka);
+    expect(() => parseExample({ ...e, gaka: { commit: "abc" } }, "lake")).toThrow(/gaka/);
+  });
+
   it("says the cost is unknown, not zero, for a run painted through a workflow", async () => {
     const run = await finishedRun();
     const file = join(run, "session.json");
