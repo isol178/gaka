@@ -165,6 +165,13 @@ describe("the atelier's roles", () => {
     expect(callsOf(ended)).toEqual({ calls: record.calls, models: record.models });
   });
 
+  it("takes an ended run's versions from its record, not from files an earlier run left", async () => {
+    const record = await plannedRun();
+    const short = { ...record, iterations: record.iterations.slice(0, 1) };
+    const ended: RunDetail = { summary: summary("a"), record: short, progress: null, files: [] };
+    expect(versionsOf(ended, record.iterations)).toBe(short.iterations);
+  });
+
   it("leaves out the iteration files of an earlier run in the same folder", async () => {
     const record = await plannedRun();
     const progress = { scores: [6] } as unknown as RunDetail["progress"];
