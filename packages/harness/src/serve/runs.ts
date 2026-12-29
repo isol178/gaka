@@ -95,6 +95,29 @@ function asProgress(value: unknown): Progress | null {
     : null;
 }
 
+/** How long progress without a pid may go unchanged before its run counts as stopped. */
+export const STALE_PROGRESS_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a run whose progress says it goes was in fact stopped part way: the process that wrote
+ * the progress is gone, or, for progress that kept no pid, it has not changed for an hour.
+ * Such a run's phase is never written again, so without this it would go on forever.
+ */
+export function isAbandoned(progress: Progress | null, progressFile: string, now = Date.now()) {
+  if (progress === null || !(isRunning(progress.phase) || progress.phase === "choosing_final"))
+    return false;
+  if (progress.pid === undefined) {
+    return existsSync(progressFile) && now - statSync(progressFile).mtimeMs > STALE_PROGRESS_MS;
+  }
+  try {
+    process.kill(progress.pid, 0);
+    return false;
+  } catch (err) {
+    // EPERM: the process is there, it belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
 function summarize(
   name: string,
   dir: string,
@@ -103,7 +126,9 @@ function summarize(
 ): RunSummary {
   // A run waiting for a person to pick the finished version has written session.json, but its
   // result is not the last word yet, so it still counts as going.
-  const running = isRunning(progress?.phase) || progress?.phase === "choosing_final";
+  const abandoned = isAbandoned(progress, join(dir, "progress.json"));
+  const running =
+    !abandoned && (isRunning(progress?.phase) || progress?.phase === "choosing_final");
   const ended = record !== null && !running;
   // While a run goes, its progress is the newer word on everything it holds.
   const kept = running ? progress?.models : (record?.models ?? progress?.models);
@@ -116,7 +141,7 @@ function summarize(
   return {
     name,
     brief: (running ? progress?.brief : (record?.brief ?? progress?.brief)) ?? null,
-    state: (ended ? record.status : progress?.phase) ?? null,
+    state: (ended ? record.status : abandoned ? "interrupted" : progress?.phase) ?? null,
     running,
     iterations: (ended ? record.iterations.length : progress?.scores.length) ?? null,
     finalScore: (ended ? record.finalScore : undefined) ?? null,

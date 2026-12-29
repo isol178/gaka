@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildWatchScript,
   findRun,
+  isAbandoned,
   isOwnHost,
   listRuns,
   newestRun,
@@ -15,6 +24,7 @@ import {
   readRun,
   runSession,
   ScriptedAdapter,
+  STALE_PROGRESS_MS,
   startWatchServer,
   type WatchServer,
 } from "../src/index.ts";
@@ -374,6 +384,26 @@ describe("runs whose files are odd", () => {
     expect(await getWithHost(`http://127.0.0.1:${port}//`, `127.0.0.1:${port}`)).toBe(400);
     expect(await getWithHost(`http://127.0.0.1:${port}//`, "evil.example")).toBe(403);
     expect((await fetch(new URL("/api/runs/broken", s.url))).status).toBe(200);
+  });
+
+  it("shows a run whose process is gone as interrupted, not as going", () => {
+    // A pid that no process has: the highest one Linux allows is far below this.
+    const dir = runs({ "stopped/progress.json": progress("critiquing", { pid: 2 ** 30 }) });
+    expect(one(dir, "stopped")).toMatchObject({ state: "interrupted", running: false });
+    const alive = runs({ "alive/progress.json": progress("critiquing", { pid: process.pid }) });
+    expect(one(alive, "alive")).toMatchObject({ state: "critiquing", running: true });
+  });
+
+  it("counts old progress without a pid as stopped once it has not changed for an hour", () => {
+    const dir = runs({ "old/progress.json": progress("painting") });
+    const file = join(dir, "old", "progress.json");
+    const p = JSON.parse(readFileSync(file, "utf8"));
+    const mtime = statSync(file).mtimeMs;
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS - 1)).toBe(false);
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS + 1)).toBe(true);
+    const hourAgo = new Date(Date.now() - STALE_PROGRESS_MS - 60_000);
+    utimesSync(file, hourAgo, hourAgo);
+    expect(one(dir, "old")).toMatchObject({ state: "interrupted", running: false });
   });
 
   it("answers an error it did not expect with 500 and goes on", async () => {

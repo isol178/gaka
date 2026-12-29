@@ -10,7 +10,7 @@ import { fontPath } from "@gaka/renderer/node";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
-import { findRun, listRuns, RUN_FILE, readRun } from "./runs.ts";
+import { findRun, isAbandoned, listRuns, RUN_FILE, readRun } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -205,8 +205,9 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       if (dir === undefined || progressFile === undefined || !existsSync(progressFile)) {
         return send(409, "application/json", JSON.stringify({ error: "実行が見つかりません" }));
       }
-      const { phase, runId } = JSON.parse(readFileSync(progressFile, "utf8")) as Progress;
-      if (!isRunning(phase)) {
+      const progress = JSON.parse(readFileSync(progressFile, "utf8")) as Progress;
+      const { phase, runId } = progress;
+      if (!isRunning(phase) || isAbandoned(progress, progressFile)) {
         return send(
           409,
           "application/json",

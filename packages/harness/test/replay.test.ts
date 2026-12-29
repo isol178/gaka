@@ -89,3 +89,50 @@ describe("gaka replay", () => {
     }
   });
 });
+
+describe("gaka replay options", () => {
+  const run = (args: string[]) =>
+    spawnSync(
+      join(REPO_ROOT, "node_modules/.bin/tsx"),
+      [join(REPO_ROOT, "packages/harness/src/cli.ts"), "replay", ...args],
+      { encoding: "utf8" },
+    );
+
+  it("refuses an option it would not use", () => {
+    const r = run(["--cassette", "x.json", "--brief", "x", "--painter", "scripted"]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("--painter");
+  });
+
+  it("passes the retries and the limits it is given to the session", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gaka-replay-"));
+    try {
+      const bad = { text: "not json" };
+      const cassetteFile = join(dir, "retries.json");
+      writeFileSync(cassetteFile, JSON.stringify({ painter: [bad, bad, bad], critic: [] }));
+      const out = join(dir, "run");
+      const r = run([
+        "--cassette",
+        cassetteFile,
+        "--brief",
+        "x",
+        "--retries",
+        "1",
+        "--budget-usd",
+        "3",
+        "--interval-ms",
+        "0",
+        "--out",
+        out,
+      ]);
+      const record = JSON.parse(readFileSync(join(out, "session.json"), "utf8"));
+      expect(record.limits?.budgetUsd).toBe(3);
+      // With one retry, two bad answers are enough to stop; the third is never read.
+      expect(record.status).toBe("invalid_output");
+      expect(record.calls.filter((c: { role: string }) => c.role === "painter")).toHaveLength(2);
+      expect(r.status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
