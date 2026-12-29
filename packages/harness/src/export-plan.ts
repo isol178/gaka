@@ -67,7 +67,7 @@ export function exportSize(
 function opsOf(p: Painting, omit: readonly string[]): Op[] {
   return p.layers
     .filter((l) => !omit.includes(l.id))
-    .flatMap((l) => l.ops.flatMap((o) => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
+    .flatMap((l) => l.ops.flatMap((o): Op[] => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
 }
 
 /**
@@ -78,11 +78,14 @@ export function svgLosses(p: Painting, omit: readonly string[] = []): string[] {
   const ops = opsOf(p, omit);
   const losses: string[] = [];
   if (ops.some((o) => o.op === "noise")) losses.push("粒子（noise）は入りません");
-  if (ops.some((o) => o.op !== "text" && o.op !== "noise" && o.op !== "scatter" && o.feather)) {
+  if (ops.some((o) => o.op !== "scatter" && "feather" in o && o.feather)) {
     losses.push("輪郭をぼかした部分は、画像として埋め込まれます");
   }
   if (ops.some((o) => o.op === "text" && (o.paint?.length ?? 0) > 0)) {
     losses.push("中を塗った文字は、画像として埋め込まれます");
+  }
+  if (ops.some((o) => o.op === "script" && (o.opacity ?? 1) < 1)) {
+    losses.push("半透明の線（script）は、画像として埋め込まれます");
   }
   // The SVG keeps no compositing: the paint covers what is under it, so the colors change a lot.
   const blends = [

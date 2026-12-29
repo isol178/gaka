@@ -464,7 +464,9 @@ async function callWithRetry<T>(
 
 /** Every op of a painting, with the ones painted inside letters. */
 const allOps = (p: Painting): Op[] =>
-  p.layers.flatMap((l) => l.ops.flatMap((o) => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
+  p.layers.flatMap((l) =>
+    l.ops.flatMap((o): Op[] => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])),
+  );
 
 const opCount = (p: Painting): number => allOps(p).length;
 
@@ -637,7 +639,7 @@ export function addRegions(
  */
 export function dropUnusedRegions(painting: Painting): Painting {
   if (painting.regions === undefined) return painting;
-  const used = new Set(allOps(painting).map((o) => o.region));
+  const used = new Set(allOps(painting).map((o) => ("region" in o ? o.region : undefined)));
   const regions = Object.fromEntries(
     Object.entries(painting.regions).filter(([name]) => used.has(name)),
   );

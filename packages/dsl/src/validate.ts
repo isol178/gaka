@@ -13,7 +13,23 @@ const ajv = new Ajv2020({
 });
 const validateSchema = ajv.compile<Painting>(schema);
 
-export const DSL_SCHEMA = schema;
+/**
+ * The schema as a model is shown it. `drawn` is left out because only the harness writes it, and the
+ * script op as a whole unless scripts are on.
+ */
+export function schemaForModel({ scripts }: { scripts: boolean }): object {
+  const shown = structuredClone(schema) as unknown as {
+    $defs: Record<string, { oneOf?: { $ref: string }[]; properties?: Record<string, unknown> }>;
+  };
+  const { Op, ScriptOp } = shown.$defs;
+  if (scripts) {
+    delete ScriptOp?.properties?.drawn;
+  } else {
+    delete shown.$defs.ScriptOp;
+    if (Op !== undefined) Op.oneOf = Op.oneOf?.filter((o) => o.$ref !== "#/$defs/ScriptOp") ?? [];
+  }
+  return shown;
+}
 
 /** The op names each list of ops accepts, for the message about an op that does not exist. */
 const refsOf = (branches: { $ref: string }[]): string[] =>
@@ -21,7 +37,8 @@ const refsOf = (branches: { $ref: string }[]): string[] =>
     const def = schema.$defs[$ref.replace("#/$defs/", "") as "FillOp"];
     return def.properties.op.const;
   });
-const OP_NAMES = refsOf(schema.$defs.Op.oneOf);
+// The script op is not offered here: a model may only use it when the harness runs scripts.
+const OP_NAMES = refsOf(schema.$defs.Op.oneOf).filter((name) => name !== "script");
 const PAINT_OP_NAMES = refsOf(schema.$defs.TextOp.properties.paint.items.oneOf);
 
 function formatAjvError(e: ErrorObject): string {
@@ -119,6 +136,21 @@ function colorErrors(op: Op, at: string): string[] {
   return errors;
 }
 
+/** What the lines of a script op cannot say in JSON Schema. Stops at the first faulty line. */
+function drawnErrors(op: Op, at: string): string[] {
+  if (op.op !== "script") return [];
+  if (op.drawn === undefined) return [`${at}/drawn: missing; the script has not been run`];
+  for (const [i, [color = -1, ...points]] of op.drawn.entries()) {
+    if (!Number.isInteger(color) || color < 0 || color >= op.palette.length)
+      return [`${at}/drawn/${i}/0: must be the index of a palette color`];
+    if (points.length % 3 !== 0)
+      return [`${at}/drawn/${i}: needs x, y and width for every point after the color`];
+    if (points.some((v, n) => n % 3 === 2 && v < 0))
+      return [`${at}/drawn/${i}: widths must not be negative`];
+  }
+  return [];
+}
+
 /** Square pixels a region covers, or undefined for a rectangle, which always paints something. */
 function regionPixels(region: Region, { width, height }: Painting["canvas"]): number | undefined {
   if ("points" in region) return filledArea(region.points, "evenodd") * width * height;
@@ -167,6 +199,10 @@ function semanticErrors(p: Painting): string[] {
     if (layerIds.has(layer.id)) errors.push(`/layers/${li}/id: duplicate layer id '${layer.id}'`);
     layerIds.add(layer.id);
     layer.ops.forEach((op, oi) => {
+      if (op.op === "script") {
+        errors.push(...drawnErrors(op, `/layers/${li}/ops/${oi}`));
+        return;
+      }
       if (op.region !== undefined && !regions.has(op.region)) {
         errors.push(`/layers/${li}/ops/${oi}/region: unknown region '${op.region}'`);
       } else if (op.op === "text" && !("w" in (p.regions?.[op.region] ?? {}))) {

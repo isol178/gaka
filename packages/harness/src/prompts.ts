@@ -1,4 +1,4 @@
-import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
+import { type Painting, schemaForModel } from "@gaka/dsl";
 import type { Composition, Fix } from "./critique.ts";
 import type { Box } from "./observe.ts";
 import { PLAN_SCHEMA, type Plan } from "./plan.ts";
@@ -47,7 +47,7 @@ for many small things whose shape matters, such as leaves, petals or birds, and 
 recognizably; do not place them one by one.
 
 DSL JSON Schema:
-${JSON.stringify(DSL_SCHEMA)}
+${JSON.stringify(schemaForModel({ scripts: false }))}
 
 Example painting:
 ${JSON.stringify(EXAMPLE)}`;
