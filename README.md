@@ -10,7 +10,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 
 ## クイックスタート
 
-必要なもの: Node.js 22（`.node-version`）、[uv](https://docs.astral.sh/uv/)、corepack（pnpm は `packageManager` で固定）
+必要なもの: Node.js 22（22.18 以上、`.node-version`）、[uv](https://docs.astral.sh/uv/)、corepack（pnpm は `packageManager` で固定）
 
 ```bash
 corepack enable
