@@ -1057,9 +1057,11 @@ function BlindCompare(props: {
           <p>
             {pair.critic === undefined
               ? "この2つは、Critic が直接は比べていません。"
-              : pair.critic.picked === chosen
-                ? `Critic も同じ版を選んでいました（反復 ${pair.critic.picked}、${pair.critic.verdict}）。`
-                : `Critic は反復 ${pair.critic.picked} を選んでいました（${pair.critic.verdict}）。`}
+              : pair.critic.picked === null
+                ? `Critic はこの2つを比べて、どちらとも選びませんでした（${pair.critic.verdict}）。`
+                : pair.critic.picked === chosen
+                  ? `Critic も同じ版を選んでいました（反復 ${pair.critic.picked}、${pair.critic.verdict}）。`
+                  : `Critic は反復 ${pair.critic.picked} を選んでいました（${pair.critic.verdict}）。`}
           </p>
           <button type="button" onClick={start}>
             次の組を比べる

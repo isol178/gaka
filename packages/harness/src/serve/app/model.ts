@@ -348,10 +348,10 @@ export function nextPair(
   for (const it of [...iterations].reverse()) {
     const base = baseOf(it);
     const v = it.comparison?.verdict;
-    if (!drawn.has(base) || done.has(pairKey(base, it.index))) continue;
-    if (v !== "better" && v !== "worse") continue;
+    if (v === undefined || !drawn.has(base) || done.has(pairKey(base, it.index))) continue;
+    // A tie or a failed comparison still says what the Critic made of the two.
     return order(base, it.index, {
-      picked: v === "better" ? it.index : base,
+      picked: v === "better" ? it.index : v === "worse" ? base : null,
       verdict: COMPARISON_LABEL[v],
     });
   }

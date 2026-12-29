@@ -21,8 +21,14 @@ interface Stamped {
   at: string;
 }
 
+/** Which run of the folder an entry is about: a folder painted in again holds several. */
+interface OfRun {
+  /** The runId of progress.json when it was given; absent for a run that kept none. */
+  run?: string;
+}
+
 /** Good or bad, for the whole run (version null) or one version. */
-export interface RatingEntry extends Stamped {
+export interface RatingEntry extends Stamped, OfRun {
   kind: "rating";
   version: number | null;
   rating: Rating;
@@ -30,7 +36,7 @@ export interface RatingEntry extends Stamped {
 }
 
 /** Which of two versions a person likes better; null when they could not choose. */
-export interface PreferenceEntry extends Stamped {
+export interface PreferenceEntry extends Stamped, OfRun {
   kind: "preference";
   versions: [number, number];
   picked: number | null;
@@ -38,7 +44,7 @@ export interface PreferenceEntry extends Stamped {
 }
 
 /** Takes back an earlier entry. */
-export interface WithdrawEntry extends Stamped {
+export interface WithdrawEntry extends Stamped, OfRun {
   kind: "withdraw";
   target: string;
 }
@@ -53,7 +59,7 @@ export interface UiFeedback extends Stamped {
 
 export class FeedbackError extends Error {}
 
-type Unstamped<T> = T extends Stamped ? Omit<T, "id" | "at"> : never;
+type Unstamped<T> = T extends Stamped ? Omit<T, "id" | "at" | "run"> : never;
 
 function noteOf(value: unknown): { note?: string } {
   if (value === undefined || value === null || value === "") return {};
@@ -121,14 +127,18 @@ function stamp<T extends object>(entry: T, now: Date): T & Stamped {
   return { id: randomUUID(), at: now.toISOString(), ...entry };
 }
 
-/** Checks one entry and adds it to the run's feedback.jsonl. */
+/** Checks one entry and adds it to the run's feedback.jsonl, marked with the run it is about. */
 export function appendFeedback(
   runDir: string,
   input: unknown,
   versions: readonly number[],
   now = new Date(),
+  run?: string,
 ): FeedbackEntry {
-  const entry = stamp(parseFeedback(input, versions), now) as FeedbackEntry;
+  const entry = stamp(
+    { ...parseFeedback(input, versions), ...(run !== undefined ? { run } : {}) },
+    now,
+  ) as FeedbackEntry;
   appendFileSync(join(runDir, FEEDBACK_FILE), `${JSON.stringify(entry)}\n`);
   return entry;
 }
@@ -141,8 +151,15 @@ function isEntry(v: unknown): v is FeedbackEntry {
   return e.kind === "withdraw" && typeof e.target === "string";
 }
 
-/** Every entry of a run in order, with the count of lines that could not be read and were skipped. */
-export function readFeedback(runDir: string): { entries: FeedbackEntry[]; skipped: number } {
+/**
+ * Every entry in order, with the count of lines that could not be read and were skipped. With
+ * `run`, only the entries about that run of the folder: one painted in again keeps the earlier
+ * run's feedback, which is not about the new pictures.
+ */
+export function readFeedback(
+  runDir: string,
+  run?: string,
+): { entries: FeedbackEntry[]; skipped: number } {
   const file = join(runDir, FEEDBACK_FILE);
   if (!existsSync(file)) return { entries: [], skipped: 0 };
   const entries: FeedbackEntry[] = [];
@@ -151,8 +168,8 @@ export function readFeedback(runDir: string): { entries: FeedbackEntry[]; skippe
     if (line.trim() === "") continue;
     try {
       const value: unknown = JSON.parse(line);
-      if (isEntry(value)) entries.push(value);
-      else skipped++;
+      if (!isEntry(value)) skipped++;
+      else if (value.run === run) entries.push(value);
     } catch {
       skipped++;
     }
@@ -173,15 +190,19 @@ export function currentFeedback(entries: readonly FeedbackEntry[]): {
   const ratings = new Map<string, RatingEntry>();
   const preferences = new Map<string, PreferenceEntry>();
   for (const e of entries) {
-    if (withdrawn.has(e.id)) continue;
     if (e.kind === "rating") ratings.set(String(e.version), e);
     if (e.kind === "preference") {
       const key = [...e.versions].sort((a, b) => a - b).join("-");
       preferences.set(key, e);
     }
   }
-  // A taken-back correction leaves no rating: the person said the earlier one no longer holds.
-  return { ratings: [...ratings.values()], preferences: [...preferences.values()] };
+  // The newest entry for each thing decides; when it was taken back, nothing stands, since the
+  // person said the earlier one no longer holds either.
+  const stands = (e: { id: string }) => !withdrawn.has(e.id);
+  return {
+    ratings: [...ratings.values()].filter(stands),
+    preferences: [...preferences.values()].filter(stands),
+  };
 }
 
 /** How often a person's preference agreed with the Critic's comparison of the same two versions. */

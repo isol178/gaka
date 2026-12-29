@@ -91,6 +91,29 @@ describe("feedback entries", () => {
     expect(readFeedback(join(dir, "missing"))).toEqual({ entries: [], skipped: 0 });
   });
 
+  it("leaves nothing when the newest entry for a thing was taken back", () => {
+    const dir = tempDir();
+    const v = [1, 2];
+    appendFeedback(dir, { kind: "rating", version: 1, rating: "good" }, v);
+    const bad = appendFeedback(dir, { kind: "rating", version: 1, rating: "bad" }, v);
+    appendFeedback(dir, { kind: "preference", versions: [1, 2], picked: 1 }, v);
+    const pick = appendFeedback(dir, { kind: "preference", versions: [1, 2], picked: 2 }, v);
+    appendFeedback(dir, { kind: "withdraw", target: bad.id }, v);
+    appendFeedback(dir, { kind: "withdraw", target: pick.id }, v);
+    expect(currentFeedback(readFeedback(dir).entries)).toEqual({ ratings: [], preferences: [] });
+  });
+
+  it("reads only the entries about the run now in a folder painted in again", () => {
+    const dir = tempDir();
+    const v = [1, 2];
+    appendFeedback(dir, { kind: "rating", rating: "good" }, v, new Date(), "earlier");
+    appendFeedback(dir, { kind: "rating", rating: "bad" }, v, new Date(), "now");
+    const ratings = readFeedback(dir, "now").entries.map((e) => (e as { rating: string }).rating);
+    expect(ratings).toEqual(["bad"]);
+    expect(readFeedback(dir, "earlier").entries).toHaveLength(1);
+    expect(readFeedback(dir).entries).toEqual([]);
+  });
+
   it("keeps what a person thinks of the pages apart from the runs", () => {
     const runs = tempDir();
     appendUiFeedback(runs, { note: "履歴の絞り込みが便利", page: "#/" });
@@ -142,6 +165,14 @@ describe("agreement with the Critic", () => {
     expect(
       nextPair(its, [pref([2, 3], 2), pref([1, 2], 2), pref([1, 3], null)], left),
     ).toBeUndefined();
+  });
+
+  it("says what the Critic made of a pair it called even, instead of saying it did not compare", () => {
+    expect(nextPair([it2(1), it2(2, "tie")], [], () => true)).toEqual({
+      left: 1,
+      right: 2,
+      critic: { picked: null, verdict: "引き分け" },
+    });
   });
 });
 
@@ -205,5 +236,25 @@ describe("feedback in gaka serve", () => {
     expect(readFileSync(join(runs, UI_FEEDBACK_FILE), "utf8")).toContain("見やすい");
     // Nothing of it is in what a running session reads.
     expect(readFileSync(join(runs, "going", "progress.json"), "utf8")).not.toContain("feedback");
+  });
+
+  it("counts agreement for a run stopped part way, from its iteration files", async () => {
+    const { runs, s, post } = await serve();
+    // The process is gone: the run counts as stopped and its record is not read.
+    writeFileSync(
+      join(runs, "going", "progress.json"),
+      JSON.stringify({ runId: "r2", phase: "painting", scores: [5, 5], pid: 2 ** 30 }),
+    );
+    const pref = { kind: "preference", versions: [1, 2], picked: 2 };
+    expect((await post("/api/runs/going/feedback", pref)).status).toBe(201);
+    const f = await (await fetch(new URL("/api/runs/going/feedback", s.url))).json();
+    expect(f.agreement).toEqual({ agree: 1, total: 1 });
+    // Painted in again: a new run in the folder does not see that preference.
+    writeFileSync(
+      join(runs, "going", "progress.json"),
+      JSON.stringify({ runId: "r3", phase: "done", scores: [5, 5] }),
+    );
+    const again = await (await fetch(new URL("/api/runs/going/feedback", s.url))).json();
+    expect(again.preferences).toEqual([]);
   });
 });

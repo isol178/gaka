@@ -1,7 +1,8 @@
 // A person's feedback for the local pages (docs/plans/web-ui.md, P5). Read from and written to the
 // run folders only: nothing of it leaves this computer, and no model sees it.
-import { readdirSync } from "node:fs";
-import { exportableVersions } from "../export.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { exportableVersions, versionsIn } from "../export.ts";
 import {
   type Agreement,
   agreement,
@@ -12,6 +13,7 @@ import {
   type RatingEntry,
   readFeedback,
 } from "../feedback.ts";
+import type { IterationRecord } from "../session.ts";
 import { findRun, readRun } from "./runs.ts";
 
 /** What the atelier shows of a run's feedback. */
@@ -25,12 +27,39 @@ export interface RunFeedback {
   versions: number[];
 }
 
+/** The runId of the run now in the folder, from its progress.json; undefined without one. */
+function runIdOf(dir: string): string | undefined {
+  try {
+    const p = JSON.parse(readFileSync(join(dir, "progress.json"), "utf8")) as { runId?: unknown };
+    return typeof p.runId === "string" ? p.runId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The versions the run painted, for checking preferences against the Critic: from its record, or,
+ * for a run stopped part way that wrote none, from its iteration files, as the atelier shows them.
+ */
+function iterationsOf(runsDir: string, name: string, dir: string): IterationRecord[] {
+  const record = readRun(runsDir, name)?.record;
+  if (record !== null && record !== undefined) return record.iterations;
+  return versionsIn(dir).flatMap((n) => {
+    try {
+      const file = join(dir, `iter-${String(n).padStart(2, "0")}.json`);
+      return [JSON.parse(readFileSync(file, "utf8")) as IterationRecord];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export function runFeedback(runsDir: string, name: string): RunFeedback | undefined {
   const dir = findRun(runsDir, name);
   if (dir === undefined) return undefined;
-  const { entries, skipped } = readFeedback(dir);
+  const { entries, skipped } = readFeedback(dir, runIdOf(dir));
   const { ratings, preferences } = currentFeedback(entries);
-  const iterations = readRun(runsDir, name)?.record?.iterations ?? [];
+  const iterations = iterationsOf(runsDir, name, dir);
   return {
     ratings,
     preferences,
@@ -58,7 +87,7 @@ export function postFeedback(runsDir: string, name: string, input: unknown): Fee
   if (run?.summary.running) {
     throw new FeedbackRefused(409, "終わった実行にだけ評価を付けられます");
   }
-  return appendFeedback(dir, input, exportableVersions(dir));
+  return appendFeedback(dir, input, exportableVersions(dir), new Date(), runIdOf(dir));
 }
 
 /** For the history: preferences and agreement with the Critic over every run, with the counts. */
