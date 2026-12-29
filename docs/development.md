@@ -30,6 +30,7 @@ pnpm bootstrap
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
 | `pnpm eval:live --suite <スイート> --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
 | `pnpm gaka paint ...` | 実モデルで1枚描く |
+| `pnpm prompts` | 各役割に送るプロンプトの一覧を `dist/prompts/index.html` に生成（モデルは呼ばない）。`--open` を付けるとブラウザで開く（macOS） |
 | `pnpm gaka replay --case <replay のケース id>` | カセットを間隔を空けて再生し、`runs/` に実行として残す。モデルは呼ばないので料金はかからない。見守りページや WebUI を試すときに使う。`--interval-ms` で間隔（標準は 1500）、`--cassette <ファイル> --brief "..."` で任意のカセット。`--iterations` `--retries` `--image-budget` `--budget-usd` などはケースの設定より優先し、使わないオプションはエラーにする。途中で終わると終了コード 1 |
 | `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く |
 | `pnpm gaka export runs/<時刻> [--format png\|jpeg\|svg] [--scale 2]` | 実行の版を画像に書き出す（`runs/<時刻>/exports/` に保存） |
