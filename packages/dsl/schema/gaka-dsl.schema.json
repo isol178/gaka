@@ -193,6 +193,11 @@
         "opacity": { "$ref": "#/$defs/Ratio", "default": 1 }
       }
     },
+    "Blend": {
+      "enum": ["normal", "multiply", "screen", "overlay", "soft-light"],
+      "default": "normal",
+      "description": "How the op mixes with what is already painted, which keeps showing through. multiply darkens (shadows), screen lightens (light, glow), overlay raises contrast, soft-light tints gently. The op is mixed in once as a whole, so marks of one op that overlap do not add up."
+    },
     "FillOp": {
       "description": "Needs either color or gradient.",
       "type": "object",
@@ -210,7 +215,8 @@
         },
         "gradient": { "$ref": "#/$defs/Gradient" },
         "opacity": { "$ref": "#/$defs/Ratio", "default": 1 },
-        "feather": { "$ref": "#/$defs/Feather" }
+        "feather": { "$ref": "#/$defs/Feather" },
+        "blend": { "$ref": "#/$defs/Blend" }
       }
     },
     "StrokeOp": {
@@ -236,7 +242,8 @@
         },
         "jitter": { "$ref": "#/$defs/Ratio", "default": 0.1 },
         "opacity": { "$ref": "#/$defs/Ratio", "default": 0.6 },
-        "feather": { "$ref": "#/$defs/Feather" }
+        "feather": { "$ref": "#/$defs/Feather" },
+        "blend": { "$ref": "#/$defs/Blend" }
       }
     },
     "GlazeOp": {
@@ -252,7 +259,8 @@
         "color": { "$ref": "#/$defs/Color" },
         "gradient": { "$ref": "#/$defs/Gradient" },
         "opacity": { "$ref": "#/$defs/Ratio" },
-        "feather": { "$ref": "#/$defs/Feather" }
+        "feather": { "$ref": "#/$defs/Feather" },
+        "blend": { "$ref": "#/$defs/Blend" }
       }
     },
     "NoiseOp": {
@@ -311,7 +319,8 @@
           "description": "How much angles differ: 0 all the same, 1 any direction."
         },
         "opacity": { "$ref": "#/$defs/Ratio", "default": 1 },
-        "feather": { "$ref": "#/$defs/Feather" }
+        "feather": { "$ref": "#/$defs/Feather" },
+        "blend": { "$ref": "#/$defs/Blend" }
       }
     },
     "TextOp": {
