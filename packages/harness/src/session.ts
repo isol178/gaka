@@ -158,6 +158,13 @@ export interface SessionConfig {
    * picked a version. Without it, as in an unattended run, the newest version is always used.
    */
   chooseVersion?: (question: VersionQuestion) => Promise<number | undefined>;
+  /**
+   * Stops the run at the next break between steps (docs/plans/web-ui.md, P3, D9): before the
+   * plan, before each iteration, and before the Planner sets the next requirements. A call under
+   * way is finished and kept; the run then ends with status "stopped" and saves its record as
+   * usual. Ctrl+C on the terminal and the stop button of the pages both use it.
+   */
+  signal?: AbortSignal;
   /** The person's style memo (roadmap item 6). Every model gets it with every request. */
   style?: StyleMemo;
   /** Which Gaka is painting, to keep in the record. No model sees it. */
@@ -292,6 +299,8 @@ export type SessionStatus =
   | "declined"
   /** A person turned down the plan before any painting. */
   | "plan_rejected"
+  /** A person stopped the run between two steps (SessionConfig.signal). */
+  | "stopped"
   | "invalid_output"
   | "refused"
   | "error";
@@ -804,6 +813,12 @@ async function reviewPlan(
   for (let round = 1; ; round++) {
     const revisionsLeft = Math.max(0, maxRevisions - (round - 1));
     const answer = cleanVerdict(await review(plan, { round, revisionsLeft }));
+    // A stop asked for while the person was reading the plan ends the run before any painting,
+    // whatever they answered, and the answer is not kept.
+    if (cfg.signal?.aborted === true) {
+      record.status = "stopped";
+      return undefined;
+    }
     const entry: PlanReview = {
       round,
       verdict: answer.verdict,
@@ -1103,7 +1118,12 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         unsettled: inherited,
       });
     }
-    if (cfg.planner !== undefined && from === undefined) {
+    const stopped = () => {
+      if (cfg.signal?.aborted !== true) return false;
+      record.status = "stopped";
+      return true;
+    };
+    if (cfg.planner !== undefined && from === undefined && !stopped()) {
       emit({ type: "planning" });
       const planned = await callWithRetry(
         cfg.planner,
@@ -1295,6 +1315,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         !overBudget()
       ) {
         answered = await askVersion("revise", last);
+        // A stop asked for while the person was deciding comes first.
+        if (stopped()) return false;
         next = settled();
       }
       /** What the last call for this revision cost, to judge whether another one fits. */
@@ -1302,6 +1324,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const fits = (more: number) =>
         budget === undefined || spentUsd(cfg, record.usage) + more <= budget;
       for (;;) {
+        // Asking the Planner again is paid for: not after a stop.
+        if (stopped()) return false;
         const seen = inbox.length;
         if (analyst !== undefined) {
           // Asked again only because a person sent something new; that is paid for too.
@@ -1339,6 +1363,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           ...(requirements !== undefined ? { requirements } : {}),
         };
         const approved = cfg.approve === undefined ? true : await cfg.approve(change);
+        // A stop asked for while the person was deciding ends the run whatever they answered.
+        if (stopped()) return false;
         if (cfg.approve !== undefined) next = settled();
         // A yes was about something that is no longer next: ask about what is. A no stops the run
         // whichever version was picked.
@@ -1358,7 +1384,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     };
     // A branch has something to revise right away.
     const ready = analyst === undefined || from === undefined || (await prepare(0));
-    for (let i = 1; ready && i <= iterations; i++) {
+    for (let i = 1; ready && record.status !== "stopped" && i <= iterations; i++) {
+      if (stopped()) break;
       if (overBudget()) {
         record.status = "budget";
         break;
@@ -1597,7 +1624,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         record.status = "target_score";
         break;
       }
-      if (i < iterations && !(await prepare(i))) break;
+      if (i < iterations && (stopped() || !(await prepare(i)))) break;
     }
   } catch (err) {
     failure = err;

@@ -165,6 +165,11 @@
             }
           }
         },
+        "stopAfter": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A person stops the run once this iteration has ended (0: before the plan), like the stop button of the pages or Ctrl+C on the terminal. The run ends with status stopped at the next break between steps."
+        },
         "maxLayers": {
           "type": "integer",
           "minimum": 1,
@@ -200,6 +205,7 @@
                 "budget",
                 "declined",
                 "plan_rejected",
+                "stopped",
                 "invalid_output",
                 "refused",
                 "error"

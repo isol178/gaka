@@ -14,6 +14,7 @@ import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
 import { exportInfo, runExport } from "./export-route.ts";
 import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./feedback-route.ts";
+import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
 import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
@@ -130,6 +131,7 @@ const APP_HTML = `<!doctype html>
   .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
   .filters label, .note label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
   input, select, button { font: inherit; }
+  textarea { box-sizing: border-box; }
   .runs { list-style: none; padding: 0; display: grid; gap: 1rem;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .run { display: grid; grid-template-columns: 120px 1fr; gap: .75rem; background: #fff;
@@ -141,7 +143,7 @@ const APP_HTML = `<!doctype html>
   img.large, .picture img { max-width: 100%; height: auto; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
+    grid-template-areas: "status status" "control control" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
   .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
   .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
   .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -195,12 +197,33 @@ const APP_HTML = `<!doctype html>
   .example-start textarea { display: block; width: 100%; min-height: 4rem; }
   .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
     white-space: pre-wrap; word-break: break-all; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .start form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 48rem; }
+  .start label { display: flex; flex-direction: column; gap: .2rem; }
+  .start label.check { flex-direction: row; align-items: center; gap: .5rem; }
+  .start textarea { width: 100%; min-height: 4rem; font: inherit; }
+  .start fieldset { border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: .5rem; min-width: 0; }
+  .start details { display: grid; gap: .5rem; } .start summary { cursor: pointer; }
+  .start .source img { max-width: 320px; width: 100%; height: auto; }
+  .start .cost { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
+  .start button.download { border: 0; cursor: pointer; justify-self: start; }
+  .start button:disabled { opacity: .5; cursor: not-allowed; }
+  .paint-control { grid-area: control; background: #fff; border: 2px solid var(--accent);
+    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
+  .paint-control code { background: var(--paper); padding: .1rem .3rem; overflow-wrap: anywhere; }
+  .question h2 { margin-top: .25rem; } .question textarea { width: 100%; min-height: 3rem; font: inherit; }
+  .question label { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
+  .question button.download { border: 0; cursor: pointer; }
+  .swatch { display: inline-block; padding: 0 .4rem; margin-right: .25rem; color: #fff;
+    text-shadow: 0 0 2px #000; font-size: .8rem; border: 1px solid var(--line); }
+  .branch-link { font-size: .85rem; }
   .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
   .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
     border-radius: 4px; text-decoration: none; }
   @media (max-width: 900px) {
-    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note" "feedback" "export"; }
+    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
     .side-by-side { grid-template-columns: 1fr; }
   }
 </style>
@@ -282,6 +305,10 @@ export interface WatchOptions {
   port: number;
   /** Where the worked examples of briefs are (P4). Default config/examples. */
   examplesDir?: string;
+  /** Lets the pages start runs (P3). Only gaka serve does; gaka watch follows one. */
+  paint?: boolean;
+  /** The environment runs started from the pages get. Default process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface WatchServer {
@@ -293,6 +320,9 @@ export interface WatchServer {
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
   let port = opts.port;
+  const paints = opts.paint
+    ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
+    : undefined;
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -328,7 +358,8 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       readBody(req, limit)
         .then((text) => handle(JSON.parse(text) as unknown))
         .catch((err: unknown) => {
-          const status = err instanceof FeedbackRefused ? err.status : 400;
+          const status =
+            err instanceof FeedbackRefused || err instanceof PaintRefused ? err.status : 400;
           const message = err instanceof Error ? err.message : String(err);
           if (!res.headersSent)
             send(status, "application/json", JSON.stringify({ error: message }));
@@ -386,6 +417,24 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       if (req.method === "GET") {
         const f = runFeedback(opts.runsDir, name);
         return f === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, f);
+      }
+    }
+    // Runs started from the pages (P3): one at a time, each in a child process.
+    if (paints !== undefined && path.startsWith("/api/paint")) {
+      if (req.method === "GET" && path === "/api/paint") {
+        return json(200, { active: paints.state() ?? null });
+      }
+      if (req.method === "GET" && path === "/api/paint/setup") {
+        return json(200, paintSetupInfo(opts.env ?? process.env));
+      }
+      const act = {
+        "/api/paint": (body: unknown) => json(201, paints.start(body)),
+        "/api/paint/answer": (body: unknown) => json(200, paints.answer(body)),
+        "/api/paint/stop": (body: unknown) => json(200, paints.stop(body)),
+      }[path];
+      if (req.method === "POST" && act !== undefined) {
+        if (!fromThesePages()) return send(403, "text/plain", "forbidden");
+        return withBody(16 * 1024, act);
       }
     }
     if (path === "/api/ui-feedback" && req.method === "POST") {
@@ -500,6 +549,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
   return {
     url: `http://${HOST}:${port}/`,
     server,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    // A run started from the pages stops at its next break when the server ends.
+    close: async () => {
+      await Promise.all([
+        paints?.close(),
+        new Promise<void>((resolve) => server.close(() => resolve())),
+      ]);
+    },
   };
 }
