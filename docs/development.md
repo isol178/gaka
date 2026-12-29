@@ -28,7 +28,7 @@ pnpm bootstrap
 | `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
-| `pnpm eval:live --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
+| `pnpm eval:live --suite <スイート> --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
 | `pnpm gaka paint ...` | 実モデルで1枚描く |
 | `pnpm prompts` | 各役割に送るプロンプトの一覧を `dist/prompts/index.html` に生成（モデルは呼ばない）。`--open` を付けるとブラウザで開く（macOS） |
 | `pnpm site:build` | ブラウザ用ギャラリーを `dist/site` に生成 |

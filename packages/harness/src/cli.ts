@@ -12,7 +12,6 @@ import { parseArgs } from "node:util";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
-import { costUsd } from "./model/types.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
@@ -41,6 +40,7 @@ import {
   type SessionRecord,
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
+import { recordCostUsd } from "./usage.ts";
 import { newestRun, startWatchServer } from "./watch/server.ts";
 
 const { values, positionals } = parseArgs({
@@ -430,20 +430,12 @@ try {
 
 saveCassette(record.status);
 
-const cost =
-  (plannerProfile ? costUsd(plannerProfile, record.usage.planner) : 0) +
-  costUsd(painterProfile, record.usage.painter) +
-  costUsd(criticProfile, record.usage.critic);
+// The record keeps each role's model and price, so the recap and `gaka recap` agree on both.
+const cost = recordCostUsd(record) ?? 0;
 const recapPath = join(outDir, "recap.md");
 writeFileSync(
   recapPath,
   renderRecap(record, {
-    models: {
-      ...(plannerProfile ? { planner: plannerProfile.id } : {}),
-      painter: painterProfile.id,
-      critic: criticProfile.id,
-    },
-    costUsd: Number(cost.toFixed(4)),
     ...(error ? { error } : {}),
     lineage: lineage(record, REPO_ROOT),
   }),

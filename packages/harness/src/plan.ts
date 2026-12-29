@@ -32,10 +32,12 @@ export function parsePlan(text: string):
   for (const key of ["focus", "gaze"]) {
     if (errors.some((e) => e.startsWith(`/${key}`))) delete rest[key];
   }
+  // What is wrong with the rest is told along with it, so one more reply can put everything right.
+  const left = planErrors(rest);
   return {
     ok: false,
-    errors,
-    ...(planErrors(rest).length === 0 ? { usable: rest as unknown as Plan } : {}),
+    errors: [...new Set([...errors, ...left])],
+    ...(left.length === 0 ? { usable: rest as unknown as Plan } : {}),
   };
 }
 

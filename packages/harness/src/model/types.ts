@@ -99,7 +99,8 @@ export function addUsage(a: Usage, b: Usage): Usage {
 
 export const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, imageTokens: 0 };
 
-export function costUsd(profile: CapabilityProfile, u: Usage): number {
+/** USD for a usage at a price. Image tokens are not added: providers count them in the input. */
+export function costUsd(profile: Pick<CapabilityProfile, "pricing">, u: Usage): number {
   return (
     (u.inputTokens * profile.pricing.inputPerMTok +
       u.outputTokens * profile.pricing.outputPerMTok) /

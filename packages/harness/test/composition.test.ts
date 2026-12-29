@@ -137,6 +137,39 @@ describe("composition in a session", () => {
     }
   });
 
+  it("is not planned for either when the Critic sees no images", async () => {
+    const reviews = [{ verdict: "revise", note: "Lower" }, { verdict: "approve" }] as const;
+    const c = cassette("plan-with-focus");
+    const systems = async (extra: Partial<SessionConfig>, criticId?: string) => {
+      const [plan] = c.planner ?? [];
+      if (plan === undefined) throw new Error("no plan");
+      const planner = new ScriptedAdapter(profile("scripted"), [plan, ...(c.planner ?? [])]);
+      const answers = [...reviews];
+      const reviewPlan = async () => answers.shift() ?? { verdict: "reject" as const };
+      await run("plan-with-focus", { planner, reviewPlan, ...extra }, criticId);
+      return planner.requests.slice(0, 2).map((r) => r.system);
+    };
+    const plain = [PLANNER_SYSTEM, PLANNER_SYSTEM];
+    expect(await systems({}, "scripted-blind")).toEqual(plain);
+    expect(await systems({ observation: "numeric" })).toEqual(plain);
+    expect(await systems({})).toEqual([PLANNER_COMPOSITION_SYSTEM, PLANNER_COMPOSITION_SYSTEM]);
+  });
+
+  it("tells the Critic about faulty notes and missing answers at once", async () => {
+    const c = cassette("composition-finding");
+    const second = JSON.parse(c.critic[1]?.text ?? "");
+    const { checks: _, ...faulty } = { ...second, composition: { path: [] } };
+    const critic = new ScriptedAdapter(profile("scripted"), [
+      ...c.critic.slice(0, 1),
+      { text: JSON.stringify(faulty) },
+      ...c.critic.slice(1),
+    ]);
+    await run("composition-finding", { critic });
+    const again = critic.requests[2]?.prompt ?? "";
+    expect(again).toContain("/composition/path: must NOT have fewer than 1 items");
+    expect(again).toContain("/checks: answer 'r1' exactly once");
+  });
+
   it("looks closer next time at the place of the first fix that names one", async () => {
     const { record } = await run("composition-finding", { observation: "C" });
     expect(record.iterations[1]?.imagesShown).toContain("focus");
@@ -210,6 +243,7 @@ describe("composition in a session", () => {
     const roomy = await run("composition-put-off-place", { observation: "C" });
     expect(roomy.record.iterations[1]?.imagesShown).toEqual(["thumbnail", "changed", "tones"]);
     expect(roomy.critic.requests[1]?.prompt).toContain('"tones" is the whole picture');
+    expect(roomy.critic.requests[1]?.prompt).toContain("may show only one or two of them");
     // Room for the thumbnail and the tones, but not for the changed region: the tones go too.
     const tight = await run("composition-put-off-place", {
       observation: "C",

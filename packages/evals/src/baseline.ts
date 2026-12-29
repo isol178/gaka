@@ -44,13 +44,16 @@ export function compareToBaseline(suiteId: string, summary: Summary): string[] {
   return out;
 }
 
-export function writeBaseline(suiteId: string, summary: Summary): void {
-  mkdirSync(BASELINE_DIR, { recursive: true });
+/** Writes nothing and returns false when no run of the suite finished: that is not a result. */
+export function writeBaseline(suiteId: string, summary: Summary): boolean {
   const cells = Object.fromEntries(
     Object.entries(summary.cells).filter(([k]) => k.startsWith(`${suiteId}/`)),
   );
+  if (Object.keys(cells).length === 0) return false;
+  mkdirSync(BASELINE_DIR, { recursive: true });
   writeFileSync(
     baselinePath(suiteId),
     `${JSON.stringify({ suite: suiteId, runId: summary.runId, cells }, null, 2)}\n`,
   );
+  return true;
 }

@@ -2,7 +2,7 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     groups:
       dev-tooling:
         dependency-type: development
@@ -11,14 +11,14 @@ updates:
     commit-message: { prefix: chore, include: scope }
   - package-ecosystem: uv
     directory: /observer
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     groups:
       python:
         patterns: ["*"]
     commit-message: { prefix: chore, include: scope }
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     groups:
       actions:
         patterns: ["*"]

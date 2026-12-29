@@ -12,7 +12,7 @@ Gaka の評価は3層に分かれる（理由は [ADR 0002](decisions/0002-three
 pnpm eval:offline                                    # deterministic + replay
 pnpm eval run --suite evals/suites/replay.json       # スイートを指定
 pnpm eval run --tier replay --case retry-then-done-C # ケースを指定
-pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金が発生する）
+pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライブ評価（料金が発生する）
 ```
 
 結果は `evals/results/<runId>/` に出る（git の管理外）。
@@ -20,6 +20,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 - `results.jsonl`: 1ケース（ライブでは1回の実行）につき1行
 - `summary.json`: 合否の集計と、ライブ評価のセルごとの平均
 - `cassettes/<suite>/<case>/<変種>.json`: ライブ評価で各役が返した応答（リプレイ用カセット）
+- `sessions/<suite>/<case>/<変種>/`: ライブ評価の各版の絵と `session.json`
 - `report.md`: 人が読むための表。CI ではジョブサマリーに貼られる
 
 ## スイートの書き方
@@ -33,6 +34,7 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 | `metrics` | deterministic | 観察指標（明度・彩度・エッジ密度など）が範囲内か |
 | `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`budgetUsd` で予算での停止（単価のある `scripted-priced` を役に指定する）、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`maxLayers` と `maxOps` で絵の大きさの上限を付けられる。`expect.changedLayersLast` で最後の反復で描き直したレイヤーを、`expect.finalLayers` で完成した絵のレイヤーの並びを、`expect.painterImagesLast` で描き手に見せた画像を検査できる。`compare` で前の版との比較を有効にし（Critic の応答に、描き直し1回につき2件を足す）、`expect.comparisonLast` で結果を検査できる |
 | `live-session` | live | 描き手と批評役の組 × 観察条件 × 繰り返しの行列を回す |
+| `critic-probe` | live | 構図の問題を入れた絵（または問題のない絵）を実モデルの Critic に1回見せ、`problem` に挙げた観点の指摘が出るかを記録する。絵は描かない |
 
 ### カセット（replay）
 
@@ -56,12 +58,14 @@ pnpm eval:live --max-cost-usd 5                      # ライブ評価（料金�
 
 ## ライブ評価
 
-ライブのスイートは2つある。
+ライブのスイートは4つある。`pnpm eval:live` にスイートを指定しないと、`live-haiku` と `live-mvp` を続けて回す。実験用の `live-composition-*` は、ほかのスイートの予算を使い切らないよう `"onlyWhenNamed": true` を付けてあり、`--suite` で指定したときだけ回る。
 
 | スイート | 中身 |
 |---|---|
 | `live-mvp` | コンセプトの MVP 比較。大小のモデルの組み合わせ（Opus / Haiku / Gemini）× 観察条件 A/B/C |
 | `live-haiku` | 安価なベンチマーク。全役を Claude Haiku 5.5 にし、Planner あり・なし × 観察条件 A/B/C を各3回。採点役は `live-mvp` と比べられるよう Claude Opus 5.5 のまま。1回まるごとで約 1 ドル（`config/models` の単価からの見積もり） |
+| `live-composition-probes` | `evals/probes/` の13枚を Critic に3回ずつ見せる。灯台と舟の絵に4種類の問題を1つずつ入れた8枚、元の2枚、意図して対称・余白・平面にした3枚 |
+| `live-composition-effect` | 4つのお題を、構図の講評なし、構図の講評あり、さらに Planner の要件ありの3通りで描く。人が一対比較する |
 
 ```bash
 pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2   # 安価なベンチマークだけ回す
@@ -70,11 +74,23 @@ pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2   # 安価�
 GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `suite` にスイートの id（例: `live-haiku`）を書くとそのスイートだけ回る。
 
 - `pairs` の各組に `planner` を書くと、その組は Planner 付きで回る。変種名は `planner>painter/critic/条件#回` になる
+- `pairs` の各組に `composition` と `requirements` を書くと、構図の講評と、Planner が決める要件を有効にする。変種名には `+composition`、`+requirements` が付く
+- `critic-probe` の `found` は、指摘の観点が合ったことしか示さない。Critic に絵を見せられなかった実行には付かない（画像非対応ならスキップ、予算に収まらなければエラー）。入れた問題を本当に指しているかは、`fixes` の文を人が読んで確かめる
+- `repeatedFixes` は、続けて同じレイヤーに出た修正指示の数。同じ指摘が繰り返された回数の代わりに使う
 - 各セル（描き手 / 批評役 / 観察条件）で、ループの最終スコアとは別に、`judge` に指定したモデルが最終画像を同じ基準で採点する（`judgeScore`）。ループ内の Critic に自分の結果を採点させると甘くなるため
 - 効率の指標: 反復回数、再試行回数、入出力トークン、画像トークン（観察条件の比較に使う `imageTokens` は Critic の分だけ。描き手の分は `painterImageTokens`）、費用（`config/models` の単価から計算）
 - `--max-cost-usd` を超えると、それ以降の実行は始めずにスキップとして記録する。API キーがない組もスキップになる
 - ライブ評価はゲートしない。`evals/baselines/<suite>.json` との差をレポートに出し、人が判断する
-- 結果を基準として受け入れるときは `pnpm eval:live --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）
+- 結果を基準として受け入れるときは `pnpm eval:live --suite <スイート> --update-baseline` を実行し、ベースラインの変更を PR にする。ベースラインを手で編集してはいけない（Claude Code のフックが Edit/Write と代表的なシェルの書き込みを拒否する。レビューでも確認する）。1回も回らなかったスイートのベースラインは書き換えない
+
+### 人による一対比較
+
+`pairs` の隣り合う組の絵を、観察条件ごとに、どちらの設定かを伏せて左右に並べる。左右と順番はシードから決まる。設定の対応は `pairs-key.json` に分けて書くので、答え終わるまで開かない。どちらかの絵ができなかった問題は飛ばす。
+
+```bash
+pnpm eval:pairs page evals/results/<runId> evals/suites/live-composition-effect.json  # pairs.html を作る
+pnpm eval:pairs tally evals/results/<runId> answers.json                              # ページの回答を集計する
+```
 
 ## コンセプトの主要な問いとの対応
 
@@ -86,6 +102,6 @@ GitHub Actions の `evals-live.yml` を手動で動かすときは、入力 `sui
 
 ## これから足すもの
 
-- 人による一対比較（Elo）の記録
+- 人による一対比較の結果から Elo を計算する
 - お題との類似度スコア
 - 文字組み（第2段階）のレイアウト検査ケース

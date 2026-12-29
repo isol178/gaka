@@ -47,6 +47,12 @@ describe("parsePlan", () => {
     expect(!faulty.ok && faulty.usable).toEqual({ ...PLAN, gaze });
     const broken = parsePlan(JSON.stringify({ ...PLAN, palette: [], focus: "the lake" }));
     expect(broken).not.toHaveProperty("usable");
+    // The schema does not see a repeated id: it must be told in the same reply.
+    const twice = { ...PLAN, layers: [PLAN.layers[0], PLAN.layers[0]], focus: { ...focus, x: 50 } };
+    expect(parsePlan(JSON.stringify(twice))).toEqual({
+      ok: false,
+      errors: ["/focus/x: must be <= 1", "/layers: duplicate layer id 'sky'"],
+    });
   });
 
   it("takes any number of layers and rejects bad colors", () => {
