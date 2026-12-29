@@ -1,7 +1,7 @@
 // The local web server behind gaka watch (roadmap item 2) and the pages to come for gaka serve
 // (docs/plans/web-ui.md). It listens on 127.0.0.1 only and answers only to this computer's names.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -170,12 +170,19 @@ export interface WatchServer {
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const script = await buildWatchScript();
   let port = opts.port;
-  const server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       res.end(body);
     };
+    // The name first, before anything of the request is read.
+    if (!isOwnHost(req.headers.host, port)) return send(403, "text/plain", "forbidden");
+    let path: string;
+    try {
+      path = new URL(req.url ?? "/", "http://localhost").pathname;
+    } catch {
+      return send(400, "text/plain", "bad request");
+    }
     const json = (status: number, value: unknown) =>
       send(status, "application/json; charset=utf-8", JSON.stringify(value));
     const sendFile = (file: string) => {
@@ -183,7 +190,6 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       const ext = file.slice(file.lastIndexOf(".") + 1);
       send(200, TYPES[ext] ?? "application/octet-stream", readFileSync(file));
     };
-    if (!isOwnHost(req.headers.host, port)) return send(403, "text/plain", "forbidden");
     if (path === "/notes" && req.method === "POST") {
       // Only this page may send notes: a JSON body makes a browser ask before a cross-site post,
       // which this server never allows, and an Origin header must name this server.
@@ -252,6 +258,18 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     const dir = opts.runDir ?? newestRun(opts.runsDir);
     if (dir === undefined) return send(404, "text/plain", "not found");
     sendFile(join(dir, name));
+  };
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch (err) {
+      // One bad request or a run folder that changed while it was read must not end the server.
+      process.emitWarning(`gaka: request failed: ${String(err)}`);
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "text/plain", "cache-control": "no-store" });
+        res.end("internal error");
+      }
+    }
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

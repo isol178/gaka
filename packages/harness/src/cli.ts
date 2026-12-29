@@ -212,6 +212,7 @@ if (positionals[0] === "replay") {
   const replayIterations = setup.maxIterations ?? 5;
   console.error(`再生しています。pnpm gaka watch ${replayDir} で見られます`);
   let replayed: SessionRecord;
+  let replayError: string | undefined;
   try {
     replayed = await runSession({
       ...replaySession(setup, turns, loadProfiles(MODEL_PROFILES_DIR), { canvas, delayMs }),
@@ -226,10 +227,14 @@ if (positionals[0] === "replay") {
   } catch (err) {
     if (!(err instanceof SessionError)) throw err;
     replayed = err.record;
+    replayError = err.message;
   }
-  writeFileSync(join(replayDir, "recap.md"), renderRecap(replayed));
+  // Like gaka paint: the reason goes into the recap, and a replay that broke off is a failure.
+  const recap = renderRecap(replayed, replayError !== undefined ? { error: replayError } : {});
+  writeFileSync(join(replayDir, "recap.md"), recap);
+  if (replayError !== undefined) console.error(`gaka replay: ${replayError}`);
   console.log(replayDir);
-  process.exit(0);
+  process.exit(replayError === undefined ? 0 : 1);
 }
 
 if (values.base !== undefined) {

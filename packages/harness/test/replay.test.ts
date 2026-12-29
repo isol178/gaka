@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -52,5 +55,37 @@ describe("replaySession", () => {
     expect(record.status).toBe("done");
     expect(record.iterations.map((it) => it.base ?? null)).toEqual([null, null, 1]);
     expect(record.models?.painter.profile).toBe("scripted");
+  });
+});
+
+describe("gaka replay", () => {
+  it("fails, with the reason in the recap, when the replay breaks off", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gaka-replay-"));
+    try {
+      const cassetteFile = join(dir, "short.json");
+      writeFileSync(cassetteFile, JSON.stringify({ painter: [], critic: [] }));
+      const out = join(dir, "run");
+      const r = spawnSync(
+        join(REPO_ROOT, "node_modules/.bin/tsx"),
+        [
+          join(REPO_ROOT, "packages/harness/src/cli.ts"),
+          "replay",
+          "--cassette",
+          cassetteFile,
+          "--brief",
+          "x",
+          "--interval-ms",
+          "0",
+          "--out",
+          out,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("ran out of turns");
+      expect(readFileSync(join(out, "recap.md"), "utf8")).toContain("ran out of turns");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
