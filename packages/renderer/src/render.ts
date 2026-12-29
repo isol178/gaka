@@ -732,8 +732,51 @@ export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
   ctx.drawImage(sheet.image as never, 0, 0);
 }
 
+/** Paints an op on a sheet of its own and mixes that into the picture once. */
+function paintBlended(
+  ctx: Ctx2D,
+  p: Painting,
+  op: Exclude<Op, TextOp | NoiseOp>,
+  area: Area,
+  rng: Rng,
+): void {
+  const { width, height } = p.canvas;
+  const sheet = newSheet(width, height);
+  paintArea(sheet.ctx, p, { ...op, blend: "normal" }, area, rng);
+  const mix = () => {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = op.blend as GlobalCompositeOperation;
+    ctx.drawImage(sheet.image as never, 0, 0);
+    ctx.restore();
+  };
+  if (ctx.globalCompositeOperation !== "source-atop") {
+    mix();
+    return;
+  }
+  // Inside letters. A blend mode takes the place of "source-atop", which keeps paint in them, and
+  // mixes only in part where they are see-through, at their edges. So the letters are made solid
+  // for the mixing, and their shape is put back afterwards.
+  const letters = ctx.getImageData(0, 0, width, height);
+  const shape = letters.data.filter((_, i) => i % 4 === 3);
+  shape.forEach((alpha, i) => {
+    if (alpha > 0) letters.data[i * 4 + 3] = 255;
+  });
+  ctx.putImageData(letters, 0, 0);
+  mix();
+  const mixed = ctx.getImageData(0, 0, width, height);
+  shape.forEach((alpha, i) => {
+    mixed.data[i * 4 + 3] = alpha;
+  });
+  ctx.putImageData(mixed, 0, 0);
+}
+
 /** Paints one op that is not text over an area. */
 function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area, rng: Rng): void {
+  if (op.op !== "noise" && op.blend !== undefined && op.blend !== "normal") {
+    paintBlended(ctx, p, op, area, rng);
+    return;
+  }
   const { rect } = area;
   ctx.save();
   // Noise and soft edges mask themselves. Scattered shapes may cross the outline.

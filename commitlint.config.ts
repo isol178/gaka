@@ -1,5 +1,7 @@
 export default {
   extends: ["@commitlint/config-conventional"],
+  // Dependabot capitalizes its subjects ("Bump ..."), and no option turns that off.
+  ignores: [(message: string) => /^Signed-off-by: dependabot\[bot\] /m.test(message)],
   rules: {
     "scope-enum": [
       1,

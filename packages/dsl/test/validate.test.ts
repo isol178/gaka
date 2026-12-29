@@ -354,3 +354,21 @@ describe("gradients", () => {
     });
   });
 });
+
+describe("blend", () => {
+  const errorsOf = (op: object) => {
+    const r = validatePainting({
+      version: "0.1",
+      canvas: { width: 64, height: 64, seed: 1 },
+      layers: [{ id: "a", ops: [op] }],
+    });
+    return r.ok ? [] : r.errors;
+  };
+
+  it("is taken by the ops that lay down color, and names the modes there are", () => {
+    expect(errorsOf({ op: "fill", color: "#000000", blend: "multiply" })).toEqual([]);
+    expect(errorsOf({ op: "stroke", palette: ["#000000"], blend: "normal" })).toEqual([]);
+    expect(errorsOf({ op: "noise", strength: 0.1, blend: "screen" })).toHaveLength(1);
+    expect(errorsOf({ op: "fill", color: "#000000", blend: "burn" })[0]).toContain("soft-light");
+  });
+});

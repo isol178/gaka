@@ -33,6 +33,13 @@ export type Color = string;
  */
 export type Feather = number;
 /**
+ * How the op mixes with what is already painted, which keeps showing through. multiply darkens (shadows), screen lightens (light, glow), overlay raises contrast, soft-light tints gently. The op is mixed in once as a whole, so marks of one op that overlap do not add up.
+ *
+ * This interface was referenced by `Painting`'s JSON-Schema
+ * via the `definition` "Blend".
+ */
+export type Blend = "normal" | "multiply" | "screen" | "overlay" | "soft-light";
+/**
  * Name of a region declared in `regions`. Omit to target the whole canvas.
  *
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -149,6 +156,7 @@ export interface FillOp {
   gradient?: Gradient;
   opacity?: number;
   feather?: Feather;
+  blend?: Blend;
 }
 /**
  * Colors that change across the region: along a straight line, or outwards from a center. Before the first stop and past the last one, their colors go on.
@@ -218,6 +226,7 @@ export interface StrokeOp {
   jitter?: number;
   opacity?: number;
   feather?: Feather;
+  blend?: Blend;
 }
 /**
  * Needs either color or gradient.
@@ -235,6 +244,7 @@ export interface GlazeOp {
   gradient?: Gradient;
   opacity: Ratio;
   feather?: Feather;
+  blend?: Blend;
 }
 /**
  * This interface was referenced by `Painting`'s JSON-Schema
@@ -291,6 +301,7 @@ export interface ScatterOp {
   angleJitter?: number;
   opacity?: number;
   feather?: Feather;
+  blend?: Blend;
 }
 /**
  * Words set in a font. Lines are broken to fit the region, which must be a rectangle large enough for the text.
