@@ -7,6 +7,7 @@ export * from "./export-plan.ts";
 export * from "./feedback.ts";
 export * from "./labels.ts";
 export * from "./model/http.ts";
+export * from "./model/mailbox.ts";
 export * from "./model/profiles.ts";
 export * from "./model/recording.ts";
 export * from "./model/scripted.ts";

@@ -87,6 +87,19 @@ describe("examples from runs", () => {
     expect(() => exampleFromRun(another, { ...meta, category: "sky" })).toThrow(ExampleError);
   });
 
+  it("says the cost is unknown, not zero, for a run painted through a workflow", async () => {
+    const run = await finishedRun();
+    const file = join(run, "session.json");
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    record.models.painter.unmetered = true;
+    writeFileSync(file, JSON.stringify(record));
+    const e = exampleFromRun(run, meta);
+    expect(e.unmetered).toBe(true);
+    expect(e).not.toHaveProperty("costUsd");
+    expect(() => parseExample({ ...e, costUsd: 0 }, "lake")).toThrow(/costUsd/);
+    expect(() => parseExample({ ...e, unmetered: undefined }, "lake")).toThrow(/costUsd/);
+  });
+
   it("lists the files it cannot read, with why, and keeps the rest", async () => {
     const dir = tempDir();
     const e = exampleFromRun(await finishedRun(), meta);

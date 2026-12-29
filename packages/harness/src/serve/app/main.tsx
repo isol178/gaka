@@ -522,8 +522,8 @@ function UsageTable({ usage }: { usage: ReturnType<typeof usageByRole> }) {
             <th scope="row">{ROLE_NAMES[u.role]}</th>
             <td>{u.model ?? "記録なし"}</td>
             <td>{u.calls ?? "記録なし"}</td>
-            <td>{u.inputTokens}</td>
-            <td>{u.outputTokens}</td>
+            <td>{u.inputTokens ?? "記録なし"}</td>
+            <td>{u.outputTokens ?? "記録なし"}</td>
             <td>{usd(u.costUsd)}</td>
           </tr>
         ))}
@@ -1180,7 +1180,10 @@ function Examples() {
                 <h2>{e.title}</h2>
                 <p class="meta">
                   {EXAMPLE_CATEGORIES[e.category]}・{e.canvas.width}×{e.canvas.height}・反復{" "}
-                  {e.iterations} 回・費用の目安 {usd(e.costUsd)}
+                  {e.iterations} 回・
+                  {e.unmetered
+                    ? "費用は記録なし（Claude Code のプラン内で描いた）"
+                    : `費用の目安 ${usd(e.costUsd)}`}
                 </p>
                 <p>{e.brief}</p>
                 <p class="meta">
@@ -1241,7 +1244,10 @@ function ExampleStart({ example }: { example: ExampleCard }) {
         />
       </label>
       <p class="meta">
-        ブラウザから描き始める機能はまだないので、次のコマンドを端末で実行してください。作例と同じモデルを使うので、料金がかかります。
+        ブラウザから描き始める機能はまだないので、次のコマンドを端末で実行してください。
+        {example.unmetered
+          ? "描き始めたあと、端末に出る案内のとおりに Claude Code の workflow を起動すると進みます。料金の代わりに、プランの使用量を使います。"
+          : "作例と同じモデルを使うので、料金がかかります。"}
       </p>
       {valid ? (
         <>

@@ -6,7 +6,7 @@ import type { Progress } from "../progress.ts";
 import { iterationImage } from "../recap.ts";
 import { isRunning } from "../rewind.ts";
 import type { ParentRef, SessionRecord } from "../session.ts";
-import { recordCostUsd } from "../usage.ts";
+import { hasUnmetered, recordCostUsd } from "../usage.ts";
 
 /** Files of a run directory a page may read. Anything else is refused. */
 export const RUN_FILE =
@@ -162,10 +162,11 @@ function summarize(
             critic: kept.critic.profile,
           },
     // Records from before the models were kept still have the spend their limits worked out.
-    spentUsd:
-      (ended ? (recordCostUsd(record) ?? record.limits?.spentUsd) : undefined) ??
-      progress?.spentUsd ??
-      null,
+    spentUsd: hasUnmetered(kept)
+      ? null
+      : ((ended ? (recordCostUsd(record) ?? record.limits?.spentUsd) : undefined) ??
+        progress?.spentUsd ??
+        null),
     budgetUsd: (running ? progress?.budgetUsd : record?.limits?.budgetUsd) ?? null,
     image: ended
       ? (finalImage ?? null)

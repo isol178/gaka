@@ -8,7 +8,7 @@ import { type Painting, validatePainting } from "@gaka/dsl";
 import { EXAMPLE_CATEGORIES, type ExampleCategory, type ExampleModels } from "./examples-plan.ts";
 import { REPO_ROOT } from "./paths.ts";
 import type { SessionRecord } from "./session.ts";
-import { recordCostUsd } from "./usage.ts";
+import { hasUnmetered, recordCostUsd } from "./usage.ts";
 
 export { EXAMPLE_CATEGORIES, type ExampleCategory, paintCommand } from "./examples-plan.ts";
 
@@ -25,8 +25,10 @@ export interface Example {
   painting: Painting;
   /** Profile ids per role. */
   models: ExampleModels;
-  /** An estimate at the prices the run recorded, in USD. */
-  costUsd: number;
+  /** An estimate at the prices the run recorded, in USD. Absent only when `unmetered`. */
+  costUsd?: number;
+  /** Painted through a Claude Code workflow, which gives no token counts, so the cost is unknown. */
+  unmetered?: true;
   iterations: number;
   /** The day the run was painted, YYYY-MM-DD. */
   paintedOn: string;
@@ -61,7 +63,9 @@ export function parseExample(value: unknown, id: string): Example {
   if (typeof models?.painter !== "string" || typeof models?.critic !== "string") {
     fail("models に painter と critic がありません");
   }
-  if (typeof v.costUsd !== "number" || !(v.costUsd >= 0)) fail("costUsd がありません");
+  if (v.unmetered === true) {
+    if (v.costUsd !== undefined) fail("unmetered の作例に costUsd は書けません");
+  } else if (typeof v.costUsd !== "number" || !(v.costUsd >= 0)) fail("costUsd がありません");
   if (!Number.isInteger(v.iterations) || (v.iterations as number) < 1)
     fail("iterations がありません");
   return v as unknown as Example;
@@ -105,8 +109,9 @@ export function exampleFromRun(
   if (record.models === undefined) {
     throw new ExampleError("この実行はモデルと単価を記録していないので、費用を出せません");
   }
+  const unmetered = hasUnmetered(record.models);
   const costUsd = recordCostUsd(record);
-  if (costUsd === undefined) throw new ExampleError("この実行の費用を出せません");
+  if (costUsd === undefined && !unmetered) throw new ExampleError("この実行の費用を出せません");
   const { planner, painter, critic } = record.models;
   const example: Example = {
     id: meta.id,
@@ -120,7 +125,7 @@ export function exampleFromRun(
       painter: painter.profile,
       critic: critic.profile,
     },
-    costUsd: Number(costUsd.toFixed(4)),
+    ...(costUsd === undefined ? { unmetered: true } : { costUsd: Number(costUsd.toFixed(4)) }),
     iterations: record.iterations.length,
     paintedOn: paintedOn(runDir),
   };

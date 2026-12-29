@@ -19,8 +19,10 @@ import { type LoadedStart, lineage, loadStart } from "./branch.ts";
 import { EXAMPLE_CATEGORIES, EXAMPLES_DIR, exampleFromRun, writeExample } from "./examples.ts";
 import { exportImage, loadVersion } from "./export.ts";
 import { exportFileName } from "./export-plan.ts";
+import { closeMailbox, openMailbox } from "./model/mailbox.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
+import type { CapabilityProfile } from "./model/types.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
@@ -51,7 +53,7 @@ import {
   type SessionRecord,
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
-import { recordCostUsd } from "./usage.ts";
+import { isUnmetered, type Role, recordCostUsd } from "./usage.ts";
 
 /** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
 const EXPORT_OPTIONS = {
@@ -266,10 +268,8 @@ if (positionals[0] === "example") {
       category: opts.category,
     });
     const path = writeExample(example, opts.dir ?? EXAMPLES_DIR);
-    const cost = example.costUsd.toFixed(4);
-    console.error(
-      `反復 ${example.iterations} 回、費用の目安 $${cost}（${example.models.painter}）`,
-    );
+    const cost = example.costUsd === undefined ? "記録なし" : `$${example.costUsd.toFixed(4)}`;
+    console.error(`反復 ${example.iterations} 回、費用の目安 ${cost}（${example.models.painter}）`);
     console.log(path);
     process.exit(0);
   } catch (err) {
@@ -479,12 +479,6 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
 const budgetUsd = values["budget-usd"] === undefined ? undefined : Number(values["budget-usd"]);
 const targetScore =
   values["target-score"] === undefined ? undefined : Number(values["target-score"]);
-if (values.auto && budgetUsd === undefined) {
-  console.error(
-    "gaka paint --auto needs --budget-usd <USD>, so an unattended run has a spending limit",
-  );
-  process.exit(2);
-}
 if (
   (budgetUsd !== undefined && !(budgetUsd > 0)) ||
   (targetScore !== undefined && !(targetScore >= 0 && targetScore <= 10))
@@ -608,6 +602,21 @@ if (values.planner !== undefined && values["no-planner"]) {
   process.exit(2);
 }
 const plannerProfile = values["no-planner"] ? undefined : get(values.planner ?? values.painter);
+// An unmetered role (a Claude Code workflow answers it) has no spend to hold to a budget; what ends
+// such a run is --iterations.
+const unmetered = [painterProfile, criticProfile, ...(plannerProfile ? [plannerProfile] : [])].map(
+  isUnmetered,
+);
+if (budgetUsd !== undefined && unmetered.some(Boolean)) {
+  console.error("--budget-usd cannot be used with a -workflow profile: its spend is not known");
+  process.exit(2);
+}
+if (values.auto && !unmetered.every(Boolean) && budgetUsd === undefined) {
+  console.error(
+    "gaka paint --auto needs --budget-usd <USD>, so an unattended run has a spending limit",
+  );
+  process.exit(2);
+}
 const outDir =
   values.out ?? join(REPO_ROOT, "runs", new Date().toISOString().replace(/[:.]/g, "-"));
 
@@ -628,9 +637,12 @@ if (style) console.error(`画風メモ: ${style.source}`);
 // Adapters are built first: a missing key or baseUrl fails here, before any call is billed, and
 // configuration errors (which name env vars) never reach the session error printed below.
 // Every reply is kept so the run can be replayed offline (cassette.json); this costs nothing extra.
-const painter = new RecordingAdapter(createAdapter(painterProfile));
-const critic = new RecordingAdapter(createAdapter(criticProfile));
-const planner = plannerProfile ? new RecordingAdapter(createAdapter(plannerProfile)) : undefined;
+const mailboxDir = resolve(outDir, "mailbox");
+const adapterFor = (role: Role, profile: CapabilityProfile) =>
+  new RecordingAdapter(createAdapter(profile, process.env, { dir: mailboxDir, role }));
+const painter = adapterFor("painter", painterProfile);
+const critic = adapterFor("critic", criticProfile);
+const planner = plannerProfile ? adapterFor("planner", plannerProfile) : undefined;
 
 /** Writes the replies so far, so the run can be replayed. */
 function saveCassette(status: string): void {
@@ -650,6 +662,17 @@ function saveCassette(status: string): void {
 // Progress goes to stderr (one line per step) and to latest.png + progress.json in outDir, so the
 // painting can be followed while it is made; stdout keeps only the final JSON.
 mkdirSync(outDir, { recursive: true });
+if (unmetered.some(Boolean)) {
+  try {
+    openMailbox(mailboxDir);
+  } catch (err) {
+    console.error(`gaka paint: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+  // However the run ends, so that the workflow does not wait for another request.
+  process.once("exit", () => closeMailbox(mailboxDir));
+  console.error(`Claude Code で次を実行すると進みます: /gaka-paint ${mailboxDir}`);
+}
 const maxIterations = Number(values.iterations);
 const writeProgress = progressWriter(outDir);
 const onEvent = (event: SessionEvent) => {
@@ -705,7 +728,8 @@ try {
 saveCassette(record.status);
 
 // The record keeps each role's model and price, so the recap and `gaka recap` agree on both.
-const cost = recordCostUsd(record) ?? 0;
+// Unknown, not zero, when a role was unmetered.
+const cost = recordCostUsd(record);
 const recapPath = join(outDir, "recap.md");
 writeFileSync(
   recapPath,
@@ -724,7 +748,7 @@ console.log(
       finalScore: record.finalScore,
       ...(record.finalIteration !== undefined ? { finalIteration: record.finalIteration } : {}),
       usage: record.usage,
-      costUsd: Number(cost.toFixed(4)),
+      costUsd: cost === undefined ? null : Number(cost.toFixed(4)),
       outDir,
       recap: recapPath,
     },

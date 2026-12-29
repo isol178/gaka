@@ -37,6 +37,8 @@ export interface ModelRecord {
   /** The provider's model name. */
   model: string;
   pricing: CapabilityProfile["pricing"];
+  /** The model's tokens never came back, so its usage of 0 and the cost are unknown, not zero. */
+  unmetered?: true;
 }
 
 /** The roles a run was set up with. The Planner is absent when there was none. */
@@ -46,9 +48,24 @@ export interface RunModels {
   critic: ModelRecord;
 }
 
+/** Whether the profile's adapter gets no token counts back. */
+export function isUnmetered(profile: CapabilityProfile): boolean {
+  return profile.adapter === "mailbox";
+}
+
+/** Whether any role of a run was unmetered, so that its spend is unknown. */
+export function hasUnmetered(models: RunModels | undefined): boolean {
+  return models !== undefined && ROLES.some((role) => models[role]?.unmetered === true);
+}
+
 export function modelRecord(profile: CapabilityProfile): ModelRecord {
   const { inputPerMTok, outputPerMTok } = profile.pricing;
-  return { profile: profile.id, model: profile.model, pricing: { inputPerMTok, outputPerMTok } };
+  return {
+    profile: profile.id,
+    model: profile.model,
+    pricing: { inputPerMTok, outputPerMTok },
+    ...(isUnmetered(profile) ? { unmetered: true } : {}),
+  };
 }
 
 /** The usage of the calls added up by role. */
@@ -64,14 +81,14 @@ export function usageOfCalls(calls: readonly CallRecord[]): Record<Role, Usage> 
 
 /**
  * The spend in USD at the prices the run recorded. Undefined for a record from before models were
- * kept, whose prices are not known.
+ * kept, whose prices are not known, and for a run with an unmetered role.
  */
 export function recordCostUsd(record: {
   models?: RunModels;
   usage: Record<Role, Usage>;
 }): number | undefined {
   const { models } = record;
-  if (models === undefined) return undefined;
+  if (models === undefined || hasUnmetered(models)) return undefined;
   return ROLES.reduce((n, role) => {
     const m = models[role];
     return m === undefined ? n : n + costUsd(m, record.usage[role]);

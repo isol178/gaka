@@ -43,8 +43,8 @@ export interface ModelAdapter {
 /** Capability profile (concept section 7.2), loaded from config/models/*.json. */
 export interface CapabilityProfile {
   id: string;
-  /** SDK adapters for providers that ship one; "openai-compatible" is plain HTTP for those that do not. */
-  adapter: "scripted" | "anthropic" | "openai" | "google" | "openai-compatible";
+  /** SDK adapters for providers that ship one; "openai-compatible" is plain HTTP for those that do not; "mailbox" asks through files. */
+  adapter: "scripted" | "anthropic" | "openai" | "google" | "openai-compatible" | "mailbox";
   model: string;
   baseUrl?: string;
   apiKeyEnv?: string;

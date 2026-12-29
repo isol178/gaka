@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import schema from "../../schema/capability-profile.schema.json" with { type: "json" };
 import { OpenAICompatibleAdapter } from "./http.ts";
+import { MailboxAdapter, type MailboxOptions } from "./mailbox.ts";
 import { AnthropicAdapter, GoogleAdapter, OpenAIAdapter } from "./sdk.ts";
 import type { CapabilityProfile, ModelAdapter } from "./types.ts";
 
@@ -26,7 +27,12 @@ export function loadProfiles(dir: string): Map<string, CapabilityProfile> {
   return out;
 }
 
-export function createAdapter(profile: CapabilityProfile, env = process.env): ModelAdapter {
+export function createAdapter(
+  profile: CapabilityProfile,
+  env = process.env,
+  /** Where a "mailbox" profile asks; only a run has such a folder. */
+  mailbox?: MailboxOptions,
+): ModelAdapter {
   switch (profile.adapter) {
     case "openai-compatible":
       return new OpenAICompatibleAdapter(profile, env);
@@ -36,6 +42,13 @@ export function createAdapter(profile: CapabilityProfile, env = process.env): Mo
       return new OpenAIAdapter(profile, { env });
     case "google":
       return new GoogleAdapter(profile, { env });
+    case "mailbox":
+      if (mailbox === undefined) {
+        throw new Error(
+          `profile '${profile.id}' works only in gaka paint, which gives it a folder`,
+        );
+      }
+      return new MailboxAdapter(profile, mailbox);
     case "scripted":
       throw new Error("scripted profiles need a cassette; construct ScriptedAdapter directly");
   }
