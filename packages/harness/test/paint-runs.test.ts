@@ -85,7 +85,7 @@ describe("reading a start request", () => {
     );
     expect(o.out).toBe("/r/new");
     expect(o).not.toHaveProperty("style");
-    expect(o).toMatchObject({ budgetUsd: 0.5, approvePlan: true, compare: false });
+    expect(o).toMatchObject({ budgetUsd: 0.5, approvePlan: true, compare: false, scripts: true });
     expect(refusedWith(() => startOptions(request({ brief: " " }), "/r", "/r/x")).message).toBe(
       "お題を入れてください",
     );

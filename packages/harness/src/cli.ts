@@ -94,6 +94,7 @@ const { values, positionals } = parseArgs({
     "no-compare": { type: "boolean", default: false },
     "no-planner": { type: "boolean", default: false },
     "no-composition": { type: "boolean", default: false },
+    "no-scripts": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
     case: { type: "string" },
     cassette: { type: "string" },
@@ -102,6 +103,7 @@ const { values, positionals } = parseArgs({
     compare: { type: "boolean", default: false },
     composition: { type: "boolean", default: false },
     requirements: { type: "boolean", default: false },
+    scripts: { type: "boolean", default: false },
     ...EXPORT_OPTIONS,
     // gaka example
     id: { type: "string" },
@@ -335,6 +337,7 @@ if (positionals[0] === "replay") {
         compare: { type: "boolean" },
         composition: { type: "boolean" },
         requirements: { type: "boolean" },
+        scripts: { type: "boolean" },
         "budget-usd": { type: "string" },
         "target-score": { type: "string" },
         "max-layers": { type: "string" },
@@ -353,7 +356,7 @@ if (positionals[0] === "replay") {
       throw new Error(
         'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
           "[--condition A|B|C] [--iterations N] [--retries N] [--image-budget N] [--compare] " +
-          "[--composition] [--requirements] [--budget-usd N] [--target-score N] [--max-layers N] " +
+          "[--composition] [--requirements] [--scripts] [--budget-usd N] [--target-score N] [--max-layers N] " +
           "[--max-ops N] [--interval-ms N] [--out dir]",
       );
     }
@@ -375,6 +378,7 @@ if (positionals[0] === "replay") {
       ...(r.compare ? { compare: true } : {}),
       ...(r.composition ? { composition: true } : {}),
       ...(r.requirements ? { requirements: true } : {}),
+      ...(r.scripts ? { scripts: true } : {}),
       ...(Object.keys(limits).length > 0 ? { limits } : {}),
       ...(r.width !== undefined || r.height !== undefined || r.seed !== undefined
         ? {
@@ -458,6 +462,7 @@ if (
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--no-composition]  (skip asking the Critic how the eye moves over the picture)\n" +
+      "       [--no-scripts]  (keep the Painter from computing shapes with JavaScript, run in a sandbox)\n" +
       "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -496,6 +501,7 @@ const options: PaintOptions = {
   noStyle: values["no-style"],
   compare: !values["no-compare"],
   composition: !values["no-composition"],
+  scripts: !values["no-scripts"],
   approvePlan: values["approve-plan"],
 };
 

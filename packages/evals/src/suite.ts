@@ -41,6 +41,7 @@ export type Case =
       chosenVersions?: number[];
       requirements?: boolean;
       composition?: boolean;
+      scripts?: boolean;
       style?: string;
       maxLayers?: number;
       maxOps?: number;
@@ -59,6 +60,7 @@ export type Case =
         imagesShownLast?: string[];
         changedLayersLast?: string[];
         finalLayers?: string[];
+        pastEdges?: string[][];
         painterImagesLast?: string[];
         comparisonLast?: string;
         bases?: (number | null)[];

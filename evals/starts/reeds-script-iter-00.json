@@ -1,0 +1,49 @@
+{
+  "index": 0,
+  "painting": {
+    "version": "0.1",
+    "canvas": {
+      "width": 256,
+      "height": 192,
+      "seed": 42
+    },
+    "layers": [
+      {
+        "id": "water",
+        "ops": [
+          {
+            "op": "fill",
+            "color": "#c9d8e4",
+            "colorTo": "#5f7f96"
+          }
+        ]
+      },
+      {
+        "id": "reeds",
+        "ops": [
+          {
+            "op": "script",
+            "code": [
+              "throw new Error('the lines of a layer left alone are kept, not computed again');"
+            ],
+            "palette": ["#33452c"],
+            "drawn": [
+              [0, 0.4, 0.95, 0.012, 0.45, 0.6, 0.001],
+              [0, 0.5, 0.95, 0.012, 0.53, 0.55, 0.001]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "critique": {
+    "score": 5,
+    "done": false,
+    "fixes": [
+      {
+        "layer": "water",
+        "instruction": "Darken the water near the bottom."
+      }
+    ]
+  }
+}

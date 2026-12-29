@@ -2,6 +2,7 @@
 // Only whole ops count: the reply is cut right after the last op that is fully closed, the open
 // brackets are closed, and each op is checked against the schema before it is shown.
 import { type Layer, type Painting, validatePainting } from "@gaka/dsl";
+import { previewOp } from "./script/painting.ts";
 import { addRegions, arrangeLayers, replaceLayer, replyLayers } from "./session.ts";
 
 interface Frame {
@@ -115,19 +116,21 @@ function validPrefix(
   layers: unknown[],
   canvas: Painting["canvas"],
   regions: Painting["regions"],
+  scripts: boolean,
 ): Layer[] {
   const out: Layer[] = [];
   for (const raw of layers) {
     if (!isObject(raw) || typeof raw.id !== "string" || !Array.isArray(raw.ops)) return out;
     const ops: Layer["ops"] = [];
-    for (const op of raw.ops) {
+    for (const written of raw.ops) {
+      const op = scripts ? previewOp(written) : written;
       const probe = {
         version: "0.1",
         canvas,
         ...(regions !== undefined ? { regions } : {}),
         layers: [{ id: raw.id, ops: [op] }],
       };
-      if (!validatePainting(probe).ok) {
+      if (!validatePainting(probe, { scripts: scripts ? "drawn" : "none" }).ok) {
         if (ops.length > 0) out.push({ id: raw.id, ops });
         return out;
       }
@@ -147,13 +150,15 @@ export function partialPainting(
   text: string,
   canvas: Painting["canvas"],
   current?: Painting,
+  /** Whether the Painter may use the script op. */
+  scripts = false,
 ): PartialPainting | undefined {
   const value = completePartialJson(text);
   if (!isObject(value)) return undefined;
   if (current !== undefined) {
     const base = addRegions(current, value);
     if (!base.ok) return undefined;
-    const layers = validPrefix(replyLayers(value) ?? [], canvas, base.value.regions);
+    const layers = validPrefix(replyLayers(value) ?? [], canvas, base.value.regions, scripts);
     if (layers.length === 0) return undefined;
     return {
       painting: arrangeLayers(layers.reduce(replaceLayer, base.value), value),
@@ -163,7 +168,7 @@ export function partialPainting(
   }
   if (!Array.isArray(value.layers)) return undefined;
   const regions = isObject(value.regions) ? (value.regions as Painting["regions"]) : undefined;
-  const layers = validPrefix(value.layers, canvas, regions);
+  const layers = validPrefix(value.layers, canvas, regions, scripts);
   const ops = layers.reduce((n, l) => n + l.ops.length, 0);
   if (ops === 0) return undefined;
   const painting = {

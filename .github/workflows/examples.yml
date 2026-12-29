@@ -1,0 +1,32 @@
+name: Examples
+
+# Drawing every worked example is slow, so it only runs when it could come out differently, and
+# before a release.
+on:
+  pull_request:
+    paths:
+      - config/examples/**
+      - packages/dsl/schema/**
+      - packages/dsl/src/**
+      - packages/renderer/**
+      - packages/harness/test/examples.test.ts
+      - .github/workflows/examples.yml
+      - .release-please-manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    name: Draw every worked example
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: pnpm test:examples

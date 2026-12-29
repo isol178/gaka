@@ -1,0 +1,21 @@
+{
+  "version": "0.1",
+  "canvas": {
+    "width": 64,
+    "height": 64,
+    "seed": 0
+  },
+  "layers": [
+    {
+      "id": "a",
+      "ops": [
+        {
+          "op": "script",
+          "code": ["return [];"],
+          "palette": ["#000000"],
+          "drawn": [[1, 0, 0, 0.1, 1, 1, 0]]
+        }
+      ]
+    }
+  ]
+}

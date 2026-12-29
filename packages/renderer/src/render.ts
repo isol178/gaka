@@ -8,6 +8,7 @@ import type {
   Painting,
   PolygonRegion,
   ScatterOp,
+  ScriptOp,
   StrokeOp,
   TextOp,
 } from "@gaka/dsl";
@@ -670,6 +671,72 @@ export function placeText(ctx: Ctx2D, p: Painting, op: TextOp): TextLayout {
   return layoutText(op, resolveArea(p, op.region).rect, size, (s) => ctx.measureText(s));
 }
 
+/** Corners of the joint between two pieces of a line; more than needed below a few pixels. */
+const JOINT = 16;
+
+/**
+ * Fills one line of a script op: a band for each piece and a disc where two pieces meet, all wound
+ * the same way in one path, so that they join into one shape without seams or holes in the bends.
+ */
+function taperedLine(ctx: Ctx2D, line: readonly number[], unit: number): void {
+  const at = (i: number) => ({
+    x: (line[i * 3 + 1] ?? 0) * unit,
+    y: (line[i * 3 + 2] ?? 0) * unit,
+    r: ((line[i * 3 + 3] ?? 0) * unit) / 2,
+  });
+  const count = (line.length - 1) / 3;
+  ctx.beginPath();
+  for (let i = 1; i < count; i++) {
+    const a = at(i - 1);
+    const b = at(i);
+    const length = Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
+    if (length > 0) {
+      const nx = (b.y - a.y) / length;
+      const ny = -(b.x - a.x) / length;
+      ctx.moveTo(a.x + nx * a.r, a.y + ny * a.r);
+      ctx.lineTo(b.x + nx * b.r, b.y + ny * b.r);
+      ctx.lineTo(b.x - nx * b.r, b.y - ny * b.r);
+      ctx.lineTo(a.x - nx * a.r, a.y - ny * a.r);
+      ctx.closePath();
+    }
+    if (i === count - 1 || b.r === 0) continue;
+    for (let k = 0; k < JOINT; k++) {
+      const turn = (2 * Math.PI * k) / JOINT;
+      const x = b.x + b.r * Math.cos(turn);
+      const y = b.y + b.r * Math.sin(turn);
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+
+/** Draws what the code of a script op returned. The code itself is never run here (ADR 0008). */
+function scriptLines(ctx: Ctx2D, op: ScriptOp, canvas: Painting["canvas"]): void {
+  const { drawn, palette, opacity = 1 } = op;
+  if (drawn === undefined) throw new Error("a script op has not been run: 'drawn' is missing");
+  const unit = Math.min(canvas.width, canvas.height);
+  const draw = (to: Ctx2D) => {
+    for (const line of drawn) {
+      to.fillStyle = palette[line[0] ?? 0] ?? palette[0];
+      taperedLine(to, line, unit);
+    }
+  };
+  ctx.save();
+  if (opacity === 1) {
+    ctx.globalAlpha = 1;
+    draw(ctx);
+  } else {
+    // On a sheet of its own, so that lines that overlap do not add up.
+    const sheet = newSheet(canvas.width, canvas.height);
+    draw(sheet.ctx);
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(sheet.image as never, 0, 0);
+  }
+  ctx.restore();
+}
+
 /** A blank canvas of the same kind as the one being painted. */
 interface Sheet {
   image: unknown;
@@ -747,7 +814,7 @@ export function drawText(
 function paintBlended(
   ctx: Ctx2D,
   p: Painting,
-  op: Exclude<Op, TextOp | NoiseOp>,
+  op: Exclude<Op, TextOp | NoiseOp | ScriptOp>,
   area: Area,
   rng: Rng,
 ): void {
@@ -783,7 +850,13 @@ function paintBlended(
 }
 
 /** Paints one op that is not text over an area. */
-function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area, rng: Rng): void {
+function paintArea(
+  ctx: Ctx2D,
+  p: Painting,
+  op: Exclude<Op, TextOp | ScriptOp>,
+  area: Area,
+  rng: Rng,
+): void {
   if (op.op !== "noise" && op.blend !== undefined && op.blend !== "normal") {
     paintBlended(ctx, p, op, area, rng);
     return;
@@ -846,6 +919,10 @@ function innerStarts(p: Painting, op: TextOp, seed: number, at: Painting["canvas
 }
 
 function applyOp(ctx: Ctx2D, p: Painting, op: Op, seed: number, own?: Painting["canvas"]): void {
+  if (op.op === "script") {
+    scriptLines(ctx, op, p.canvas);
+    return;
+  }
   const rng = createRng(seed);
   if (op.op !== "text") {
     paintArea(ctx, p, op, resolveArea(p, op.region), rng);

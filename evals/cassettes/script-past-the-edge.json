@@ -1,0 +1,19 @@
+{
+  "description": "Hand-written. A tree computed with a script goes past the top of the canvas; the Critic asks to lower the crown, and the Painter moves the anchor.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"layers\": [{\"id\": \"sky\", \"ops\": [{\"op\": \"fill\", \"color\": \"#cfd6de\"}]}, {\"id\": \"tree\", \"ops\": [{\"op\": \"script\", \"anchors\": {\"foot\": {\"x\": 0.5, \"y\": 0.9}, \"crown\": {\"x\": 0.5, \"y\": 0.05}}, \"code\": [\"const { foot, crown } = anchors, tip = { x: crown.x, y: crown.y - 0.15 };\", \"const trunk = { points: [[foot.x, foot.y, 0.03], [tip.x, tip.y, 0.004]], color: 0 };\", \"const branches = [0.4, 0.6, 0.8].map((t) => {\", \"  const y = foot.y + (tip.y - foot.y) * t, reach = 0.25 * (1 - t);\", \"  return { points: [[foot.x, y, 0.01], [foot.x + reach, y - reach, 0.002]], color: 0 };\", \"});\", \"return [trunk, ...branches];\"], \"palette\": [\"#3a3230\"]}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"tree\", \"ops\": [{\"op\": \"script\", \"anchors\": {\"foot\": {\"x\": 0.5, \"y\": 0.9}, \"crown\": {\"x\": 0.5, \"y\": 0.3}}, \"code\": [\"const { foot, crown } = anchors, tip = { x: crown.x, y: crown.y - 0.15 };\", \"const trunk = { points: [[foot.x, foot.y, 0.03], [tip.x, tip.y, 0.004]], color: 0 };\", \"const branches = [0.4, 0.6, 0.8].map((t) => {\", \"  const y = foot.y + (tip.y - foot.y) * t, reach = 0.25 * (1 - t);\", \"  return { points: [[foot.x, y, 0.01], [foot.x + reach, y - reach, 0.002]], color: 0 };\", \"});\", \"return [trunk, ...branches];\"], \"palette\": [\"#3a3230\"]}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 5, \"done\": false, \"fixes\": [{\"layer\": \"tree\", \"instruction\": \"The crown is cut off at the top edge. Lower the crown by about a quarter of the canvas.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

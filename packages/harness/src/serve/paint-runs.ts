@@ -182,6 +182,7 @@ export function startOptions(
     noStyle: flag("noStyle"),
     compare: !flag("noCompare"),
     composition: !flag("noComposition"),
+    scripts: true,
     // A branch keeps the earlier plan, so there is none to approve.
     approvePlan: from === undefined && !flag("noPlanner") && flag("approvePlan"),
   };

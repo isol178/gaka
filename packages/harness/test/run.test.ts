@@ -29,6 +29,7 @@ const base = (over: Partial<PaintOptions> = {}): PaintOptions => ({
   seed: 42,
   compare: false,
   composition: false,
+  scripts: false,
   out: join(tempDir(), "run"),
   ...over,
 });
@@ -95,6 +96,25 @@ describe("runPaint", () => {
         expect(existsSync(join(setup.outDir, f))).toBe(true);
       }
       expect(existsSync(join(setup.mailboxDir, "closed"))).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  it("offers the script op when asked, and says so for a replay", async () => {
+    const setup = preparePaint(base({ scripts: true, noPlanner: true, iterations: 1 }), {
+      env: {},
+      mailboxPollMs: 5,
+    });
+    const stop = answerFrom(setup.mailboxDir, "script-past-the-edge");
+    try {
+      const { record } = await runPaint(setup);
+      expect(record.scripts).toBe(true);
+      expect(record.iterations[0]?.metrics.scripts).toHaveLength(1);
+      const system = readFileSync(join(setup.mailboxDir, "001", "system.md"), "utf8");
+      expect(system).toContain('"const":"script"');
+      const saved = JSON.parse(readFileSync(join(setup.outDir, "cassette.json"), "utf8"));
+      expect(saved.description).toContain("replay with scripts: true");
     } finally {
       stop();
     }

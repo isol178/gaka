@@ -1,4 +1,4 @@
-import { DSL_SCHEMA, type Painting } from "@gaka/dsl";
+import { type Painting, schemaForModel } from "@gaka/dsl";
 import type { Composition, Fix } from "./critique.ts";
 import type { Box } from "./observe.ts";
 import { PLAN_SCHEMA, type Plan } from "./plan.ts";
@@ -9,6 +9,7 @@ import {
   REQUIREMENTS_SCHEMA,
   type Requirement,
 } from "./requirements.ts";
+import { withoutDrawn } from "./script/painting.ts";
 import type { SizeLimits } from "./session.ts";
 
 // Plain instructions + the schema + one small example: no model-specific prompt tricks (7.1).
@@ -34,7 +35,9 @@ const EXAMPLE = {
   ],
 };
 
-export const PAINTER_SYSTEM = `You are the Painter in a painting harness. You paint by writing JSON in the Gaka DSL.
+const painterSystem = (
+  dsl: object,
+) => `You are the Painter in a painting harness. You paint by writing JSON in the Gaka DSL.
 Reply with exactly one JSON value and nothing else.
 Coordinates and sizes are ratios from 0 to 1. Colors are #rrggbb.
 Write words only with the text op; never draw letters with strokes, fills or polygons. Paint what lies behind
@@ -47,10 +50,14 @@ for many small things whose shape matters, such as leaves, petals or birds, and 
 recognizably; do not place them one by one.
 
 DSL JSON Schema:
-${JSON.stringify(DSL_SCHEMA)}
+${JSON.stringify(dsl)}
 
 Example painting:
 ${JSON.stringify(EXAMPLE)}`;
+
+export const PAINTER_SYSTEM = painterSystem(schemaForModel({ scripts: false }));
+/** For a run whose Painter may compute shapes with the script op. Only the schema differs. */
+export const PAINTER_SCRIPT_SYSTEM = painterSystem(schemaForModel({ scripts: true }));
 
 const SEES_PAINTING = `The attached image is this painting as it looks now. Compare it with the JSON to find which ops cause
 each problem. In the layers you rewrite, also fix flaws you can see that nobody asked about, such as
@@ -143,7 +150,7 @@ ${notes.map((n, i) => `${i + 1}. ${n}`).join("\n")}
 ${critic}Rewrite every layer needed to carry out the person's request.`;
   return `Brief: ${brief}
 ${plan === undefined ? "" : `${planBlock(plan)}\n`}Current painting:
-${JSON.stringify(painting)}
+${JSON.stringify(withoutDrawn(painting))}
 ${seesPainting ? SEES_PAINTING : ""}
 ${ask} Reply with one JSON object, using only the keys you need, in this order:
 {"regions": {<new regions only>}, "remove": [<layer ids>], "order": [<layer ids>], "layers": [<each complete new layer object>]}
@@ -261,6 +268,12 @@ for small text; about 1 means the text is covered), px is the size of the letter
 small to read), and overlaps names other texts it runs into. Every text is
 already known to fit its frame, and small text may look blurred in a thumbnail: rely on these numbers for that.`;
 
+const SCRIPT_METRICS = `
+"scripts" has the lines the Painter computed with code, per op: box is where they all lie, in 0..1 of the canvas from
+the top left, and past counts the lines that go beyond each edge of it. Going past an edge is often meant, as with
+grass that grows from below. Where a shape that should be whole is cut off, or lies away from what it belongs to, ask
+for a fix and say how far to move or shrink it.`;
+
 export function criticPrompt(input: {
   brief: string;
   painting: Painting;
@@ -285,7 +298,7 @@ ${requestsBlock(input.requests ?? [])}Iteration ${input.iteration} of ${input.ma
 ${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it.\n`}Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
-${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}
+${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}${"scripts" in input.metrics ? SCRIPT_METRICS : ""}
 Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.imageLabels.includes("tones") ? TONES_VIEW : ""}${input.plan === undefined ? "" : `${criteriaBlock(input.plan)}${input.composition ? intentBlock(input.plan) : ""}`}${requirementsBlock(input.requirements ?? [])}`;
 }
 

@@ -56,6 +56,8 @@ export interface PaintOptions {
   noStyle?: boolean;
   compare: boolean;
   composition: boolean;
+  /** Offers the Painter the script op (ADR 0008). A branch from a picture with one always does. */
+  scripts: boolean;
   approvePlan?: boolean;
 }
 
@@ -201,7 +203,8 @@ export function preparePaint(
         // A replay without the comparisons would read their replies as critiques.
         `${o.compare ? "; replay with compare: true" : ""}` +
         `${o.composition ? "; replay with composition: true" : ""}` +
-        `${plannerProfile ? "; replay with requirements: true" : ""}.`,
+        `${plannerProfile ? "; replay with requirements: true" : ""}` +
+        `${o.scripts ? "; replay with scripts: true" : ""}.`,
       { ...(planner ? { planner } : {}), painter, critic },
     );
     mkdirSync(outDir, { recursive: true });
@@ -300,6 +303,7 @@ export async function runPaint(setup: PaintSetup, hooks: PaintHooks = {}): Promi
       ...(style ? { style } : {}),
       compare: o.compare,
       composition: o.composition,
+      scripts: o.scripts,
       ...(hooks.reviewPlan ? { reviewPlan: hooks.reviewPlan } : {}),
       ...(hooks.signal ? { signal: hooks.signal } : {}),
     });

@@ -111,6 +111,13 @@ describe("svgLosses", () => {
     );
   });
 
+  it("names see-through script lines, which are painted on a sheet of their own", () => {
+    const tree = fixture("bare-tree-script");
+    const loss = "半透明の線（script）は、画像として埋め込まれます";
+    expect(svgLosses(tree)).toContain(loss);
+    expect(svgLosses(tree, ["background"])).not.toContain(loss);
+  });
+
   it("says that an SVG keeps no blend mode, and which ones the painting uses", () => {
     const lamp = fixture("lamplight-blend");
     const losses = svgLosses(lamp);
