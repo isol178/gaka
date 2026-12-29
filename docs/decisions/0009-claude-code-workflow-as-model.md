@@ -6,7 +6,7 @@ consulted: []
 informed: []
 ---
 
-# 0007. Claude Code の workflow にモデルの応答を書かせ、費用は推定せず「記録なし」とする
+# 0009. Claude Code の workflow にモデルの応答を書かせ、費用は推定せず「記録なし」とする
 
 <!-- 起票シグナル: S1,S4 -->
 
