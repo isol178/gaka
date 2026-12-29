@@ -1,6 +1,6 @@
 // What the atelier and the history pages show, worked out from a run's files (docs/plans/web-ui.md,
 // P2). Plain functions with no DOM, so they can be tested without a browser. Runs in the browser:
-// only type imports and the label modules, which have no runtime imports.
+// only type imports, the label modules and rewind.ts, which have no runtime imports.
 import type { Painting } from "@gaka/dsl";
 import {
   CHECK_LABEL,
@@ -11,6 +11,8 @@ import {
   PHASE_LABEL,
 } from "../../labels.ts";
 import type { Progress } from "../../progress.ts";
+import type { Definition } from "../../requirements.ts";
+import { isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord, SessionRecord } from "../../session.ts";
 import type { CallRecord, Role, RunModels } from "../../usage.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -63,6 +65,34 @@ export function changedLayerIds(before: Painting | undefined, after: Painting): 
 /** The version an iteration was painted from: the one it went back to, or the one before it. */
 const baseIndex = (it: IterationRecord) => it.base ?? it.index - 1;
 
+/** Requirements the Planner set for a version still being painted, from progress.json. */
+export type PendingRequirements = NonNullable<Progress["requirements"]>;
+
+export interface MessageSources {
+  /**
+   * The painting of version 0, which a branched run starts from: the earlier run's version. Null
+   * when the run branched but that painting cannot be read; absent when the run did not branch,
+   * so version 0 is the empty canvas.
+   */
+  origin?: Painting | null;
+  /** The requirements of the version being painted, shown until its iteration file is there. */
+  pending?: PendingRequirements;
+}
+
+function requirementLines(d: Pick<Definition, "findings" | "requirements" | "keep" | "triage">) {
+  return [
+    ...d.requirements.map((r) => `${r.id}: ${r.statement}`),
+    ...d.keep.map((k) => `保つ点: ${k}`),
+    ...d.triage
+      .filter((t) => t.decision !== "adopt")
+      .map((t) => {
+        const f = d.findings.find((x) => x.id === t.finding);
+        const what = t.decision === "defer" ? "後回し" : "見送り";
+        return `${what}: ${f === undefined ? t.finding : findingLine(f)}`;
+      }),
+  ];
+}
+
 /**
  * What the roles handed on, in the order it happened: the plan, then for each version the
  * requirements, the painting and the critique. Only what the harness checked and kept, so every
@@ -71,6 +101,7 @@ const baseIndex = (it: IterationRecord) => it.base ?? it.index - 1;
 export function roleMessages(
   plan: SessionRecord["plan"],
   iterations: IterationRecord[],
+  sources: MessageSources = {},
 ): RoleMessage[] {
   const out: RoleMessage[] = [];
   if (plan !== undefined) {
@@ -97,28 +128,24 @@ export function roleMessages(
         lines:
           "failed" in d
             ? ["要件を出せなかったので、Critic の指示をそのまま Painter に渡した"]
-            : [
-                ...d.requirements.map((r) => `${r.id}: ${r.statement}`),
-                ...d.keep.map((k) => `保つ点: ${k}`),
-                ...d.triage
-                  .filter((t) => t.decision !== "adopt")
-                  .map((t) => {
-                    const f = d.findings.find((x) => x.id === t.finding);
-                    const what = t.decision === "defer" ? "後回し" : "見送り";
-                    return `${what}: ${f === undefined ? t.finding : findingLine(f)}`;
-                  }),
-              ],
+            : requirementLines(d),
       });
     }
-    const before = byIndex.get(baseIndex(it))?.painting;
-    const changed = changedLayerIds(before, it.painting);
+    const base = baseIndex(it);
+    // Version 0 of a branched run is the earlier run's painting, which this run's files lack.
+    const before =
+      base === 0 && sources.origin !== undefined ? sources.origin : byIndex.get(base)?.painting;
+    const drawn =
+      before === null
+        ? "描いたレイヤー: 分岐元との差は不明"
+        : `描いたレイヤー: ${changedLayerIds(before, it.painting).join(", ") || "なし"}`;
     const notes = (it.notes ?? []).flatMap((n) => (n.text === undefined ? [] : [n.text]));
     out.push({
       role: "painter",
       iteration: it.index,
       title: `反復 ${it.index} を描いた`,
       lines: [
-        `描いたレイヤー: ${changed.join(", ") || "なし"}`,
+        drawn,
         ...(it.base !== undefined && it.base !== it.index - 1
           ? [`反復 ${it.base} から描き直した`]
           : []),
@@ -138,10 +165,19 @@ export function roleMessages(
         ...(it.comparison === undefined
           ? []
           : [
-              `前の版との比較: ${COMPARISON_LABEL[it.comparison.verdict]}`,
+              `${isRewound(it) ? versionName(baseIndex(it), "との比較") : "前の版との比較"}: ${COMPARISON_LABEL[it.comparison.verdict]}`,
               ...it.comparison.votes.map((v) => `理由: ${v.reason}`),
             ]),
       ],
+    });
+  }
+  const p = sources.pending;
+  if (p !== undefined && !byIndex.has(p.iteration)) {
+    out.push({
+      role: "planner",
+      iteration: p.iteration,
+      title: `反復 ${p.iteration} の要件`,
+      lines: requirementLines(p),
     });
   }
   return out;
@@ -152,7 +188,8 @@ export interface RoleUsage {
   role: Role;
   /** Profile and model name, or null when the run kept none. */
   model: string | null;
-  calls: number;
+  /** Null for a run that kept only the totals of each role. */
+  calls: number | null;
   inputTokens: number;
   outputTokens: number;
   /** An estimate at the recorded price; null without one. */
@@ -186,10 +223,33 @@ export function usageByRole(calls: CallRecord[], models: RunModels | undefined):
   });
 }
 
-/** The versions of a run, from its record once it has one, and else from its iteration files. */
+/**
+ * The usage of each role for the table: from the calls when the run kept them, and else from the
+ * totals per role that every record has, with no model, count or cost.
+ */
+export function usageOf(detail: RunDetail): RoleUsage[] {
+  const { calls, models } = callsOf(detail);
+  if (calls.length > 0 || models !== undefined) return usageByRole(calls, models);
+  const totals = detail.summary.running ? undefined : detail.record?.usage;
+  if (totals === undefined) return [];
+  return (["planner", "painter", "critic"] as const).flatMap((role) => {
+    const u = totals[role];
+    if (u === undefined || u.inputTokens + u.outputTokens === 0) return [];
+    const { inputTokens, outputTokens } = u;
+    return [{ role, model: null, calls: null, inputTokens, outputTokens, costUsd: null }];
+  });
+}
+
+/**
+ * The versions of a run, from its record once it has one, and else from its iteration files.
+ * While it runs, only the files of the iterations it has finished: a reused folder still holds
+ * those of an earlier run.
+ */
 export function versionsOf(detail: RunDetail, files: IterationRecord[]): IterationRecord[] {
   const kept = detail.record?.iterations ?? [];
-  return kept.length >= files.length ? kept : files;
+  const finished = detail.summary.running ? detail.progress?.scores.length : undefined;
+  const mine = finished === undefined ? files : files.filter((it) => it.index <= finished);
+  return kept.length >= mine.length ? kept : mine;
 }
 
 /** The calls and models of a run: the record's once it ended, and else those so far. */

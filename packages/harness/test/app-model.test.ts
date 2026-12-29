@@ -16,6 +16,7 @@ import {
   roleMessages,
   stateLabel,
   usageByRole,
+  usageOf,
   versionsOf,
 } from "../src/serve/app/model.ts";
 import { CANVAS, cassette, profile } from "./helpers.ts";
@@ -88,7 +89,49 @@ describe("the atelier's roles", () => {
     expect(third[0]?.lines.some((l) => l.startsWith("r2:"))).toBe(true);
     expect(third[1]?.lines).toContain("描いたレイヤー: water");
     expect(third[1]?.lines).toContain("反復 1 から描き直した");
-    expect(third[2]?.lines.some((l) => l.startsWith("前の版との比較:"))).toBe(true);
+    // Iteration 3 was painted from iteration 1, so that is what it was compared with.
+    expect(third[2]?.lines.some((l) => l.startsWith("反復 1 との比較:"))).toBe(true);
+    const second = messages.filter((m) => m.iteration === 2);
+    expect(second.at(-1)?.lines.some((l) => l.startsWith("前の版との比較:"))).toBe(true);
+  });
+
+  it("compares the first version of a branched run with the painting it started from", async () => {
+    const record = await plannedRun();
+    const [first, second] = record.iterations;
+    if (first === undefined || second === undefined) throw new Error("two iterations expected");
+    const branched = { ...second, index: 1, base: 0 };
+    const drawn = (origin?: (typeof first)["painting"] | null) =>
+      roleMessages(undefined, [branched], origin === undefined ? {} : { origin }).find(
+        (m) => m.role === "painter",
+      )?.lines[0];
+    const changed = new Set(
+      second.painting.layers
+        .filter(
+          (l) =>
+            JSON.stringify(l) !== JSON.stringify(first.painting.layers.find((x) => x.id === l.id)),
+        )
+        .map((l) => l.id),
+    );
+    expect(drawn(first.painting)).toBe(`描いたレイヤー: ${[...changed].join(", ") || "なし"}`);
+    expect(drawn(null)).toBe("描いたレイヤー: 分岐元との差は不明");
+    // Without a branch, version 0 is the empty canvas, so every layer was drawn.
+    expect(drawn()).toBe(`描いたレイヤー: ${second.painting.layers.map((l) => l.id).join(", ")}`);
+  });
+
+  it("shows the requirements of the version being painted before its file is there", async () => {
+    const record = await plannedRun();
+    const d = record.iterations[1]?.definition;
+    if (d === undefined || "failed" in d) throw new Error("requirements expected");
+    const pending = { iteration: 2, ...d };
+    const messages = roleMessages(record.plan, record.iterations.slice(0, 1), { pending });
+    expect(messages.at(-1)).toMatchObject({
+      role: "planner",
+      iteration: 2,
+      title: "反復 2 の要件",
+    });
+    // Once iteration 2 is there, its own record says it.
+    const later = roleMessages(record.plan, record.iterations.slice(0, 2), { pending });
+    expect(later.filter((m) => m.title === "反復 2 の要件")).toHaveLength(1);
   });
 
   it("adds up each role's calls and prices them at the recorded price", async () => {
@@ -120,6 +163,31 @@ describe("the atelier's roles", () => {
     const ended: RunDetail = { ...running, summary: summary("a"), record };
     expect(versionsOf(ended, files)).toBe(record.iterations);
     expect(callsOf(ended)).toEqual({ calls: record.calls, models: record.models });
+  });
+
+  it("leaves out the iteration files of an earlier run in the same folder", async () => {
+    const record = await plannedRun();
+    const progress = { scores: [6] } as unknown as RunDetail["progress"];
+    const running: RunDetail = {
+      summary: summary("a", { running: true }),
+      record: null,
+      progress,
+      files: [],
+    };
+    expect(versionsOf(running, record.iterations).map((it) => it.index)).toEqual([1]);
+  });
+
+  it("shows the totals of each role for a record that kept no calls", async () => {
+    const record = await plannedRun();
+    const { calls: _calls, models: _models, ...old } = record;
+    const detail: RunDetail = { summary: summary("old"), record: old, progress: null, files: [] };
+    const rows = usageOf(detail);
+    expect(rows.map((u) => u.role)).toEqual(["planner", "painter", "critic"]);
+    for (const u of rows) {
+      expect(u).toMatchObject({ model: null, calls: null, costUsd: null });
+      expect(u.inputTokens).toBe(record.usage[u.role].inputTokens);
+    }
+    expect(usageOf({ ...detail, record })).toEqual(usageByRole(record.calls ?? [], record.models));
   });
 });
 
