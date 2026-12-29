@@ -3,6 +3,7 @@ export * from "./compare.ts";
 export * from "./critique.ts";
 export * from "./export.ts";
 export * from "./export-plan.ts";
+export * from "./feedback.ts";
 export * from "./labels.ts";
 export * from "./model/http.ts";
 export * from "./model/profiles.ts";

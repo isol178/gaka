@@ -2,6 +2,7 @@
 // P2). Plain functions with no DOM, so they can be tested without a browser. Runs in the browser:
 // only type imports, the label modules and rewind.ts, which have no runtime imports.
 import type { Painting } from "@gaka/dsl";
+import type { Agreement, PreferenceEntry } from "../../feedback.ts";
 import {
   CHECK_LABEL,
   COMPARISON_LABEL,
@@ -12,7 +13,7 @@ import {
 } from "../../labels.ts";
 import type { Progress } from "../../progress.ts";
 import type { Definition } from "../../requirements.ts";
-import { isRewound, versionName } from "../../rewind.ts";
+import { baseOf, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord, SessionRecord } from "../../session.ts";
 import type { CallRecord, Role, RunModels } from "../../usage.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -315,4 +316,57 @@ export function lineageOf(
       .filter((r) => r.parent !== null && folderOf(r.parent.run) === name)
       .map((r) => r.name),
   };
+}
+
+/** Two versions to show a person side by side, unnamed, in the order to show them. */
+export interface BlindPair {
+  left: number;
+  right: number;
+  /** The Critic's comparison of the two, revealed after the person has chosen. */
+  critic?: { picked: number | null; verdict: string };
+}
+
+const pairKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+/**
+ * The next pair a person has not compared yet: first those the Critic compared (a version and the
+ * one it was painted from), so the two can be checked against each other, then any other two.
+ * Only versions this run drew, since only they have a picture here. `coin` picks the order, so the
+ * newer version is not always on one side.
+ */
+export function nextPair(
+  iterations: readonly IterationRecord[],
+  preferences: readonly PreferenceEntry[],
+  coin: () => boolean = () => Math.random() < 0.5,
+): BlindPair | undefined {
+  const done = new Set(preferences.map((p) => pairKey(p.versions[0], p.versions[1])));
+  const drawn = new Set(iterations.map((it) => it.index));
+  const order = (a: number, b: number, critic?: BlindPair["critic"]): BlindPair => ({
+    ...(coin() ? { left: a, right: b } : { left: b, right: a }),
+    ...(critic !== undefined ? { critic } : {}),
+  });
+  for (const it of [...iterations].reverse()) {
+    const base = baseOf(it);
+    const v = it.comparison?.verdict;
+    if (!drawn.has(base) || done.has(pairKey(base, it.index))) continue;
+    if (v !== "better" && v !== "worse") continue;
+    return order(base, it.index, {
+      picked: v === "better" ? it.index : base,
+      verdict: COMPARISON_LABEL[v],
+    });
+  }
+  const ids = [...drawn].sort((a, b) => b - a);
+  for (const a of ids) {
+    for (const b of ids) {
+      if (b < a && !done.has(pairKey(a, b))) return order(b, a);
+    }
+  }
+  return undefined;
+}
+
+/** How often a person agreed with the Critic, always with the count it rests on. */
+export function agreementLine(a: Agreement): string {
+  if (a.total === 0) return "人の好みと Critic の比較を照らし合わせた組は、まだありません";
+  const pct = Math.round((a.agree / a.total) * 100);
+  return `人の好みと Critic の比較が一致: ${a.total} 組のうち ${a.agree} 組（${pct}%）`;
 }

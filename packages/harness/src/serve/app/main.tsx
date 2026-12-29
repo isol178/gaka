@@ -10,12 +10,16 @@ import { canRewind } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
 import type { ExportInfo } from "../export-route.ts";
+import type { FeedbackSummary, RunFeedback } from "../feedback-route.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 import {
   activeRole,
+  agreementLine,
+  type BlindPair,
   filterRuns,
   lineageOf,
   modelsIn,
+  nextPair,
   ROLE_NAMES,
   ROLE_WORK,
   type RoleMessage,
@@ -106,6 +110,7 @@ function App() {
           Gaka
         </a>
         <span class="local">この PC の中だけで動いています</span>
+        <UiFeedbackForm />
       </header>
       <main>
         {route.page === "atelier" && (
@@ -137,6 +142,7 @@ function History() {
   return (
     <section aria-labelledby="history-title">
       <h1 id="history-title">履歴</h1>
+      <AgreementLine />
       <div class="filters">
         <label>
           お題
@@ -432,6 +438,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
         rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
       />
       {painting && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
+      {!s.running && versions.length > 0 && <FeedbackPanel run={run} versions={versions} />}
       {versions.length > 0 && (
         <ExportPanel
           run={run}
@@ -861,6 +868,233 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
           ))}
         </ul>
       )}
+    </details>
+  );
+}
+
+// ---- Feedback (P5) ----
+
+async function postJson(url: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return { ok: true };
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: false, error: error ?? `${res.status}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+const RATING_LABEL = { good: "良い", bad: "悪い" } as const;
+
+function AgreementLine() {
+  const { value } = usePolled<FeedbackSummary>("/api/feedback", () => false);
+  if (value === undefined) return null;
+  return (
+    <p class="meta">
+      {agreementLine(value.agreement)}（評価 {value.ratings} 件、版の好み {value.preferences} 件）
+    </p>
+  );
+}
+
+/** Good or bad, with a word, for the run or a version; and a blind choice between two versions. */
+function FeedbackPanel({ run, versions }: { run: string; versions: IterationRecord[] }) {
+  const url = `/api/runs/${encodeURIComponent(run)}/feedback`;
+  const [data, setData] = useState<RunFeedback | undefined>(undefined);
+  const [target, setTarget] = useState<string>("run");
+  const [note, setNote] = useState("");
+  const [status, setStatus] = useState("");
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let stop = false;
+    getJson<RunFeedback>(url)
+      .then((d) => !stop && setData(d))
+      .catch((err: unknown) => !stop && setStatus(`評価を読めません（${String(err)}）`));
+    return () => {
+      stop = true;
+    };
+  }, [url, round]);
+  const send = async (body: Record<string, unknown>, done: string) => {
+    const r = await postJson(url, body);
+    setStatus(r.ok ? done : `残せませんでした（${r.error}）`);
+    if (r.ok) setRound((n) => n + 1);
+    return r.ok;
+  };
+  const version = target === "run" ? null : Number(target);
+  const current = data?.ratings.find((r) => r.version === version);
+  const rate = async (rating: "good" | "bad") => {
+    if (await send({ kind: "rating", version, rating, note }, "評価を残しました")) setNote("");
+  };
+  const name = (v: number | null) => (v === null ? "この実行" : `反復 ${v}`);
+  return (
+    <section class="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">評価</h2>
+      <p class="meta">
+        どれも任意です。この PC の実行のフォルダに残すだけで、モデルには渡しません。
+      </p>
+      <label>
+        対象
+        <select value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
+          <option value="run">この実行</option>
+          {(data?.versions ?? versions.map((v) => v.index)).map((v) => (
+            <option key={v} value={String(v)}>
+              反復 {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        ひとこと（任意）
+        <input value={note} maxLength={1000} onInput={(e) => setNote(e.currentTarget.value)} />
+      </label>
+      <div class="buttons">
+        <button type="button" onClick={() => rate("good")}>
+          良い
+        </button>
+        <button type="button" onClick={() => rate("bad")}>
+          悪い
+        </button>
+      </div>
+      {current !== undefined && (
+        <p>
+          {name(current.version)}のいまの評価: {RATING_LABEL[current.rating]}
+          {current.note !== undefined ? `（${current.note}）` : ""}{" "}
+          <button
+            type="button"
+            onClick={() => send({ kind: "withdraw", target: current.id }, "評価を取り消しました")}
+          >
+            取り消す
+          </button>
+        </p>
+      )}
+      {data !== undefined && data.skipped > 0 && (
+        <p class="warn">読めない行が {data.skipped} 行あったので、飛ばしました。</p>
+      )}
+      {data !== undefined && (
+        <BlindCompare run={run} versions={versions} data={data} onSend={send} />
+      )}
+      <p aria-live="polite" class="meta">
+        {status}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * Two versions side by side, without their numbers or scores until the person has chosen, so
+ * that neither sways the choice. Then what they were, and what the Critic said of the same two.
+ */
+function BlindCompare(props: {
+  run: string;
+  versions: IterationRecord[];
+  data: RunFeedback;
+  onSend: (body: Record<string, unknown>, done: string) => Promise<boolean>;
+}) {
+  const [pair, setPair] = useState<BlindPair | undefined>(undefined);
+  const [chosen, setChosen] = useState<number | null | undefined>(undefined);
+  const [started, setStarted] = useState(false);
+  const start = () => {
+    setPair(nextPair(props.versions, props.data.preferences));
+    setChosen(undefined);
+    setStarted(true);
+  };
+  if (props.versions.length < 2) return null;
+  if (!started) {
+    return (
+      <div class="blind">
+        <h3>2つの版を比べる</h3>
+        <p class="meta">{agreementLine(props.data.agreement)}</p>
+        <button type="button" onClick={start}>
+          比べ始める
+        </button>
+      </div>
+    );
+  }
+  if (pair === undefined) {
+    return <p class="meta">比べていない組は、もうありません。</p>;
+  }
+  const pick = async (picked: number | null) => {
+    const ok = await props.onSend(
+      { kind: "preference", versions: [pair.left, pair.right], picked },
+      "好みを残しました",
+    );
+    if (ok) setChosen(picked);
+  };
+  const image = (v: number, side: string) => (
+    <img src={fileUrl(props.run, `${iterFile(v)}.png`)} alt={`${side}の版`} />
+  );
+  return (
+    <div class="blind">
+      <h3>どちらが好きですか</h3>
+      <div class="side-by-side">
+        <figure>
+          {image(pair.left, "左")}
+          <figcaption>{chosen === undefined ? "左" : `左: 反復 ${pair.left}`}</figcaption>
+        </figure>
+        <figure>
+          {image(pair.right, "右")}
+          <figcaption>{chosen === undefined ? "右" : `右: 反復 ${pair.right}`}</figcaption>
+        </figure>
+      </div>
+      {chosen === undefined ? (
+        <div class="buttons">
+          <button type="button" onClick={() => pick(pair.left)}>
+            左が好き
+          </button>
+          <button type="button" onClick={() => pick(pair.right)}>
+            右が好き
+          </button>
+          <button type="button" onClick={() => pick(null)}>
+            決められない
+          </button>
+        </div>
+      ) : (
+        <>
+          <p>
+            {pair.critic === undefined
+              ? "この2つは、Critic が直接は比べていません。"
+              : pair.critic.picked === chosen
+                ? `Critic も同じ版を選んでいました（反復 ${pair.critic.picked}、${pair.critic.verdict}）。`
+                : `Critic は反復 ${pair.critic.picked} を選んでいました（${pair.critic.verdict}）。`}
+          </p>
+          <button type="button" onClick={start}>
+            次の組を比べる
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** What a person thinks of these pages, kept apart from the paintings' feedback. */
+function UiFeedbackForm() {
+  const [note, setNote] = useState("");
+  const [status, setStatus] = useState("");
+  const send = async () => {
+    const r = await postJson("/api/ui-feedback", { note, page: location.hash });
+    setStatus(r.ok ? "残しました。ありがとうございます" : `残せませんでした（${r.error}）`);
+    if (r.ok) setNote("");
+  };
+  return (
+    <details class="ui-feedback">
+      <summary>画面への意見</summary>
+      <p class="meta">絵の評価とは分けて、この PC の runs フォルダに残します。</p>
+      <textarea
+        value={note}
+        maxLength={1000}
+        aria-label="画面への意見"
+        onInput={(e) => setNote(e.currentTarget.value)}
+      />
+      <button type="button" disabled={note.trim() === ""} onClick={send}>
+        残す
+      </button>
+      <p aria-live="polite" class="meta">
+        {status}
+      </p>
     </details>
   );
 }
