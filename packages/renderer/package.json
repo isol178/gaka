@@ -9,6 +9,6 @@
   },
   "dependencies": {
     "@gaka/dsl": "workspace:*",
-    "@napi-rs/canvas": "^1.1.1"
+    "@napi-rs/canvas": "^1.2.1"
   }
 }
