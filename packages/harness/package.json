@@ -7,14 +7,14 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@anthropic-ai/vertex-sdk": "^1.2.3",
     "@gaka/dsl": "workspace:*",
     "@gaka/renderer": "workspace:*",
-    "@google/genai": "^3.3.0",
+    "@google/genai": "^3.12.0",
     "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
-    "openai": "^7.57.0",
+    "openai": "^7.82.1",
     "preact": "^11.3.0"
   }
 }

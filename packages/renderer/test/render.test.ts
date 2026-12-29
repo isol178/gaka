@@ -8,6 +8,7 @@ import {
   parsePainting,
   type ScatterOp,
   type StrokeOp,
+  type TextOp,
 } from "@gaka/dsl";
 import { describe, expect, it } from "vitest";
 import { renderPainting } from "../src/node.ts";
@@ -642,5 +643,104 @@ describe("gradients", () => {
     expect(at(2, 40)).toBeLessThan(12);
     expect(Math.abs(at(60, 40) - 127)).toBeLessThan(6);
     expect(at(117, 40)).toBeGreaterThan(245);
+  });
+});
+
+describe("blend modes", () => {
+  const W = 40;
+  const paint = (ops: Layer["ops"], regions: Painting["regions"] = {}) => {
+    const { rgba, pixelHash } = renderPainting({
+      version: "0.1",
+      canvas: { width: W, height: W, seed: 1 },
+      regions,
+      layers: [{ id: "a", ops }],
+    });
+    const at = (x: number, y: number) => [...rgba.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
+    return { at, rgba, pixelHash };
+  };
+  const below: Layer["ops"][number] = { op: "fill", color: "#804020" };
+
+  it.each([
+    // 128 * 128 / 255, 64 * 128 / 255, 32 * 128 / 255
+    ["multiply", [64, 32, 16]],
+    // 255 - (255 - c) * 127 / 255
+    ["screen", [192, 160, 144]],
+  ] as const)("%s mixes with what is below", (blend, expected) => {
+    const { at } = paint([below, { op: "fill", color: "#808080", blend }]);
+    at(20, 20).forEach((v, i) => {
+      expect(Math.abs(v - (expected[i] ?? 0))).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it("keeps opacity, and leaves what is outside the region alone", () => {
+    const { at } = paint(
+      [below, { op: "glaze", region: "r", color: "#000000", opacity: 0.5, blend: "multiply" }],
+      { r: { x: 0, y: 0, w: 0.5, h: 1 } },
+    );
+    expect(Math.abs((at(5, 20)[0] ?? 0) - 64)).toBeLessThanOrEqual(2);
+    expect(at(30, 20)).toEqual([128, 64, 32]);
+  });
+
+  it.each([0, 0.05])("mixes overlapping strokes in once, with feather %f", (feather) => {
+    const strokes: Layer["ops"][number] = {
+      op: "stroke",
+      region: "r",
+      palette: ["#808080"],
+      width: "broad",
+      density: "high",
+      opacity: 1,
+      blend: "multiply",
+      ...(feather ? { feather } : {}),
+    };
+    const { rgba } = paint([{ op: "fill", color: "#ffffff" }, strokes], {
+      r: {
+        points: [
+          { x: 0.1, y: 0.1 },
+          { x: 0.9, y: 0.1 },
+          { x: 0.9, y: 0.9 },
+          { x: 0.1, y: 0.9 },
+        ],
+      },
+    });
+    // Multiplied twice where strokes cross, the darkest pixel would be 64.
+    const darkest = rgba.reduce((m, v, i) => (i % 4 === 3 ? m : Math.min(m, v)), 255);
+    expect(darkest).toBeGreaterThan(125);
+    expect(darkest).toBeLessThan(131);
+  });
+
+  it("treats normal as no blend at all", () => {
+    const op: Layer["ops"][number] = { op: "stroke", palette: ["#808080"] };
+    expect(paint([below, { ...op, blend: "normal" }]).pixelHash).toBe(paint([below, op]).pixelHash);
+  });
+
+  it("keeps blended paint inside letters", () => {
+    const text = (color: string, paintOps: NonNullable<TextOp["paint"]>) =>
+      paint(
+        [
+          { op: "fill", color: "#ffffff" },
+          {
+            op: "text",
+            region: "r",
+            text: "I",
+            font: "heavy",
+            size: 0.8,
+            color,
+            align: "center",
+            valign: "middle",
+            paint: paintOps,
+          },
+        ],
+        { r: { x: 0, y: 0, w: 1, h: 1 } },
+      );
+    // Not a letter set in #404040: how soft its edges are depends on the color of the text.
+    const plain = text("#808080", [{ op: "fill", color: "#404040" }]).rgba;
+    const mixed = text("#808080", [{ op: "fill", color: "#808080", blend: "multiply" }]).rgba;
+    let inked = 0;
+    plain.forEach((v, i) => {
+      if (v < 255) inked++;
+      // The same letter in the mixed color, edges included.
+      expect(Math.abs(v - (mixed[i] ?? 0))).toBeLessThanOrEqual(2);
+    });
+    expect(inked).toBeGreaterThan(50);
   });
 });

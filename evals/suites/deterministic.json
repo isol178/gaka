@@ -58,6 +58,11 @@
       "painting": "packages/dsl/test/fixtures/valid/sunset-gradients.json"
     },
     {
+      "id": "render-deterministic-lamplight-blend",
+      "kind": "render-determinism",
+      "painting": "packages/dsl/test/fixtures/valid/lamplight-blend.json"
+    },
+    {
       "id": "metrics-mountain-morning",
       "kind": "metrics",
       "painting": "packages/dsl/test/fixtures/valid/mountain-morning.json",
