@@ -1448,7 +1448,8 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
       critic,
       ...(planner === "none" ? { noPlanner: true } : planner !== "" ? { planner } : {}),
       iterations: asNumber(iterations),
-      budgetUsd: asNumber(budget),
+      // A workflow's spend is not known, so a limit typed before switching to one is not sent.
+      ...(budgetNeeded ? { budgetUsd: asNumber(budget) } : {}),
       approvePlan,
       width: asNumber(width),
       height: asNumber(height),

@@ -597,11 +597,12 @@ async function reviewPlanOnTerminal(plan: Plan, round: PlanReviewRound): Promise
 // Ctrl+C stops at the next break between steps, keeping what was paid for; a second one stops at
 // once (the run then shows as stopped part way).
 const stop = new AbortController();
-process.on("SIGINT", () => {
+const onInterrupt = () => {
   if (stop.signal.aborted) process.exit(130);
   stop.abort();
   console.error("区切りで止めます。今すぐ止めるには、もう一度 Ctrl+C を押してください");
-});
+};
+process.on("SIGINT", onInterrupt);
 
 // Progress goes to stderr (one line per step) and to latest.png + progress.json in outDir, so the
 // painting can be followed while it is made; stdout keeps only the final JSON.
@@ -650,5 +651,5 @@ console.log(
   ),
 );
 if (error) process.exitCode = 1;
-// The SIGINT handler keeps the process alive; end it now that the run has.
-process.exit(process.exitCode ?? 0);
+// The run has ended: Ctrl+C ends the process as usual again, and nothing keeps it open.
+process.off("SIGINT", onInterrupt);
