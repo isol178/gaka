@@ -1,6 +1,7 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
+//        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
@@ -149,6 +150,16 @@ if (positionals[0] === "note") {
   }
   console.error(`${runDir} に指示を入れました。次の描き直しで使います`);
   process.exit(0);
+}
+
+if (positionals[0] === "serve") {
+  // The history and the atelier of every run under runs/ (docs/plans/web-ui.md).
+  const served = await startWatchServer({
+    runsDir: join(REPO_ROOT, "runs"),
+    port: Number(values.port),
+  });
+  console.error(`${served.url}app/ で履歴とアトリエを開けます（Ctrl+C で終了）`);
+  await new Promise(() => {});
 }
 
 if (positionals[0] === "watch") {

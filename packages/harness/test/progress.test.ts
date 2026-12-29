@@ -148,6 +148,7 @@ describe("progressWriter", () => {
       calls: record.calls,
       spentUsd: 0,
       pid: process.pid,
+      plan: record.plan,
     });
     expect(record.iterations).toHaveLength(2);
     expect(

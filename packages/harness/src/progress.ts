@@ -7,6 +7,7 @@ import type { Painting } from "@gaka/dsl";
 import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
 import type { Composition } from "./critique.ts";
 import type { PersonNote } from "./notes.ts";
+import type { Plan } from "./plan.ts";
 import { iterationImage } from "./recap.ts";
 import type { Check, Definition } from "./requirements.ts";
 import { isRewound, versionName } from "./rewind.ts";
@@ -45,6 +46,8 @@ export interface Progress {
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
   lastIterationImage?: string;
+  /** The Planner's plan, once it has one, so a page can show it before the session ends. */
+  plan?: Plan;
   /** The newest requirements the Planner set, and how they went once the Critic has checked them. */
   requirements?: { iteration: number; checks?: Check[] } & Pick<
     Definition,
@@ -140,6 +143,8 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         }
         break;
       case "planned":
+        state.plan = event.plan;
+        break;
       case "plan_review":
         break;
       case "painting":

@@ -3,7 +3,7 @@
 // render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
 import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
-import { CHECK_LABEL, findingLine } from "../labels.ts";
+import { CHECK_LABEL, findingLine, PHASE_LABEL } from "../labels.ts";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
 import { canRewind, versionName } from "../rewind.ts";
@@ -11,24 +11,6 @@ import { canRewind, versionName } from "../rewind.ts";
 /** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
 const FRAME_MS = 300;
 const POLL_MS = 700;
-
-const PHASE_LABEL: Record<Progress["phase"], string> = {
-  starting: "準備しています",
-  planning: "計画を立てています",
-  defining: "指摘を要件にまとめています",
-  painting: "描いています",
-  critiquing: "Critic が見ています",
-  choosing_final: "完成とする版を端末で尋ねています",
-  done: "完成",
-  max_iterations: "反復の上限で終了",
-  target_score: "目標点に届いて終了",
-  budget: "予算に達する前に終了",
-  declined: "構図の大きな変更を見送って終了",
-  plan_rejected: "計画を却下して終了",
-  invalid_output: "規定を満たす出力が得られず終了",
-  refused: "モデルが応答を拒否して終了",
-  error: "エラーで中断",
-};
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("canvas");

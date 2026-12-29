@@ -1,8 +1,36 @@
 // Words for people that the terminal, the recap and the watch page share. No runtime imports, so
 // the browser bundle stays small.
+import type { Comparison } from "./compare.ts";
 import type { Aspect, Composition } from "./critique.ts";
 import type { Plan } from "./plan.ts";
+import type { Progress } from "./progress.ts";
 import type { Check, Finding } from "./requirements.ts";
+
+export const COMPARISON_LABEL: Record<Comparison["verdict"], string> = {
+  better: "良くなった",
+  worse: "悪くなった",
+  tie: "引き分け",
+  failed: "比較できず",
+};
+
+/** Where a run stands, in words for a page. */
+export const PHASE_LABEL: Record<Progress["phase"], string> = {
+  starting: "準備しています",
+  planning: "計画を立てています",
+  defining: "指摘を要件にまとめています",
+  painting: "描いています",
+  critiquing: "Critic が見ています",
+  choosing_final: "完成とする版を端末で尋ねています",
+  done: "完成",
+  max_iterations: "反復の上限で終了",
+  target_score: "目標点に届いて終了",
+  budget: "予算に達する前に終了",
+  declined: "構図の大きな変更を見送って終了",
+  plan_rejected: "計画を却下して終了",
+  invalid_output: "規定を満たす出力が得られず終了",
+  refused: "モデルが応答を拒否して終了",
+  error: "エラーで中断",
+};
 
 export const CHECK_LABEL: Record<Check["result"], string> = {
   met: "満たした",
