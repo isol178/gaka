@@ -6,7 +6,7 @@ consulted: []
 informed: []
 ---
 
-# 0007. 形の計算だけを、隔離した JavaScript に任せる
+# 0008. 形の計算だけを、隔離した JavaScript に任せる
 
 <!-- 起票シグナル: S1,S2,S4,S5 -->
 

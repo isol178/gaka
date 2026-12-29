@@ -712,7 +712,7 @@ function taperedLine(ctx: Ctx2D, line: readonly number[], unit: number): void {
   ctx.fill();
 }
 
-/** Draws what the code of a script op returned. The code itself is never run here (ADR 0007). */
+/** Draws what the code of a script op returned. The code itself is never run here (ADR 0008). */
 function scriptLines(ctx: Ctx2D, op: ScriptOp, canvas: Painting["canvas"]): void {
   const { drawn, palette, opacity = 1 } = op;
   if (drawn === undefined) throw new Error("a script op has not been run: 'drawn' is missing");
