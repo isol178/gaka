@@ -280,8 +280,20 @@ if (positionals[0] === "serve") {
   const served = await startWatchServer({
     runsDir: join(REPO_ROOT, "runs"),
     port: Number(values.port),
+    paint: true,
   });
   console.error(`${served.url}app/ で履歴とアトリエを開けます（Ctrl+C で終了）`);
+  // A run started from the pages stops at its next break, keeping what was paid for; a second
+  // Ctrl+C ends everything at once.
+  let closing = false;
+  process.on("SIGINT", () => {
+    if (closing) process.exit(130);
+    closing = true;
+    console.error(
+      "画面から始めた実行があれば区切りで止めてから終了します。今すぐ終えるには、もう一度 Ctrl+C を押してください",
+    );
+    void served.close().then(() => process.exit(0));
+  });
   await new Promise(() => {});
 }
 

@@ -782,6 +782,12 @@ async function reviewPlan(
   for (let round = 1; ; round++) {
     const revisionsLeft = Math.max(0, maxRevisions - (round - 1));
     const answer = cleanVerdict(await review(plan, { round, revisionsLeft }));
+    // A stop asked for while the person was reading the plan ends the run before any painting,
+    // whatever they answered, and the answer is not kept.
+    if (cfg.signal?.aborted === true) {
+      record.status = "stopped";
+      return undefined;
+    }
     const entry: PlanReview = {
       round,
       verdict: answer.verdict,
@@ -1276,6 +1282,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         !overBudget()
       ) {
         answered = await askVersion("revise", last);
+        // A stop asked for while the person was deciding comes first.
+        if (stopped()) return false;
         next = settled();
       }
       /** What the last call for this revision cost, to judge whether another one fits. */
@@ -1283,6 +1291,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const fits = (more: number) =>
         budget === undefined || spentUsd(cfg, record.usage) + more <= budget;
       for (;;) {
+        // Asking the Planner again is paid for: not after a stop.
+        if (stopped()) return false;
         const seen = inbox.length;
         if (analyst !== undefined) {
           // Asked again only because a person sent something new; that is paid for too.
@@ -1320,6 +1330,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
           ...(requirements !== undefined ? { requirements } : {}),
         };
         const approved = cfg.approve === undefined ? true : await cfg.approve(change);
+        // A stop asked for while the person was deciding ends the run whatever they answered.
+        if (stopped()) return false;
         if (cfg.approve !== undefined) next = settled();
         // A yes was about something that is no longer next: ask about what is. A no stops the run
         // whichever version was picked.

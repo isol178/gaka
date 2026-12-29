@@ -209,6 +209,23 @@ describe("large composition changes", () => {
     expect(record.decisions?.[0]).toMatchObject({ approved: false, by: "person" });
   });
 
+  it("stop at the break when a stop comes while the person decides", async () => {
+    const stop = new AbortController();
+    const record = await runSession(
+      config(cassetteWithLargeChange(), {
+        signal: stop.signal,
+        approve: async () => {
+          stop.abort();
+          return false;
+        },
+      }),
+    );
+    // Neither declined nor carried on: the stop came first.
+    expect(record.status).toBe("stopped");
+    expect(record.iterations).toHaveLength(1);
+    expect(record.decisions).toBeUndefined();
+  });
+
   it("carry on when the person says yes, and show in the recap", async () => {
     const record = await runSession(
       config(cassetteWithLargeChange(), {

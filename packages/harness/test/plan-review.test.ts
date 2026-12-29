@@ -131,6 +131,33 @@ describe("approving the plan in a session", () => {
     expect(recap).toContain("- 2 版目: 承認");
   });
 
+  it("stops before painting when a stop comes while the plan is being read", async () => {
+    const c = cassette("landscape-planned");
+    const painter = new ScriptedAdapter(profile("scripted"), c.painter);
+    const stop = new AbortController();
+    const record = await runSession({
+      brief: "A quiet mountain lake at dawn",
+      canvas: CANVAS,
+      planner: new ScriptedAdapter(profile("scripted"), c.planner ?? []),
+      painter,
+      critic: new ScriptedAdapter(profile("scripted"), c.critic),
+      maxIterations: 4,
+      maxRetries: 2,
+      observation: "B",
+      imageTokenBudget: 10_000,
+      signal: stop.signal,
+      reviewPlan: async () => {
+        stop.abort();
+        return { verdict: "approve" };
+      },
+    });
+    expect(record.status).toBe("stopped");
+    expect(record.iterations).toEqual([]);
+    expect(painter.requests).toEqual([]);
+    // The answer given after the stop is not kept as the person's decision.
+    expect(record.planReviews).toBeUndefined();
+  });
+
   it("ends without painting when a revision is asked for past the limit", async () => {
     const r = run("landscape-plan-revised", [{ verdict: "revise", note: "darker" }], 0);
     const record = await r.done;

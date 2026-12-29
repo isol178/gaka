@@ -14,6 +14,7 @@ import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
 import { exportInfo, runExport } from "./export-route.ts";
 import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./feedback-route.ts";
+import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
 import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
@@ -282,6 +283,10 @@ export interface WatchOptions {
   port: number;
   /** Where the worked examples of briefs are (P4). Default config/examples. */
   examplesDir?: string;
+  /** Lets the pages start runs (P3). Only gaka serve does; gaka watch follows one. */
+  paint?: boolean;
+  /** The environment runs started from the pages get. Default process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface WatchServer {
@@ -293,6 +298,9 @@ export interface WatchServer {
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
   let port = opts.port;
+  const paints = opts.paint
+    ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
+    : undefined;
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -328,7 +336,8 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       readBody(req, limit)
         .then((text) => handle(JSON.parse(text) as unknown))
         .catch((err: unknown) => {
-          const status = err instanceof FeedbackRefused ? err.status : 400;
+          const status =
+            err instanceof FeedbackRefused || err instanceof PaintRefused ? err.status : 400;
           const message = err instanceof Error ? err.message : String(err);
           if (!res.headersSent)
             send(status, "application/json", JSON.stringify({ error: message }));
@@ -386,6 +395,24 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       if (req.method === "GET") {
         const f = runFeedback(opts.runsDir, name);
         return f === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, f);
+      }
+    }
+    // Runs started from the pages (P3): one at a time, each in a child process.
+    if (paints !== undefined && path.startsWith("/api/paint")) {
+      if (req.method === "GET" && path === "/api/paint") {
+        return json(200, { active: paints.state() ?? null });
+      }
+      if (req.method === "GET" && path === "/api/paint/setup") {
+        return json(200, paintSetupInfo(opts.env ?? process.env));
+      }
+      const act = {
+        "/api/paint": (body: unknown) => json(201, paints.start(body)),
+        "/api/paint/answer": (body: unknown) => json(200, paints.answer(body)),
+        "/api/paint/stop": (body: unknown) => json(200, paints.stop(body)),
+      }[path];
+      if (req.method === "POST" && act !== undefined) {
+        if (!fromThesePages()) return send(403, "text/plain", "forbidden");
+        return withBody(16 * 1024, act);
       }
     }
     if (path === "/api/ui-feedback" && req.method === "POST") {
@@ -500,6 +527,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
   return {
     url: `http://${HOST}:${port}/`,
     server,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    // A run started from the pages stops at its next break when the server ends.
+    close: async () => {
+      await Promise.all([
+        paints?.close(),
+        new Promise<void>((resolve) => server.close(() => resolve())),
+      ]);
+    },
   };
 }
