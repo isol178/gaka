@@ -1,6 +1,7 @@
 name: Pages
 
-# Publishes the browser gallery (the reference renderer drawing the sample paintings).
+# Draws the paintings in config/examples from their DSL and publishes them as a gallery. The images
+# go straight to Pages and are never committed. The README shows sheet.webp from there.
 # Opt in: enable Pages with source "GitHub Actions" and set repository variable PAGES_ENABLED=true.
 on:
   push:
@@ -20,6 +21,7 @@ jobs:
   deploy:
     if: vars.PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

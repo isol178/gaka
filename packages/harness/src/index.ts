@@ -5,6 +5,7 @@ export * from "./examples.ts";
 export * from "./export.ts";
 export * from "./export-plan.ts";
 export * from "./feedback.ts";
+export * from "./gallery.ts";
 export * from "./labels.ts";
 export * from "./model/http.ts";
 export * from "./model/mailbox.ts";
