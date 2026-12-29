@@ -1,0 +1,375 @@
+{
+  "version": "0.1",
+  "canvas": {
+    "width": 640,
+    "height": 480,
+    "seed": 21
+  },
+  "regions": {
+    "wall": {
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 0.64
+    },
+    "table": {
+      "x": 0,
+      "y": 0.62,
+      "w": 1,
+      "h": 0.38
+    },
+    "shade": {
+      "points": [
+        {
+          "x": 0.2,
+          "y": 0.16
+        },
+        {
+          "x": 0.36,
+          "y": 0.16
+        },
+        {
+          "x": 0.42,
+          "y": 0.34
+        },
+        {
+          "x": 0.14,
+          "y": 0.34
+        }
+      ]
+    },
+    "stand": {
+      "x": 0.27,
+      "y": 0.34,
+      "w": 0.02,
+      "h": 0.36
+    },
+    "foot": {
+      "cx": 0.28,
+      "cy": 0.71,
+      "rx": 0.1,
+      "ry": 0.022
+    },
+    "pear": {
+      "points": [
+        {
+          "x": 0.6,
+          "y": 0.42
+        },
+        {
+          "x": 0.63,
+          "y": 0.425
+        },
+        {
+          "x": 0.65,
+          "y": 0.51
+        },
+        {
+          "x": 0.7,
+          "y": 0.61
+        },
+        {
+          "x": 0.685,
+          "y": 0.71
+        },
+        {
+          "x": 0.62,
+          "y": 0.75
+        },
+        {
+          "x": 0.55,
+          "y": 0.72
+        },
+        {
+          "x": 0.53,
+          "y": 0.62
+        },
+        {
+          "x": 0.575,
+          "y": 0.52
+        },
+        {
+          "x": 0.585,
+          "y": 0.435
+        }
+      ],
+      "smooth": 1
+    },
+    "stem": {
+      "points": [
+        {
+          "x": 0.602,
+          "y": 0.43
+        },
+        {
+          "x": 0.608,
+          "y": 0.37
+        },
+        {
+          "x": 0.63,
+          "y": 0.335
+        },
+        {
+          "x": 0.64,
+          "y": 0.345
+        },
+        {
+          "x": 0.622,
+          "y": 0.375
+        },
+        {
+          "x": 0.617,
+          "y": 0.43
+        }
+      ],
+      "smooth": 0.6
+    },
+    "pearDark": {
+      "points": [
+        {
+          "x": 0.628,
+          "y": 0.43
+        },
+        {
+          "x": 0.65,
+          "y": 0.51
+        },
+        {
+          "x": 0.698,
+          "y": 0.61
+        },
+        {
+          "x": 0.683,
+          "y": 0.708
+        },
+        {
+          "x": 0.62,
+          "y": 0.748
+        },
+        {
+          "x": 0.655,
+          "y": 0.68
+        },
+        {
+          "x": 0.655,
+          "y": 0.6
+        },
+        {
+          "x": 0.63,
+          "y": 0.52
+        }
+      ],
+      "smooth": 1
+    },
+    "cast": {
+      "points": [
+        {
+          "x": 0.6,
+          "y": 0.725
+        },
+        {
+          "x": 0.72,
+          "y": 0.7
+        },
+        {
+          "x": 0.95,
+          "y": 0.745
+        },
+        {
+          "x": 0.96,
+          "y": 0.78
+        },
+        {
+          "x": 0.75,
+          "y": 0.785
+        },
+        {
+          "x": 0.6,
+          "y": 0.765
+        }
+      ],
+      "smooth": 1
+    },
+    "lampCast": {
+      "cx": 0.3,
+      "cy": 0.725,
+      "rx": 0.15,
+      "ry": 0.025
+    }
+  },
+  "layers": [
+    {
+      "id": "wall",
+      "ops": [
+        {
+          "op": "fill",
+          "region": "wall",
+          "color": "#5d6f78"
+        },
+        {
+          "op": "stroke",
+          "region": "wall",
+          "palette": ["#6f838a", "#4f6069", "#7b8a86", "#5a6470"],
+          "dir": "diagonal",
+          "length": "medium",
+          "width": "broad",
+          "density": "medium",
+          "jitter": 0.35,
+          "opacity": 0.55
+        }
+      ]
+    },
+    {
+      "id": "table",
+      "ops": [
+        {
+          "op": "fill",
+          "region": "table",
+          "color": "#8a5a3c"
+        },
+        {
+          "op": "stroke",
+          "region": "table",
+          "palette": ["#a06b46", "#74482e", "#b07c52", "#6b4129"],
+          "length": "long",
+          "width": "medium",
+          "density": "high",
+          "opacity": 0.6
+        }
+      ]
+    },
+    {
+      "id": "things",
+      "ops": [
+        {
+          "op": "fill",
+          "region": "shade",
+          "color": "#d9b77a"
+        },
+        {
+          "op": "stroke",
+          "region": "shade",
+          "palette": ["#e8cb90", "#c9a263"],
+          "dir": "vertical",
+          "width": "fine",
+          "density": "high",
+          "opacity": 0.6
+        },
+        {
+          "op": "fill",
+          "region": "stand",
+          "color": "#4a3526"
+        },
+        {
+          "op": "fill",
+          "region": "foot",
+          "color": "#4a3526"
+        },
+        {
+          "op": "fill",
+          "region": "stem",
+          "color": "#4d3521"
+        },
+        {
+          "op": "fill",
+          "region": "pear",
+          "color": "#b5ab3f"
+        },
+        {
+          "op": "stroke",
+          "region": "pear",
+          "palette": ["#d2c558", "#96953a", "#c4a83c", "#7f8a3a", "#dcc97a"],
+          "dir": "outline",
+          "length": "short",
+          "width": "medium",
+          "density": "high",
+          "jitter": 0.2,
+          "opacity": 0.7
+        }
+      ]
+    },
+    {
+      "id": "light",
+      "ops": [
+        {
+          "op": "fill",
+          "region": "cast",
+          "color": "#5a4a78",
+          "blend": "multiply",
+          "opacity": 0.85,
+          "feather": 0.025
+        },
+        {
+          "op": "fill",
+          "region": "lampCast",
+          "color": "#5a4a78",
+          "blend": "multiply",
+          "opacity": 0.7,
+          "feather": 0.02
+        },
+        {
+          "op": "fill",
+          "region": "pearDark",
+          "color": "#6a6a9a",
+          "blend": "multiply",
+          "opacity": 0.8,
+          "feather": 0.03
+        },
+        {
+          "op": "glaze",
+          "opacity": 0.9,
+          "blend": "multiply",
+          "gradient": {
+            "type": "radial",
+            "cx": 0.28,
+            "cy": 0.36,
+            "rx": 1.05,
+            "ry": 0.9,
+            "stops": [
+              {
+                "at": 0,
+                "color": "#ffffff"
+              },
+              {
+                "at": 0.35,
+                "color": "#e8dcd8"
+              },
+              {
+                "at": 1,
+                "color": "#4a4a78"
+              }
+            ]
+          }
+        },
+        {
+          "op": "glaze",
+          "opacity": 0.8,
+          "blend": "screen",
+          "gradient": {
+            "type": "radial",
+            "cx": 0.28,
+            "cy": 0.33,
+            "rx": 0.6,
+            "ry": 0.55,
+            "stops": [
+              {
+                "at": 0,
+                "color": "#ffc45e"
+              },
+              {
+                "at": 0.3,
+                "color": "#a8611f",
+                "opacity": 0.7
+              },
+              {
+                "at": 1,
+                "color": "#3a1a00",
+                "opacity": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
