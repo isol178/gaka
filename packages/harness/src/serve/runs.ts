@@ -68,12 +68,20 @@ export function findRun(runsDir: string, name: string): string | undefined {
   return match === undefined ? undefined : join(runsDir, match.name);
 }
 
-function updatedAt(dir: string): Date {
+/**
+ * When a run last changed, by its record files. The folder's own time only when it has none:
+ * it also changes when something else is put in it, such as an export.
+ */
+export function runTime(dir: string): number {
   const times = ["progress.json", "session.json"]
     .map((f) => join(dir, f))
     .filter((f) => existsSync(f))
     .map((f) => statSync(f).mtimeMs);
-  return new Date(Math.max(statSync(dir).mtimeMs, ...times));
+  return times.length > 0 ? Math.max(...times) : statSync(dir).mtimeMs;
+}
+
+function updatedAt(dir: string): Date {
+  return new Date(runTime(dir));
 }
 
 /** A session.json that has the parts the pages read; anything else counts as no record. */

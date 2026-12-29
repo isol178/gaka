@@ -10,7 +10,8 @@ import { fontPath } from "@gaka/renderer/node";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
-import { findRun, isAbandoned, listRuns, RUN_FILE, readRun } from "./runs.ts";
+import { exportInfo, runExport } from "./export-route.ts";
+import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -136,7 +137,7 @@ const APP_HTML = `<!doctype html>
   img.large, .picture img { max-width: 100%; height: auto; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "picture roles" "versions roles" "note roles"; }
+    grid-template-areas: "status status" "picture roles" "versions roles" "note roles" "export roles"; }
   .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
   .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
   .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -165,8 +166,18 @@ const APP_HTML = `<!doctype html>
   .version img { width: 140px; height: auto; }
   .note { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
   .note input { min-width: 18rem; }
+  .export { grid-area: export; background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: .5rem .75rem; }
+  .export summary { cursor: pointer; font-weight: 600; }
+  .export fieldset { border: 1px solid var(--line); margin: .5rem 0; display: flex; flex-wrap: wrap;
+    gap: .5rem 1rem; align-items: center; }
+  .export .warn { color: #8a3b14; }
+  .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
+  .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+  .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
+    border-radius: 4px; text-decoration: none; }
   @media (max-width: 900px) {
-    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note"; }
+    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note" "export"; }
     .side-by-side { grid-template-columns: 1fr; }
   }
 </style>
@@ -235,8 +246,7 @@ export function newestRun(runsDir: string): string | undefined {
     const dir = join(runsDir, name);
     const st = statSync(dir);
     if (!st.isDirectory()) continue;
-    const progress = join(dir, "progress.json");
-    const mtime = existsSync(progress) ? statSync(progress).mtimeMs : st.mtimeMs;
+    const mtime = runTime(dir);
     if (best === undefined || mtime > best.mtime) best = { dir, mtime };
   }
   return best?.dir;
@@ -336,6 +346,45 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
     if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
     if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
+    const exportRoute =
+      /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview)$/.exec(path);
+    if (exportRoute !== null) {
+      const [, name = "", number = "", what] = exportRoute;
+      const dir = findRun(opts.runsDir, segment(name));
+      if (dir === undefined) return json(404, { error: "実行が見つかりません" });
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+      if (what === "export-info") {
+        try {
+          return json(200, exportInfo(dir, Number(number), query.getAll("omit")));
+        } catch (err) {
+          return json(404, { error: message(err) });
+        }
+      }
+      const preview = what === "preview";
+      // A page that moved on (another version, other settings) closes the request: stop drawing.
+      const stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) stop.abort();
+      });
+      runExport(dir, Number(number), query, preview, stop.signal)
+        .then((file) => {
+          res.writeHead(200, {
+            "content-type": file.type,
+            "cache-control": "no-store",
+            ...(preview
+              ? {}
+              : {
+                  "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+                }),
+          });
+          res.end(file.data);
+        })
+        .catch((err: unknown) => {
+          if (!res.headersSent && !stop.signal.aborted) json(400, { error: message(err) });
+        });
+      return;
+    }
     if (path.startsWith("/api/runs/")) {
       const run = readRun(opts.runsDir, segment(path.slice("/api/runs/".length)));
       return run === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, run);

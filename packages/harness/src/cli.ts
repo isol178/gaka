@@ -2,6 +2,8 @@
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
 //        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
+//        pnpm gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W
+//          | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
@@ -9,10 +11,13 @@
 //        pnpm gaka replay --case <id> | --cassette <file> --brief "..."   (a slow replay, for the
 //          local pages; no model is called)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
+import { exportImage, loadVersion } from "./export.ts";
+import { exportFileName } from "./export-plan.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
@@ -46,6 +51,19 @@ import {
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { recordCostUsd } from "./usage.ts";
+
+/** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
+const EXPORT_OPTIONS = {
+  version: { type: "string" },
+  format: { type: "string" },
+  scale: { type: "string" },
+  quality: { type: "string" },
+  transparent: { type: "boolean" },
+  omit: { type: "string", multiple: true },
+  json: { type: "boolean" },
+  /** For the pages' preview: the long side of the picture, made small after it is drawn. */
+  fit: { type: "string" },
+} as const;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -84,6 +102,7 @@ const { values, positionals } = parseArgs({
     compare: { type: "boolean", default: false },
     composition: { type: "boolean", default: false },
     requirements: { type: "boolean", default: false },
+    ...EXPORT_OPTIONS,
   },
 });
 
@@ -150,6 +169,69 @@ if (positionals[0] === "note") {
   }
   console.error(`${runDir} に指示を入れました。次の描き直しで使います`);
   process.exit(0);
+}
+
+if (positionals[0] === "export") {
+  // A version of a run, drawn again as PNG, JPEG or SVG (docs/plans/web-ui.md, P7).
+  const { values: opts } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ...EXPORT_OPTIONS,
+      width: { type: "string" },
+      height: { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  const runDir = positionals[1];
+  if (runDir === undefined) {
+    console.error(
+      "usage: gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]",
+    );
+    process.exit(2);
+  }
+  const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+  try {
+    const { version, painting } = loadVersion(runDir, num(opts.version));
+    const format = (opts.format ?? "png") as ImageFormat;
+    const scale = num(opts.scale);
+    const width = num(opts.width);
+    const height = num(opts.height);
+    const quality = num(opts.quality);
+    const result = exportImage(painting, {
+      format,
+      ...(scale !== undefined ? { scale } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+      ...(opts.transparent ? { transparent: true } : {}),
+      ...(opts.omit !== undefined ? { omit: opts.omit } : {}),
+    });
+    const name = exportFileName(basename(resolve(runDir)), version, result, format, {
+      transparent: opts.transparent === true,
+      ...(opts.transparent && opts.omit !== undefined ? { omit: opts.omit } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+    });
+    // --fit is for the pages' preview: drawn at the size asked for, then made small, so it shows
+    // what that size looks like (noise is one pixel at any size).
+    const fit = num(opts.fit);
+    const data = fit === undefined ? result.data : await shrinkImage(result.data, fit);
+    const out = opts.out ?? join(runDir, "exports", name);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, data);
+    for (const w of result.warnings) console.error(`注意: ${w}`);
+    // --json is for the local pages, which run this as a child process.
+    const done = {
+      file: out,
+      name,
+      format: fit === undefined ? format : "png",
+      warnings: result.warnings,
+    };
+    console.log(opts.json ? JSON.stringify(done) : out);
+    process.exit(0);
+  } catch (err) {
+    console.error(`gaka export: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
 }
 
 if (positionals[0] === "serve") {
