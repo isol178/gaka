@@ -10,7 +10,7 @@ import { fontPath } from "@gaka/renderer/node";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
-import { findRun, isAbandoned, listRuns, RUN_FILE, readRun } from "./runs.ts";
+import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -147,8 +147,7 @@ export function newestRun(runsDir: string): string | undefined {
     const dir = join(runsDir, name);
     const st = statSync(dir);
     if (!st.isDirectory()) continue;
-    const progress = join(dir, "progress.json");
-    const mtime = existsSync(progress) ? statSync(progress).mtimeMs : st.mtimeMs;
+    const mtime = runTime(dir);
     if (best === undefined || mtime > best.mtime) best = { dir, mtime };
   }
   return best?.dir;

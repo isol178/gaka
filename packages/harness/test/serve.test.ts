@@ -23,6 +23,7 @@ import {
   type RunSummary,
   readRun,
   runSession,
+  runTime,
   ScriptedAdapter,
   STALE_PROGRESS_MS,
   startWatchServer,
@@ -85,6 +86,24 @@ describe("newestRun", () => {
     );
     expect(newestRun(runs)).toBe(older);
     expect(newestRun(join(runs, "missing"))).toBeUndefined();
+  });
+
+  it("goes by the record files, not by the folder, which an export also changes", () => {
+    const runs = tempDir();
+    const old = join(runs, "old");
+    const recent = join(runs, "recent");
+    for (const [dir, at] of [
+      [old, 1_000_000_000_000],
+      [recent, 1_500_000_000_000],
+    ] as const) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "session.json"), "{}");
+      utimesSync(join(dir, "session.json"), new Date(at), new Date(at));
+    }
+    // Exporting from the old run makes its folder the newest one.
+    mkdirSync(join(old, "exports"));
+    expect(newestRun(runs)).toBe(recent);
+    expect(runTime(old)).toBe(1_000_000_000_000);
   });
 });
 

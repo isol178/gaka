@@ -7,7 +7,9 @@ export const MAX_PLAN_REVISIONS = 3;
 
 /** A person's answer to a plan shown before painting (roadmap item 7, 計画の承認). */
 export type PlanVerdict =
-  { verdict: "approve" } | { verdict: "reject" } | { verdict: "revise"; note: string };
+  | { verdict: "approve" }
+  | { verdict: "reject" }
+  | { verdict: "revise"; note: string };
 
 /** What the person is told when the plan is shown. */
 export interface PlanReviewRound {
