@@ -109,7 +109,7 @@ const ENTRIES: Entry[] = [
     id: "paint-scripts",
     role: "painter",
     title: "形を JavaScript で計算できるとき",
-    when: "--scripts を付けたとき、または --from の絵に script 命令があるとき。Painter のシステムプロンプトのスキーマに script が加わる",
+    when: "既定。ほかの Painter の項目は --no-scripts を付けたときのもので、違いは、システムプロンプトのスキーマに script が加わることだけ",
     source: ["PAINTER_SCRIPT_SYSTEM"],
     caseId: "script-error-goes-back-with-its-line",
     has: "Choose the layers yourself",

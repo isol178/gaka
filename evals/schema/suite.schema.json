@@ -141,7 +141,7 @@
         },
         "scripts": {
           "type": "boolean",
-          "description": "Let the Painter use the script op, like gaka paint --scripts. Off when omitted, unless from has such an op."
+          "description": "Let the Painter use the script op, like gaka paint. Off when omitted, unless from has such an op."
         },
         "chosenVersions": {
           "type": "array",
