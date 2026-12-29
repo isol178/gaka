@@ -1,0 +1,22 @@
+{
+  "description": "Hand-written. The first painting has a script that uses a name it never set; the Painter corrects it, then rewrites only the water, so the reeds keep their lines.",
+  "painter": [
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"color\": \"#c9d8e4\", \"colorTo\": \"#5f7f96\"}]}, {\"id\": \"reeds\", \"ops\": [{\"op\": \"script\", \"anchors\": {\"bed\": {\"x\": 0.2, \"y\": 0.95}}, \"code\": [\"return Array.from({ length: 12 }, (_, i) => {\", \"  const lean = sway * noise(i, 0);\", \"  const x = anchors.bed.x + 0.03 * i, h = 0.3 + 0.2 * random();\", \"  return { points: [[x, anchors.bed.y, 0.012], [x + lean, anchors.bed.y - h, 0.001]], color: i % 2 };\", \"});\"], \"palette\": [\"#33452c\", \"#55683a\"]}]}]}"
+    },
+    {
+      "text": "{\"version\": \"0.1\", \"canvas\": {\"width\": 256, \"height\": 192, \"seed\": 42}, \"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"color\": \"#c9d8e4\", \"colorTo\": \"#5f7f96\"}]}, {\"id\": \"reeds\", \"ops\": [{\"op\": \"script\", \"anchors\": {\"bed\": {\"x\": 0.2, \"y\": 0.95}}, \"code\": [\"return Array.from({ length: 12 }, (_, i) => {\", \"  const lean = 0.1 * noise(i, 0);\", \"  const x = anchors.bed.x + 0.03 * i, h = 0.3 + 0.2 * random();\", \"  return { points: [[x, anchors.bed.y, 0.012], [x + lean, anchors.bed.y - h, 0.001]], color: i % 2 };\", \"});\"], \"palette\": [\"#33452c\", \"#55683a\"]}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"color\": \"#b7c9d8\", \"colorTo\": \"#3f5f78\"}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 6, \"done\": false, \"fixes\": [{\"layer\": \"water\", \"instruction\": \"Darken the water near the bottom.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}

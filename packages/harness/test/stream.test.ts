@@ -53,6 +53,32 @@ describe("completePartialJson", () => {
   });
 });
 
+describe("partialPainting with scripts", () => {
+  const fill = { op: "fill", color: "#112233" };
+  const noise = { op: "noise", strength: 0.2 };
+  const script = { op: "script", code: ["return [];"], palette: ["#ffffff"] };
+  const text = (ops: object[]) => JSON.stringify({ layers: [{ id: "a", ops }] });
+  const shown = (ops: object[], scripts = true) =>
+    partialPainting(text(ops), CANVAS, undefined, scripts)?.painting;
+
+  it("goes on past a script that has not run, which draws nothing yet", () => {
+    const p = shown([fill, script, fill, noise]);
+    expect(p?.layers[0].ops).toHaveLength(4);
+    const same = shown([fill, fill, fill, noise]);
+    if (!p || !same) throw new Error("nothing to show");
+    expect(renderPainting(p).pixelHash).toBe(renderPainting(same).pixelHash);
+  });
+
+  it("does not show lines the model made up", () => {
+    const p = shown([fill, { ...script, drawn: [[0, 0, 0, 0.5, 1, 1, 0.5]] }]);
+    expect(JSON.stringify(p)).not.toContain("0.5");
+  });
+
+  it("stops at a script when scripts are off", () => {
+    expect(shown([fill, script, fill], false)?.layers[0].ops).toHaveLength(1);
+  });
+});
+
 describe("partialPainting", () => {
   const reply = cassette("landscape-planned").painter[1]?.text ?? "";
 

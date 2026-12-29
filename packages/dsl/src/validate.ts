@@ -1,6 +1,6 @@
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import schema from "../schema/gaka-dsl.schema.json" with { type: "json" };
-import type { Op, Painting, Region } from "./types.gen.ts";
+import type { Op, Painting, Region, ScriptOp } from "./types.gen.ts";
 
 export type ValidationResult = { ok: true; painting: Painting } | { ok: false; errors: string[] };
 
@@ -37,15 +37,25 @@ const refsOf = (branches: { $ref: string }[]): string[] =>
     const def = schema.$defs[$ref.replace("#/$defs/", "") as "FillOp"];
     return def.properties.op.const;
   });
-// The script op is not offered here: a model may only use it when the harness runs scripts.
-const OP_NAMES = refsOf(schema.$defs.Op.oneOf).filter((name) => name !== "script");
+const OP_NAMES = refsOf(schema.$defs.Op.oneOf);
 const PAINT_OP_NAMES = refsOf(schema.$defs.TextOp.properties.paint.items.oneOf);
 
-function formatAjvError(e: ErrorObject): string {
+/**
+ * What to make of script ops: "drawn" for a painting that is complete, where each must have its
+ * lines; "undrawn" for a model's reply, before the harness runs them; "none" for a reply of a model
+ * that was not offered the op, which is then as unknown as any other made-up name.
+ */
+export type ScriptRule = "drawn" | "undrawn" | "none";
+
+/** The script op is only suggested to a model that may use it. */
+const opError = (at: string, names: string[], scripts: ScriptRule) =>
+  `${at}/op: must be one of ${JSON.stringify(names.filter((n) => n !== "script" || scripts === "undrawn"))}`;
+
+function formatAjvError(e: ErrorObject, scripts: ScriptRule): string {
   const at = e.instancePath === "" ? "(root)" : e.instancePath;
   if (e.keyword === "discriminator") {
     const names = at.includes("/paint/") ? PAINT_OP_NAMES : OP_NAMES;
-    return `${at}/op: must be one of ${JSON.stringify(names)}`;
+    return opError(at, names, scripts);
   }
   const extra =
     e.keyword === "additionalProperties"
@@ -137,9 +147,10 @@ function colorErrors(op: Op, at: string): string[] {
 }
 
 /** What the lines of a script op cannot say in JSON Schema. Stops at the first faulty line. */
-function drawnErrors(op: Op, at: string): string[] {
-  if (op.op !== "script") return [];
-  if (op.drawn === undefined) return [`${at}/drawn: missing; the script has not been run`];
+function scriptErrors(op: ScriptOp, at: string, scripts: ScriptRule): string[] {
+  if (scripts === "none") return [opError(at, OP_NAMES, scripts)];
+  if (op.drawn === undefined)
+    return scripts === "undrawn" ? [] : [`${at}/drawn: missing; the script has not been run`];
   for (const [i, [color = -1, ...points]] of op.drawn.entries()) {
     if (!Number.isInteger(color) || color < 0 || color >= op.palette.length)
       return [`${at}/drawn/${i}/0: must be the index of a palette color`];
@@ -180,7 +191,7 @@ function aboutTheRegionMeant(e: ErrorObject, value: unknown): boolean {
 }
 
 /** Checks that cannot be expressed in JSON Schema (cross-references, geometry). */
-function semanticErrors(p: Painting): string[] {
+function semanticErrors(p: Painting, scripts: ScriptRule): string[] {
   const errors: string[] = [];
   for (const [name, region] of Object.entries(p.regions ?? {})) {
     const pixels = regionPixels(region, p.canvas);
@@ -200,7 +211,7 @@ function semanticErrors(p: Painting): string[] {
     layerIds.add(layer.id);
     layer.ops.forEach((op, oi) => {
       if (op.op === "script") {
-        errors.push(...drawnErrors(op, `/layers/${li}/ops/${oi}`));
+        errors.push(...scriptErrors(op, `/layers/${li}/ops/${oi}`, scripts));
         return;
       }
       if (op.region !== undefined && !regions.has(op.region)) {
@@ -227,8 +238,21 @@ function semanticErrors(p: Painting): string[] {
   return errors;
 }
 
+/** Where a value that may not be a painting has script ops, as paths like /layers/0/ops/1. */
+function scriptOpPaths(value: unknown): string[] {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  return list((value as { layers?: unknown } | null)?.layers).flatMap((layer, li) =>
+    list((layer as { ops?: unknown } | null)?.ops).flatMap((op, oi) =>
+      (op as { op?: unknown } | null)?.op === "script" ? [`/layers/${li}/ops/${oi}`] : [],
+    ),
+  );
+}
+
 /** Validates an already-parsed value against the DSL schema plus semantic rules. */
-export function validatePainting(value: unknown): ValidationResult {
+export function validatePainting(
+  value: unknown,
+  { scripts = "drawn" }: { scripts?: ScriptRule } = {},
+): ValidationResult {
   if (!validateSchema(value)) {
     // An op is checked only against the definition its "op" names (discriminator), so every error is
     // about what was written. Keep the output short for model feedback.
@@ -236,10 +260,16 @@ export function validatePainting(value: unknown): ValidationResult {
     const found = (validateSchema.errors ?? []).filter(
       (e) => e.keyword !== "if" && aboutTheRegionMeant(e, value),
     );
-    const errors = [...new Set(found.map(formatAjvError))].slice(0, 20);
+    // What is wrong inside an op that does not exist for this model would only advertise it.
+    const unknown = scripts === "none" ? scriptOpPaths(value) : [];
+    const describe = (e: ErrorObject) => {
+      const at = unknown.find((p) => `${e.instancePath}/`.startsWith(`${p}/`));
+      return at === undefined ? formatAjvError(e, scripts) : opError(at, OP_NAMES, scripts);
+    };
+    const errors = [...new Set(found.map(describe))].slice(0, 20);
     return { ok: false, errors };
   }
-  const errors = semanticErrors(value);
+  const errors = semanticErrors(value, scripts);
   return errors.length > 0 ? { ok: false, errors } : { ok: true, painting: value };
 }
 

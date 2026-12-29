@@ -349,6 +349,7 @@ async function runOne(
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
         ...(c.requirements !== undefined ? { requirements: c.requirements } : {}),
         ...(c.composition !== undefined ? { composition: c.composition } : {}),
+        ...(c.scripts !== undefined ? { scripts: c.scripts } : {}),
         ...(c.chosenVersions !== undefined
           ? {
               chooseVersion: async () => {

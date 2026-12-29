@@ -106,6 +106,7 @@ const { values, positionals } = parseArgs({
     compare: { type: "boolean", default: false },
     composition: { type: "boolean", default: false },
     requirements: { type: "boolean", default: false },
+    scripts: { type: "boolean", default: false },
     ...EXPORT_OPTIONS,
     // gaka example
     id: { type: "string" },
@@ -327,6 +328,7 @@ if (positionals[0] === "replay") {
         compare: { type: "boolean" },
         composition: { type: "boolean" },
         requirements: { type: "boolean" },
+        scripts: { type: "boolean" },
         "budget-usd": { type: "string" },
         "target-score": { type: "string" },
         "max-layers": { type: "string" },
@@ -345,7 +347,7 @@ if (positionals[0] === "replay") {
       throw new Error(
         'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
           "[--condition A|B|C] [--iterations N] [--retries N] [--image-budget N] [--compare] " +
-          "[--composition] [--requirements] [--budget-usd N] [--target-score N] [--max-layers N] " +
+          "[--composition] [--requirements] [--scripts] [--budget-usd N] [--target-score N] [--max-layers N] " +
           "[--max-ops N] [--interval-ms N] [--out dir]",
       );
     }
@@ -367,6 +369,7 @@ if (positionals[0] === "replay") {
       ...(r.compare ? { compare: true } : {}),
       ...(r.composition ? { composition: true } : {}),
       ...(r.requirements ? { requirements: true } : {}),
+      ...(r.scripts ? { scripts: true } : {}),
       ...(Object.keys(limits).length > 0 ? { limits } : {}),
       ...(r.width !== undefined || r.height !== undefined || r.seed !== undefined
         ? {
@@ -466,6 +469,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--no-composition]  (skip asking the Critic how the eye moves over the picture)\n" +
+      "       [--scripts]  (let the Painter compute shapes with JavaScript, run in a sandbox)\n" +
       "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -654,7 +658,8 @@ function saveCassette(status: string): void {
       // A replay without the comparisons would read their replies as critiques.
       `${values["no-compare"] ? "" : "; replay with compare: true"}` +
       `${values["no-composition"] ? "" : "; replay with composition: true"}` +
-      `${plannerProfile ? "; replay with requirements: true" : ""}.`,
+      `${plannerProfile ? "; replay with requirements: true" : ""}` +
+      `${values.scripts ? "; replay with scripts: true" : ""}.`,
     { ...(planner ? { planner } : {}), painter, critic },
   );
   writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
@@ -718,6 +723,7 @@ try {
     ...(style ? { style } : {}),
     compare: !values["no-compare"],
     composition: !values["no-composition"],
+    ...(values.scripts ? { scripts: true } : {}),
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {
