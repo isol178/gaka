@@ -222,6 +222,14 @@
               "enum": ["better", "worse", "tie", "failed", "none"],
               "description": "How the last iteration compared with the version before it; none when they were not compared."
             },
+            "pastEdges": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": { "enum": ["top", "right", "bottom", "left"] }
+              },
+              "description": "The edges of the canvas that lines of script ops go past, for each iteration."
+            },
             "requirements": {
               "type": "array",
               "items": {

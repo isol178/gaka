@@ -268,6 +268,12 @@ for small text; about 1 means the text is covered), px is the size of the letter
 small to read), and overlaps names other texts it runs into. Every text is
 already known to fit its frame, and small text may look blurred in a thumbnail: rely on these numbers for that.`;
 
+const SCRIPT_METRICS = `
+"scripts" has the lines the Painter computed with code, per op: box is where they all lie, in 0..1 of the canvas from
+the top left, and past counts the lines that go beyond each edge of it. Going past an edge is often meant, as with
+grass that grows from below. Where a shape that should be whole is cut off, or lies away from what it belongs to, ask
+for a fix and say how far to move or shrink it.`;
+
 export function criticPrompt(input: {
   brief: string;
   painting: Painting;
@@ -292,7 +298,7 @@ ${requestsBlock(input.requests ?? [])}Iteration ${input.iteration} of ${input.ma
 ${limit === "" ? "" : `${limit}Ask only for fixes the Painter can make within it.\n`}Layers:
 ${layers.join("\n")}
 Image metrics (luminance/saturation in 0..1, grid is 3x3 mean luminance):
-${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}
+${JSON.stringify(input.metrics)}${"text" in input.metrics ? TEXT_METRICS : ""}${"scripts" in input.metrics ? SCRIPT_METRICS : ""}
 Images attached: ${input.imageLabels.length > 0 ? input.imageLabels.join(", ") : "none (judge from metrics and layer list)"}${input.imageLabels.includes("tones") ? TONES_VIEW : ""}${input.plan === undefined ? "" : `${criteriaBlock(input.plan)}${input.composition ? intentBlock(input.plan) : ""}`}${requirementsBlock(input.requirements ?? [])}`;
 }
 

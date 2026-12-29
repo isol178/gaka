@@ -951,6 +951,21 @@
         "changedLayersLast": ["reeds"],
         "finalLayers": ["water", "reeds"]
       }
+    },
+    {
+      "id": "script-past-the-edge-is-reported",
+      "kind": "replay-session",
+      "brief": "A bare tree in winter",
+      "condition": "B",
+      "cassette": "evals/cassettes/script-past-the-edge.json",
+      "scripts": true,
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "pastEdges": [["top"], []],
+        "changedLayersLast": ["tree"]
+      }
     }
   ]
 }

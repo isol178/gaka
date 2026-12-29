@@ -24,6 +24,7 @@ import {
   SessionError,
   type SessionEvent,
   type SessionRecord,
+  scriptReport,
   toCassette,
   usageOfCalls,
 } from "@gaka/harness";
@@ -425,6 +426,15 @@ async function runOne(
         check(
           JSON.stringify(bases) === JSON.stringify(e.bases),
           `bases ${JSON.stringify(bases)} != ${JSON.stringify(e.bases)}`,
+        );
+      }
+      if (e.pastEdges) {
+        const edges = record.iterations.map((it) => [
+          ...new Set(scriptReport(it.painting).flatMap((r) => Object.keys(r.past))),
+        ]);
+        check(
+          JSON.stringify(edges) === JSON.stringify(e.pastEdges),
+          `pastEdges ${JSON.stringify(edges)} != ${JSON.stringify(e.pastEdges)}`,
         );
       }
       if (e.requirements) {
