@@ -1,11 +1,11 @@
 {
   "name": "gaka",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.2",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
     "bootstrap": "pnpm install && pnpm fonts && uv sync --project observer && lefthook install",
@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:examples": "GAKA_DRAW_EXAMPLES=1 vitest run packages/harness/test/examples.test.ts",
     "py:lint": "cd observer && uv run ruff check . && uv run ruff format --check .",
     "py:typecheck": "cd observer && uv run mypy",
     "py:test": "cd observer && uv run pytest",
@@ -30,6 +31,7 @@
     "eval:live": "tsx packages/evals/src/cli.ts run --tier live",
     "eval:pairs": "tsx packages/evals/src/pairs-cli.ts",
     "gaka": "tsx packages/harness/src/cli.ts",
+    "prompts": "tsx packages/evals/src/prompts-cli.ts",
     "site:build": "tsx scripts/build-site.ts",
     "py:format": "cd observer && uv run ruff format . && uv run ruff check --fix .",
     "adr:new": "uv run --quiet --no-project --with pyyaml python .claude/skills/adr/scripts/new_adr.py",

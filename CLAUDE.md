@@ -12,6 +12,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 | `packages/evals` | 3層の Evals ランナー（deterministic / replay / live） | TS |
 | `observer/` | 数値指標・サムネイル・クロップ・差分領域。CLI は JSON を返す | Python (uv) |
 | `config/models/` | モデルの能力プロファイル（ファイル名 = id） | JSON |
+| `.claude/workflows/` | Claude Code の Dynamic Workflow。`gaka-paint.js` は、API の代わりにサブエージェントがモデルの応答を書く（ADR 0009） | JS |
 | `evals/` | スイート定義、カセット（記録した応答）、ベースライン | JSON |
 
 ## コマンド
@@ -21,6 +22,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 - テスト: `pnpm test`（TS）、`pnpm py:test`（Python）
 - DSL のスキーマを変えたら `pnpm gen` で型を再生成する
 - オフライン評価: `pnpm eval:offline`。ライブ評価 `pnpm eval:live` と `pnpm gaka paint` は課金が発生するので、必ずユーザーに確認してから実行する
+- API キーなしで描く: 末尾が `-workflow` のプロファイルで `pnpm gaka paint` をバックグラウンドで起動し、`gaka-paint` ワークフローに `<出力先>/mailbox` の絶対パスを渡す（[手順](docs/development.md#claude-code-の-workflow-で描く)）。API の料金はかからないが、プランの使用量を使うので、これも確認してから実行する。サブエージェントにはこの CLAUDE.md も渡るため、モデルの比較には使わない。実行中はブランチを切り替えない（`script` のワーカーは、実行のたびにファイルから読み込まれる）
 - ADR: `pnpm adr:new <slug> --title "..."`、検証は `pnpm adr:check`
 
 ## 守ること

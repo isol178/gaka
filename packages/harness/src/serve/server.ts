@@ -6,11 +6,16 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FONTS } from "@gaka/renderer";
-import { fontPath } from "@gaka/renderer/node";
+import { fontPath, renderPainting } from "@gaka/renderer/node";
+import { loadExamples } from "../examples.ts";
+import { appendUiFeedback, MAX_FEEDBACK_CHARS } from "../feedback.ts";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
-import { findRun, isAbandoned, listRuns, RUN_FILE, readRun } from "./runs.ts";
+import { exportInfo, runExport } from "./export-route.ts";
+import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./feedback-route.ts";
+import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
+import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -115,6 +120,7 @@ const APP_HTML = `<!doctype html>
   body { font-family: system-ui, sans-serif; margin: 0; background: var(--paper); color: var(--ink); }
   a { color: var(--accent); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
   .top { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem;
     border-bottom: 1px solid var(--line); }
   .home { font-weight: 700; font-size: 1.1rem; text-decoration: none; }
@@ -125,6 +131,7 @@ const APP_HTML = `<!doctype html>
   .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
   .filters label, .note label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
   input, select, button { font: inherit; }
+  textarea { box-sizing: border-box; }
   .runs { list-style: none; padding: 0; display: grid; gap: 1rem;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .run { display: grid; grid-template-columns: 120px 1fr; gap: .75rem; background: #fff;
@@ -136,7 +143,7 @@ const APP_HTML = `<!doctype html>
   img.large, .picture img { max-width: 100%; height: auto; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "picture roles" "versions roles" "note roles"; }
+    grid-template-areas: "status status" "control control" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
   .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
   .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
   .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -165,8 +172,58 @@ const APP_HTML = `<!doctype html>
   .version img { width: 140px; height: auto; }
   .note { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
   .note input { min-width: 18rem; }
+  .export { grid-area: export; background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: .5rem .75rem; }
+  .export summary { cursor: pointer; font-weight: 600; }
+  .export fieldset { border: 1px solid var(--line); margin: .5rem 0; display: flex; flex-wrap: wrap;
+    gap: .5rem 1rem; align-items: center; }
+  .export .warn, .feedback .warn { color: #8a3b14; }
+  .feedback { grid-area: feedback; background: #fff; border: 1px solid var(--line);
+    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
+  .feedback label { display: flex; gap: .5rem; align-items: center; }
+  .feedback .buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .blind .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .blind img { width: 100%; height: auto; border: 1px solid var(--line); }
+  .ui-feedback { margin-left: auto; } .ui-feedback summary { cursor: pointer; color: var(--accent); }
+  .ui-feedback textarea { display: block; width: 18rem; min-height: 4rem; margin: .25rem 0; }
+  .warn { color: #8a3b14; }
+  .examples { list-style: none; padding: 0; display: grid; gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+  .examples article { background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: .75rem; display: grid; gap: .25rem; }
+  .examples img { width: 100%; height: auto; border: 1px solid var(--line); }
+  .examples h2 { margin: .25rem 0 0; font-size: 1.05rem; }
+  .example-start { margin-top: 1.5rem; display: grid; gap: .5rem; max-width: 48rem; }
+  .example-start textarea { display: block; width: 100%; min-height: 4rem; }
+  .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
+    white-space: pre-wrap; word-break: break-all; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .start form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 48rem; }
+  .start label { display: flex; flex-direction: column; gap: .2rem; }
+  .start label.check { flex-direction: row; align-items: center; gap: .5rem; }
+  .start textarea { width: 100%; min-height: 4rem; font: inherit; }
+  .start fieldset { border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: .5rem; min-width: 0; }
+  .start details { display: grid; gap: .5rem; } .start summary { cursor: pointer; }
+  .start .source img { max-width: 320px; width: 100%; height: auto; }
+  .start .cost { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
+  .start button.download { border: 0; cursor: pointer; justify-self: start; }
+  .start button:disabled { opacity: .5; cursor: not-allowed; }
+  .paint-control { grid-area: control; background: #fff; border: 2px solid var(--accent);
+    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
+  .paint-control code { background: var(--paper); padding: .1rem .3rem; overflow-wrap: anywhere; }
+  .question h2 { margin-top: .25rem; } .question textarea { width: 100%; min-height: 3rem; font: inherit; }
+  .question label { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
+  .question button.download { border: 0; cursor: pointer; }
+  .swatch { display: inline-block; padding: 0 .4rem; margin-right: .25rem; color: #fff;
+    text-shadow: 0 0 2px #000; font-size: .8rem; border: 1px solid var(--line); }
+  .branch-link { font-size: .85rem; }
+  .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
+  .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+  .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
+    border-radius: 4px; text-decoration: none; }
   @media (max-width: 900px) {
-    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note"; }
+    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
     .side-by-side { grid-template-columns: 1fr; }
   }
 </style>
@@ -235,8 +292,7 @@ export function newestRun(runsDir: string): string | undefined {
     const dir = join(runsDir, name);
     const st = statSync(dir);
     if (!st.isDirectory()) continue;
-    const progress = join(dir, "progress.json");
-    const mtime = existsSync(progress) ? statSync(progress).mtimeMs : st.mtimeMs;
+    const mtime = runTime(dir);
     if (best === undefined || mtime > best.mtime) best = { dir, mtime };
   }
   return best?.dir;
@@ -247,6 +303,12 @@ export interface WatchOptions {
   runDir?: string;
   runsDir: string;
   port: number;
+  /** Where the worked examples of briefs are (P4). Default config/examples. */
+  examplesDir?: string;
+  /** Lets the pages start runs (P3). Only gaka serve does; gaka watch follows one. */
+  paint?: boolean;
+  /** The environment runs started from the pages get. Default process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface WatchServer {
@@ -258,6 +320,9 @@ export interface WatchServer {
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
   let port = opts.port;
+  const paints = opts.paint
+    ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
+    : undefined;
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -281,14 +346,27 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     // A note for a running run. Only these pages may send one: a JSON body makes a browser ask
     // before a cross-site post, which this server never allows, and an Origin header must name
     // this server.
-    const postNote = (dir: string | undefined) => {
+    const fromThesePages = () => {
       const origin = req.headers.origin;
-      if (
-        !(req.headers["content-type"] ?? "").startsWith("application/json") ||
-        (origin !== undefined && origin !== `http://${req.headers.host}`)
-      ) {
-        return send(403, "text/plain", "forbidden");
-      }
+      return (
+        (req.headers["content-type"] ?? "").startsWith("application/json") &&
+        (origin === undefined || origin === `http://${req.headers.host}`)
+      );
+    };
+    // A body read as JSON, then handled; a failure is answered with its reason.
+    const withBody = (limit: number, handle: (body: unknown) => void) => {
+      readBody(req, limit)
+        .then((text) => handle(JSON.parse(text) as unknown))
+        .catch((err: unknown) => {
+          const status =
+            err instanceof FeedbackRefused || err instanceof PaintRefused ? err.status : 400;
+          const message = err instanceof Error ? err.message : String(err);
+          if (!res.headersSent)
+            send(status, "application/json", JSON.stringify({ error: message }));
+        });
+    };
+    const postNote = (dir: string | undefined) => {
+      if (!fromThesePages()) return send(403, "text/plain", "forbidden");
       const progressFile = dir === undefined ? undefined : join(dir, "progress.json");
       if (dir === undefined || progressFile === undefined || !existsSync(progressFile)) {
         return send(409, "application/json", JSON.stringify({ error: "実行が見つかりません" }));
@@ -326,6 +404,45 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (runNotes !== null && req.method === "POST") {
       return postNote(findRun(opts.runsDir, segment(runNotes[1] ?? "")));
     }
+    // A person's feedback on a finished run (P5), and on the pages themselves.
+    const feedback = /^\/api\/runs\/([^/]+)\/feedback$/.exec(path);
+    if (feedback !== null) {
+      const name = segment(feedback[1] ?? "");
+      if (req.method === "POST") {
+        if (!fromThesePages()) return send(403, "text/plain", "forbidden");
+        return withBody(4 * MAX_FEEDBACK_CHARS + 512, (body) =>
+          json(201, postFeedback(opts.runsDir, name, body)),
+        );
+      }
+      if (req.method === "GET") {
+        const f = runFeedback(opts.runsDir, name);
+        return f === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, f);
+      }
+    }
+    // Runs started from the pages (P3): one at a time, each in a child process.
+    if (paints !== undefined && path.startsWith("/api/paint")) {
+      if (req.method === "GET" && path === "/api/paint") {
+        return json(200, { active: paints.state() ?? null });
+      }
+      if (req.method === "GET" && path === "/api/paint/setup") {
+        return json(200, paintSetupInfo(opts.env ?? process.env));
+      }
+      const act = {
+        "/api/paint": (body: unknown) => json(201, paints.start(body)),
+        "/api/paint/answer": (body: unknown) => json(200, paints.answer(body)),
+        "/api/paint/stop": (body: unknown) => json(200, paints.stop(body)),
+      }[path];
+      if (req.method === "POST" && act !== undefined) {
+        if (!fromThesePages()) return send(403, "text/plain", "forbidden");
+        return withBody(16 * 1024, act);
+      }
+    }
+    if (path === "/api/ui-feedback" && req.method === "POST") {
+      if (!fromThesePages()) return send(403, "text/plain", "forbidden");
+      return withBody(4 * MAX_FEEDBACK_CHARS + 512, (body) =>
+        json(201, appendUiFeedback(opts.runsDir, body)),
+      );
+    }
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
     if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
     if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
@@ -336,6 +453,58 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
     if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
     if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
+    if (path === "/api/feedback") return json(200, feedbackSummary(opts.runsDir));
+    // Worked examples of briefs (P4). Choosing one fills in a brief; it never starts a run.
+    if (path === "/api/examples") {
+      const { examples, errors } = loadExamples(opts.examplesDir);
+      return json(200, { examples: examples.map(({ painting: _p, ...rest }) => rest), errors });
+    }
+    const exampleImage = /^\/api\/examples\/([^/]+)\/image$/.exec(path);
+    if (exampleImage !== null) {
+      const id = segment(exampleImage[1] ?? "");
+      const example = loadExamples(opts.examplesDir).examples.find((e) => e.id === id);
+      if (example === undefined) return send(404, "text/plain", "not found");
+      return send(200, "image/png", renderPainting(example.painting).png);
+    }
+    const exportRoute =
+      /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview)$/.exec(path);
+    if (exportRoute !== null) {
+      const [, name = "", number = "", what] = exportRoute;
+      const dir = findRun(opts.runsDir, segment(name));
+      if (dir === undefined) return json(404, { error: "実行が見つかりません" });
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+      if (what === "export-info") {
+        try {
+          return json(200, exportInfo(dir, Number(number), query.getAll("omit")));
+        } catch (err) {
+          return json(404, { error: message(err) });
+        }
+      }
+      const preview = what === "preview";
+      // A page that moved on (another version, other settings) closes the request: stop drawing.
+      const stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) stop.abort();
+      });
+      runExport(dir, Number(number), query, preview, stop.signal)
+        .then((file) => {
+          res.writeHead(200, {
+            "content-type": file.type,
+            "cache-control": "no-store",
+            ...(preview
+              ? {}
+              : {
+                  "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+                }),
+          });
+          res.end(file.data);
+        })
+        .catch((err: unknown) => {
+          if (!res.headersSent && !stop.signal.aborted) json(400, { error: message(err) });
+        });
+      return;
+    }
     if (path.startsWith("/api/runs/")) {
       const run = readRun(opts.runsDir, segment(path.slice("/api/runs/".length)));
       return run === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, run);
@@ -380,6 +549,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
   return {
     url: `http://${HOST}:${port}/`,
     server,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    // A run started from the pages stops at its next break when the server ends.
+    close: async () => {
+      await Promise.all([
+        paints?.close(),
+        new Promise<void>((resolve) => server.close(() => resolve())),
+      ]);
+    },
   };
 }

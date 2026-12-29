@@ -41,11 +41,14 @@ export type Case =
       chosenVersions?: number[];
       requirements?: boolean;
       composition?: boolean;
+      scripts?: boolean;
       style?: string;
       maxLayers?: number;
       maxOps?: number;
       compare?: boolean;
       planReviews?: { verdict: "approve" | "reject" | "revise"; note?: string }[];
+      /** A person stops the run once this iteration has ended (0: before the plan). */
+      stopAfter?: number;
       expect: {
         status?: SessionStatus;
         planned?: boolean;
@@ -57,6 +60,7 @@ export type Case =
         imagesShownLast?: string[];
         changedLayersLast?: string[];
         finalLayers?: string[];
+        pastEdges?: string[][];
         painterImagesLast?: string[];
         comparisonLast?: string;
         bases?: (number | null)[];

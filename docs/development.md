@@ -4,7 +4,7 @@
 
 | ツール | バージョン | 備考 |
 |---|---|---|
-| Node.js | 22（`.node-version`） | |
+| Node.js | 22（`.node-version`） | 22.18 以上。`script` 命令のワーカーを TypeScript のまま起動するため |
 | pnpm | 10.33.2（`packageManager`） | `corepack enable` で自動的に揃う。pnpm 12 は Node 22 同梱の corepack で起動しない（`docs/tips/`） |
 | uv | 最新 | Python 3.13 は uv が取得する（`observer/.python-version`） |
 
@@ -24,13 +24,18 @@ pnpm bootstrap
 | `pnpm check` | CI と同じ検査一式（型の鮮度、Biome、tsc、Vitest、Ruff、mypy、pytest、ADR、フック、ワークフロー） |
 | `pnpm check:fast` | Biome、tsc、Ruff だけ |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | TypeScript のテスト |
+| `pnpm test:examples` | お題の作例をすべて描けるか確かめる。時間がかかるので、普段のテストには含めない。CI では、作例、DSL、レンダラーを変えたときと、リリースの PR で実行する |
 | `pnpm py:test` / `pnpm py:lint` / `pnpm py:typecheck` | Python（observer）の検査 |
 | `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |
 | `pnpm eval:offline` | 決定的・リプレイ評価 |
 | `pnpm eval:live --suite <スイート> --max-cost-usd 5` | 実モデルでのライブ評価（料金が発生する） |
 | `pnpm gaka paint ...` | 実モデルで1枚描く |
+| `pnpm prompts` | 各役割に送るプロンプトの一覧を `dist/prompts/index.html` に生成（モデルは呼ばない）。`--open` を付けるとブラウザで開く（macOS） |
 | `pnpm gaka replay --case <replay のケース id>` | カセットを間隔を空けて再生し、`runs/` に実行として残す。モデルは呼ばないので料金はかからない。見守りページや WebUI を試すときに使う。`--interval-ms` で間隔（標準は 1500）、`--cassette <ファイル> --brief "..."` で任意のカセット。`--iterations` `--retries` `--image-budget` `--budget-usd` などはケースの設定より優先し、使わないオプションはエラーにする。途中で終わると終了コード 1 |
+| `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く |
+| `pnpm gaka export runs/<時刻> [--format png\|jpeg\|svg] [--scale 2]` | 実行の版を画像に書き出す（`runs/<時刻>/exports/` に保存） |
+| `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行を、お題の作例として `config/examples/<id>.json` に保存する。費用と反復回数は実行の記録から取る |
 | `pnpm site:build` | ブラウザ用ギャラリーを `dist/site` に生成 |
 | `pnpm adr:new <slug> --title "..."` | ADR の雛形を採番して作る |
 
@@ -79,6 +84,29 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
 リージョンはプロファイルの `googleCloud.location` で決まる。既定は `global`。`us` や `eu` などに変えると単価が 10% 上がるので、`pricing` も合わせて直す。
 
 `evals-live.yml` は Google Cloud の認証に対応していない。CI のライブ評価では API キーのプロファイルを使う。
+
+## Claude Code の workflow で描く
+
+末尾が `-workflow` のプロファイルは、API を呼ばずに依頼をファイルに書き出し、応答が置かれるのを待つ。応答は、Claude Code の workflow（`.claude/workflows/gaka-paint.js`）が、依頼1件につき1つのサブエージェントに書かせる。検証、再試行、描画、比較は、ほかのプロファイルと同じくハーネスが行う。料金の代わりに、Claude Code のプランの使用量を使う。
+
+1. Claude Code の `/config` で Dynamic workflows を有効にする
+2. 端末で描き始める。Planner は、省くと Painter と同じプロファイルになる
+
+   ```sh
+   pnpm gaka paint --auto --iterations 3 --brief "..." \
+     --painter claude-haiku-5-5-workflow --critic claude-haiku-5-5-workflow
+   ```
+
+   役ごとに別のモデルにできる。例えば `--planner claude-haiku-5-5-workflow --painter claude-opus-5-6-workflow` とすると、Painter だけを Opus 5.6 が受け持つ
+
+3. 端末に出た `/gaka-paint <mailbox フォルダ>` を、同じリポジトリで開いた Claude Code で実行する
+
+`pnpm gaka serve` の「描き始める」画面からも始められる。すべての役で末尾が `-workflow` のモデルを選ぶと、予算の上限なしで始まり、同じコマンドがアトリエに出る。
+
+- トークン数を受け取れないので、使用量と費用は「記録なし」になる。`--budget-usd` は使えず、終わりは `--iterations` で決める
+- サブエージェントには Claude Code 側の指示と `CLAUDE.md` も渡るので、API で描いた絵と同じ条件にはならない。モデルの比較には使わない
+- 計画の承認などで人の返事を待つ間も、ワークフローは次の依頼を待つ。約2時間依頼が届かなければ終わる。途中で終わったときは、同じコマンドをもう一度実行すると、未回答の依頼から再開する。前のワークフローが動いている間は、二重に実行しない
+- 1件の応答を30分待っても届かなければ、実行は失敗で終わる
 
 ## 新しいモデルを追加する
 

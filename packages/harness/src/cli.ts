@@ -2,6 +2,8 @@
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
 //        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
+//        pnpm gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W
+//          | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
@@ -9,12 +11,15 @@
 //        pnpm gaka replay --case <id> | --cassette <file> --brief "..."   (a slow replay, for the
 //          local pages; no model is called)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { type LoadedStart, lineage, loadStart } from "./branch.ts";
-import { createAdapter, loadProfiles } from "./model/profiles.ts";
-import { RecordingAdapter, toCassette } from "./model/recording.ts";
+import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
+import { lineage } from "./branch.ts";
+import { EXAMPLE_CATEGORIES, EXAMPLES_DIR, exampleFromRun, writeExample } from "./examples.ts";
+import { exportImage, loadVersion } from "./export.ts";
+import { exportFileName } from "./export-plan.ts";
+import { loadProfiles } from "./model/profiles.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
 import { MODEL_PROFILES_DIR, REPO_ROOT } from "./paths.ts";
@@ -36,16 +41,29 @@ import {
   parseVersionAnswer,
   type VersionQuestion,
 } from "./rewind.ts";
-import { newestRun, startWatchServer } from "./serve/server.ts";
 import {
-  type LargeChange,
-  runSession,
-  SessionError,
-  type SessionEvent,
-  type SessionRecord,
-} from "./session.ts";
-import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
-import { recordCostUsd } from "./usage.ts";
+  type PaintOptions,
+  type PaintResult,
+  type PaintSetup,
+  PaintSetupError,
+  preparePaint,
+  runPaint,
+} from "./run.ts";
+import { newestRun, startWatchServer } from "./serve/server.ts";
+import { type LargeChange, runSession, SessionError, type SessionRecord } from "./session.ts";
+
+/** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
+const EXPORT_OPTIONS = {
+  version: { type: "string" },
+  format: { type: "string" },
+  scale: { type: "string" },
+  quality: { type: "string" },
+  transparent: { type: "boolean" },
+  omit: { type: "string", multiple: true },
+  json: { type: "boolean" },
+  /** For the pages' preview: the long side of the picture, made small after it is drawn. */
+  fit: { type: "string" },
+} as const;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -76,6 +94,7 @@ const { values, positionals } = parseArgs({
     "no-compare": { type: "boolean", default: false },
     "no-planner": { type: "boolean", default: false },
     "no-composition": { type: "boolean", default: false },
+    "no-scripts": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
     case: { type: "string" },
     cassette: { type: "string" },
@@ -84,6 +103,13 @@ const { values, positionals } = parseArgs({
     compare: { type: "boolean", default: false },
     composition: { type: "boolean", default: false },
     requirements: { type: "boolean", default: false },
+    scripts: { type: "boolean", default: false },
+    ...EXPORT_OPTIONS,
+    // gaka example
+    id: { type: "string" },
+    title: { type: "string" },
+    category: { type: "string" },
+    dir: { type: "string" },
   },
 });
 
@@ -152,13 +178,124 @@ if (positionals[0] === "note") {
   process.exit(0);
 }
 
+if (positionals[0] === "export") {
+  // A version of a run, drawn again as PNG, JPEG or SVG (docs/plans/web-ui.md, P7).
+  const { values: opts } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ...EXPORT_OPTIONS,
+      width: { type: "string" },
+      height: { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  const runDir = positionals[1];
+  if (runDir === undefined) {
+    console.error(
+      "usage: gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]",
+    );
+    process.exit(2);
+  }
+  const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+  try {
+    const { version, painting } = loadVersion(runDir, num(opts.version));
+    const format = (opts.format ?? "png") as ImageFormat;
+    const scale = num(opts.scale);
+    const width = num(opts.width);
+    const height = num(opts.height);
+    const quality = num(opts.quality);
+    const result = exportImage(painting, {
+      format,
+      ...(scale !== undefined ? { scale } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+      ...(opts.transparent ? { transparent: true } : {}),
+      ...(opts.omit !== undefined ? { omit: opts.omit } : {}),
+    });
+    const name = exportFileName(basename(resolve(runDir)), version, result, format, {
+      transparent: opts.transparent === true,
+      ...(opts.transparent && opts.omit !== undefined ? { omit: opts.omit } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+    });
+    // --fit is for the pages' preview: drawn at the size asked for, then made small, so it shows
+    // what that size looks like (noise is one pixel at any size).
+    const fit = num(opts.fit);
+    const data = fit === undefined ? result.data : await shrinkImage(result.data, fit);
+    const out = opts.out ?? join(runDir, "exports", name);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, data);
+    for (const w of result.warnings) console.error(`注意: ${w}`);
+    // --json is for the local pages, which run this as a child process.
+    const done = {
+      file: out,
+      name,
+      format: fit === undefined ? format : "png",
+      warnings: result.warnings,
+    };
+    console.log(opts.json ? JSON.stringify(done) : out);
+    process.exit(0);
+  } catch (err) {
+    console.error(`gaka export: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+}
+
+if (positionals[0] === "example") {
+  // A finished run as a worked example of a brief (docs/plans/web-ui.md, P4).
+  const { values: opts } = parseArgs({
+    allowPositionals: true,
+    options: {
+      id: { type: "string" },
+      title: { type: "string" },
+      category: { type: "string" },
+      dir: { type: "string" },
+    },
+  });
+  const runDir = positionals[1];
+  if (runDir === undefined || !opts.id || !opts.title || !opts.category) {
+    const kinds = Object.keys(EXAMPLE_CATEGORIES).join("|");
+    console.error(
+      `usage: gaka example <runDir> --id <id> --title "<title>" --category <${kinds}> [--dir config/examples]`,
+    );
+    process.exit(2);
+  }
+  try {
+    const example = exampleFromRun(runDir, {
+      id: opts.id,
+      title: opts.title,
+      category: opts.category,
+    });
+    const path = writeExample(example, opts.dir ?? EXAMPLES_DIR);
+    const cost = example.costUsd === undefined ? "記録なし" : `$${example.costUsd.toFixed(4)}`;
+    console.error(`反復 ${example.iterations} 回、費用の目安 ${cost}（${example.models.painter}）`);
+    console.log(path);
+    process.exit(0);
+  } catch (err) {
+    console.error(`gaka example: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+}
+
 if (positionals[0] === "serve") {
   // The history and the atelier of every run under runs/ (docs/plans/web-ui.md).
   const served = await startWatchServer({
     runsDir: join(REPO_ROOT, "runs"),
     port: Number(values.port),
+    paint: true,
   });
   console.error(`${served.url}app/ で履歴とアトリエを開けます（Ctrl+C で終了）`);
+  // A run started from the pages stops at its next break, keeping what was paid for; a second
+  // Ctrl+C ends everything at once.
+  let closing = false;
+  process.on("SIGINT", () => {
+    if (closing) process.exit(130);
+    closing = true;
+    console.error(
+      "画面から始めた実行があれば区切りで止めてから終了します。今すぐ終えるには、もう一度 Ctrl+C を押してください",
+    );
+    void served.close().then(() => process.exit(0));
+  });
   await new Promise(() => {});
 }
 
@@ -200,6 +337,7 @@ if (positionals[0] === "replay") {
         compare: { type: "boolean" },
         composition: { type: "boolean" },
         requirements: { type: "boolean" },
+        scripts: { type: "boolean" },
         "budget-usd": { type: "string" },
         "target-score": { type: "string" },
         "max-layers": { type: "string" },
@@ -218,7 +356,7 @@ if (positionals[0] === "replay") {
       throw new Error(
         'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
           "[--condition A|B|C] [--iterations N] [--retries N] [--image-budget N] [--compare] " +
-          "[--composition] [--requirements] [--budget-usd N] [--target-score N] [--max-layers N] " +
+          "[--composition] [--requirements] [--scripts] [--budget-usd N] [--target-score N] [--max-layers N] " +
           "[--max-ops N] [--interval-ms N] [--out dir]",
       );
     }
@@ -240,6 +378,7 @@ if (positionals[0] === "replay") {
       ...(r.compare ? { compare: true } : {}),
       ...(r.composition ? { composition: true } : {}),
       ...(r.requirements ? { requirements: true } : {}),
+      ...(r.scripts ? { scripts: true } : {}),
       ...(Object.keys(limits).length > 0 ? { limits } : {}),
       ...(r.width !== undefined || r.height !== undefined || r.seed !== undefined
         ? {
@@ -308,28 +447,12 @@ if (values.base !== undefined) {
 }
 
 // 巻き戻しと分岐 (roadmap item 4): --from starts from an earlier run's iteration.
-let start: LoadedStart | undefined;
-if (positionals[0] === "paint" && values.from !== undefined) {
-  if (values["approve-plan"]) {
-    console.error("gaka paint --from keeps the earlier run's plan, so there is none to approve");
-    process.exit(2);
-  }
-  try {
-    start = loadStart(values.from, {
-      base: REPO_ROOT,
-      ...(values.note !== undefined ? { note: values.note } : {}),
-    });
-  } catch (err) {
-    console.error(`gaka paint --from: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(2);
-  }
-} else if (values.note !== undefined) {
-  console.error("--note is the instruction for a branch, so it needs --from");
-  process.exit(2);
-}
-const brief = values.brief ?? start?.brief;
-
-if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
+if (
+  positionals[0] !== "paint" ||
+  (!values.brief && !values.from) ||
+  !values.painter ||
+  !values.critic
+) {
   console.error(
     'usage: gaka paint --brief "<text>" --painter <profile-id> --critic <profile-id> ' +
       "[--planner <profile-id> | --no-planner] [--condition A|B|C] [--iterations N] [--out dir]\n" +
@@ -339,6 +462,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--no-composition]  (skip asking the Critic how the eye moves over the picture)\n" +
+      "       [--no-scripts]  (keep the Painter from computing shapes with JavaScript, run in a sandbox)\n" +
       "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -349,36 +473,58 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
   process.exit(2);
 }
 
-// おまかせモード (roadmap item 3): --auto runs to the end without asking, so it needs a budget.
-const budgetUsd = values["budget-usd"] === undefined ? undefined : Number(values["budget-usd"]);
-const targetScore =
-  values["target-score"] === undefined ? undefined : Number(values["target-score"]);
-if (values.auto && budgetUsd === undefined) {
-  console.error(
-    "gaka paint --auto needs --budget-usd <USD>, so an unattended run has a spending limit",
-  );
-  process.exit(2);
-}
-if (
-  (budgetUsd !== undefined && !(budgetUsd > 0)) ||
-  (targetScore !== undefined && !(targetScore >= 0 && targetScore <= 10))
-) {
-  console.error("--budget-usd must be above 0 and --target-score between 0 and 10");
-  process.exit(2);
-}
-const maxLayers = values["max-layers"] === undefined ? undefined : Number(values["max-layers"]);
-const maxOps = values["max-ops"] === undefined ? undefined : Number(values["max-ops"]);
-if ([maxLayers, maxOps].some((n) => n !== undefined && !(Number.isInteger(n) && n >= 1))) {
-  console.error("--max-layers and --max-ops must be whole numbers of 1 or more");
-  process.exit(2);
-}
-const limits = {
-  ...(maxLayers !== undefined ? { maxLayers } : {}),
-  ...(maxOps !== undefined ? { maxOps } : {}),
-  ...(budgetUsd !== undefined ? { budgetUsd } : {}),
-  ...(targetScore !== undefined ? { targetScore } : {}),
+const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+const options: PaintOptions = {
+  ...(values.brief !== undefined ? { brief: values.brief } : {}),
+  ...(values.from !== undefined ? { from: values.from } : {}),
+  ...(values.note !== undefined ? { note: values.note } : {}),
+  painter: values.painter,
+  critic: values.critic,
+  ...(values.planner !== undefined ? { planner: values.planner } : {}),
+  noPlanner: values["no-planner"],
+  condition: values.condition as ObservationCondition,
+  iterations: Number(values.iterations),
+  retries: Number(values.retries),
+  imageBudget: Number(values["image-budget"]),
+  width: Number(values.width),
+  height: Number(values.height),
+  seed: Number(values.seed),
+  ...(values.out !== undefined ? { out: values.out } : {}),
+  auto: values.auto,
+  ...(num(values["budget-usd"]) !== undefined ? { budgetUsd: Number(values["budget-usd"]) } : {}),
+  ...(num(values["target-score"]) !== undefined
+    ? { targetScore: Number(values["target-score"]) }
+    : {}),
+  ...(num(values["max-layers"]) !== undefined ? { maxLayers: Number(values["max-layers"]) } : {}),
+  ...(num(values["max-ops"]) !== undefined ? { maxOps: Number(values["max-ops"]) } : {}),
+  ...(values.style !== undefined ? { style: values.style } : {}),
+  noStyle: values["no-style"],
+  compare: !values["no-compare"],
+  composition: !values["no-composition"],
+  scripts: !values["no-scripts"],
+  approvePlan: values["approve-plan"],
 };
 
+// 計画の承認 (roadmap item 7) waits for an answer on the terminal. A branch and --no-planner are
+// refused with their own reasons by preparePaint.
+if (
+  values["approve-plan"] &&
+  values.from === undefined &&
+  !values["no-planner"] &&
+  !process.stdin.isTTY
+) {
+  console.error("gaka paint --approve-plan waits for an answer, so it needs a terminal");
+  process.exit(2);
+}
+
+let setup: PaintSetup;
+try {
+  setup = preparePaint(options);
+} catch (err) {
+  if (!(err instanceof PaintSetupError)) throw err;
+  console.error(err.message);
+  process.exit(2);
+}
 /** Asks on the terminal before a large composition change; used only when someone is there. */
 async function askPerson(change: LargeChange): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -398,7 +544,6 @@ async function askPerson(change: LargeChange): Promise<boolean> {
   }
 }
 const attended = !values.auto && process.stdin.isTTY;
-const approve = attended ? askPerson : undefined;
 
 /**
  * Asks which version to go on from, or which one is finished, after a revision came out worse.
@@ -406,7 +551,7 @@ const approve = attended ? askPerson : undefined;
  */
 async function askVersion(question: VersionQuestion): Promise<number | undefined> {
   // The replies are paid for; keep them even if the terminal is closed instead of answering.
-  saveCassette(`waiting for a person to pick a version (${question.purpose})`);
+  setup.saveCassette(`waiting for a person to pick a version (${question.purpose})`);
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   const closed = new Promise<undefined>((resolve, reject) => {
     rl.once("SIGINT", () => {
@@ -436,18 +581,6 @@ async function askVersion(question: VersionQuestion): Promise<number | undefined
   }
 }
 
-// 計画の承認 (roadmap item 7): show the Planner's plan and wait for a person before painting.
-if (values["approve-plan"]) {
-  if (values["no-planner"]) {
-    console.error("gaka paint --approve-plan shows the Planner's plan, so it needs a Planner");
-    process.exit(2);
-  }
-  if (!process.stdin.isTTY) {
-    console.error("gaka paint --approve-plan waits for an answer, so it needs a terminal");
-    process.exit(2);
-  }
-}
-
 /** Shows the plan on the terminal and asks until the answer is clear. */
 async function reviewPlanOnTerminal(plan: Plan, round: PlanReviewRound): Promise<PlanVerdict> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -467,127 +600,44 @@ async function reviewPlanOnTerminal(plan: Plan, round: PlanReviewRound): Promise
   }
 }
 
-const profiles = loadProfiles(MODEL_PROFILES_DIR);
-const get = (id: string) => {
-  const p = profiles.get(id);
-  if (!p) throw new Error(`unknown profile '${id}'`);
-  return p;
+// Ctrl+C stops at the next break between steps, keeping what was paid for; a second one stops at
+// once (the run then shows as stopped part way).
+const stop = new AbortController();
+const onInterrupt = () => {
+  if (stop.signal.aborted) process.exit(130);
+  stop.abort();
+  console.error("区切りで止めます。今すぐ止めるには、もう一度 Ctrl+C を押してください");
 };
-const painterProfile = get(values.painter);
-const criticProfile = get(values.critic);
-// The Planner plans the painting and sets the requirements of each revision. It is on by default,
-// with the Painter's model, so findings never go to the Painter unsorted (ADR 0006).
-if (values.planner !== undefined && values["no-planner"]) {
-  console.error("--planner and --no-planner cannot be used together");
-  process.exit(2);
-}
-const plannerProfile = values["no-planner"] ? undefined : get(values.planner ?? values.painter);
-const outDir =
-  values.out ?? join(REPO_ROOT, "runs", new Date().toISOString().replace(/[:.]/g, "-"));
-
-// 画風メモ (roadmap item 6): --style, else the nearest GAKA.md above the run folder.
-let style: StyleMemo | undefined;
-try {
-  if (values.style !== undefined && values["no-style"]) {
-    throw new Error("--style and --no-style cannot be used together");
-  }
-  const styleFile = values["no-style"] ? undefined : (values.style ?? findStyleFile(outDir));
-  style = styleFile === undefined ? undefined : loadStyle(styleFile);
-} catch (err) {
-  console.error(`gaka paint: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(2);
-}
-if (style) console.error(`画風メモ: ${style.source}`);
-
-// Adapters are built first: a missing key or baseUrl fails here, before any call is billed, and
-// configuration errors (which name env vars) never reach the session error printed below.
-// Every reply is kept so the run can be replayed offline (cassette.json); this costs nothing extra.
-const painter = new RecordingAdapter(createAdapter(painterProfile));
-const critic = new RecordingAdapter(createAdapter(criticProfile));
-const planner = plannerProfile ? new RecordingAdapter(createAdapter(plannerProfile)) : undefined;
-
-/** Writes the replies so far, so the run can be replayed. */
-function saveCassette(status: string): void {
-  const cassette = toCassette(
-    `Recorded by gaka paint: brief ${JSON.stringify(brief)}, ` +
-      `${plannerProfile ? `planner ${plannerProfile.id}, ` : ""}painter ${painterProfile.id}, ` +
-      `critic ${criticProfile.id}, condition ${values.condition}, status ${status}` +
-      // A replay without the comparisons would read their replies as critiques.
-      `${values["no-compare"] ? "" : "; replay with compare: true"}` +
-      `${values["no-composition"] ? "" : "; replay with composition: true"}` +
-      `${plannerProfile ? "; replay with requirements: true" : ""}.`,
-    { ...(planner ? { planner } : {}), painter, critic },
-  );
-  writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
-}
+process.on("SIGINT", onInterrupt);
 
 // Progress goes to stderr (one line per step) and to latest.png + progress.json in outDir, so the
 // painting can be followed while it is made; stdout keeps only the final JSON.
-mkdirSync(outDir, { recursive: true });
-const maxIterations = Number(values.iterations);
-const writeProgress = progressWriter(outDir);
-const onEvent = (event: SessionEvent) => {
-  writeProgress(event);
-  const line = formatProgressLine(event, maxIterations);
-  if (line !== undefined) console.error(line);
-};
-
+const maxIterations = options.iterations;
+const { outDir } = setup;
 console.error(`途中の絵は別のターミナルで pnpm gaka watch ${outDir} を開くと見られます`);
 console.error(
   `次の描き直しへの指示は、そのページか pnpm gaka note ${outDir} "<指示>" で入れられます。` +
     "--base <反復の番号> を付けると、その版から描き直します",
 );
 
-let record: SessionRecord;
-let error: string | undefined;
+let result: PaintResult;
 try {
-  record = await runSession({
-    brief,
-    // A branch keeps the starting painting's canvas, seed included, so the same version renders
-    // the same picture.
-    canvas: start?.from.painting.canvas ?? {
-      width: Number(values.width),
-      height: Number(values.height),
-      seed: Number(values.seed),
+  result = await runPaint(setup, {
+    onEvent: (event) => {
+      const line = formatProgressLine(event, maxIterations);
+      if (line !== undefined) console.error(line);
     },
-    painter,
-    critic,
-    ...(planner ? { planner, requirements: true } : {}),
-    maxIterations,
-    maxRetries: Number(values.retries),
-    observation: values.condition as ObservationCondition,
-    imageTokenBudget: Number(values["image-budget"]),
-    outDir,
-    onEvent,
-    ...(Object.keys(limits).length > 0 ? { limits } : {}),
-    ...(approve ? { approve } : {}),
-    ...(attended ? { chooseVersion: askVersion } : {}),
-    ...(start ? { from: start.from } : {}),
-    notes: noteInbox(outDir),
-    ...(style ? { style } : {}),
-    compare: !values["no-compare"],
-    composition: !values["no-composition"],
+    ...(attended ? { approve: askPerson, chooseVersion: askVersion } : {}),
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
+    signal: stop.signal,
+    log: (line) => console.error(line),
   });
 } catch (err) {
-  // runSession has already written session.json; still report what was spent before failing.
-  if (!(err instanceof SessionError)) throw err;
-  record = err.record;
-  error = err.message;
+  if (!(err instanceof PaintSetupError)) throw err;
+  console.error(err.message);
+  process.exit(2);
 }
-
-saveCassette(record.status);
-
-// The record keeps each role's model and price, so the recap and `gaka recap` agree on both.
-const cost = recordCostUsd(record) ?? 0;
-const recapPath = join(outDir, "recap.md");
-writeFileSync(
-  recapPath,
-  renderRecap(record, {
-    ...(error ? { error } : {}),
-    lineage: lineage(record, REPO_ROOT),
-  }),
-);
+const { record, error } = result;
 
 console.log(
   JSON.stringify(
@@ -598,12 +648,14 @@ console.log(
       finalScore: record.finalScore,
       ...(record.finalIteration !== undefined ? { finalIteration: record.finalIteration } : {}),
       usage: record.usage,
-      costUsd: Number(cost.toFixed(4)),
+      costUsd: result.costUsd === undefined ? null : Number(result.costUsd.toFixed(4)),
       outDir,
-      recap: recapPath,
+      recap: result.recapPath,
     },
     null,
     2,
   ),
 );
 if (error) process.exitCode = 1;
+// The run has ended: Ctrl+C ends the process as usual again, and nothing keeps it open.
+process.off("SIGINT", onInterrupt);

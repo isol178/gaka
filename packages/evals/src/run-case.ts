@@ -11,6 +11,7 @@ import {
   createAdapter,
   loadStart,
   type ModelAdapter,
+  type ModelRequest,
   observe,
   type PersonNote,
   type PlanVerdict,
@@ -23,6 +24,7 @@ import {
   SessionError,
   type SessionEvent,
   type SessionRecord,
+  scriptReport,
   toCassette,
   usageOfCalls,
 } from "@gaka/harness";
@@ -53,6 +55,27 @@ export interface RunContext {
   cassetteDir?: string;
   /** Where live runs save every version of the painting and the session record. Not saved when unset. */
   sessionDir?: string;
+  /** Called with every request a replayed session sends, as the model would get it. */
+  onRequest?: (role: ReplayRole, req: ModelRequest) => void;
+}
+
+export type ReplayRole = "planner" | "painter" | "critic";
+
+/** A scripted model whose requests can be read while the case runs. */
+function replayAdapter(
+  ctx: RunContext,
+  role: ReplayRole,
+  profileId: string,
+  turns: ScriptedTurn[],
+): ModelAdapter {
+  const inner = new ScriptedAdapter(profileOf(ctx, profileId), turns);
+  return {
+    profile: inner.profile,
+    complete: (req) => {
+      ctx.onRequest?.(role, req);
+      return inner.complete(req);
+    },
+  };
 }
 
 function profileOf(ctx: RunContext, id: string): CapabilityProfile {
@@ -318,15 +341,25 @@ async function runOne(
       };
       const notes = c.notes === undefined ? undefined : scriptedNotes(c.notes);
       const answers = [...(c.chosenVersions ?? [])];
+      // A person who stops the run: once the iteration named has ended, as the pages or Ctrl+C would.
+      const stop = new AbortController();
+      if (c.stopAfter === 0) stop.abort();
+      const onEvent = (e: SessionEvent) => {
+        notes?.onEvent(e);
+        if (e.type === "iteration" && e.iteration.index === c.stopAfter) stop.abort();
+      };
       const record = await runSession({
         brief: c.brief,
         canvas: start?.from.painting.canvas ?? c.canvas ?? { width: 256, height: 192, seed: 42 },
         ...(start ? { from: start.from } : {}),
-        ...(notes !== undefined ? { notes: notes.read, onEvent: notes.onEvent } : {}),
+        ...(notes !== undefined ? { notes: notes.read } : {}),
+        ...(notes !== undefined || c.stopAfter !== undefined ? { onEvent } : {}),
+        ...(c.stopAfter !== undefined ? { signal: stop.signal } : {}),
         ...(style ? { style } : {}),
         ...(c.compare !== undefined ? { compare: c.compare } : {}),
         ...(c.requirements !== undefined ? { requirements: c.requirements } : {}),
         ...(c.composition !== undefined ? { composition: c.composition } : {}),
+        ...(c.scripts !== undefined ? { scripts: c.scripts } : {}),
         ...(c.chosenVersions !== undefined
           ? {
               chooseVersion: async () => {
@@ -337,10 +370,10 @@ async function runOne(
             }
           : {}),
         ...(c.planReviews !== undefined ? { reviewPlan: scriptedPlanReviews(c.planReviews) } : {}),
-        painter: new ScriptedAdapter(profileOf(ctx, c.painter ?? "scripted"), cassette.painter),
-        critic: new ScriptedAdapter(profileOf(ctx, c.critic ?? "scripted"), cassette.critic),
+        painter: replayAdapter(ctx, "painter", c.painter ?? "scripted", cassette.painter),
+        critic: replayAdapter(ctx, "critic", c.critic ?? "scripted", cassette.critic),
         ...(cassette.planner
-          ? { planner: new ScriptedAdapter(profileOf(ctx, "scripted"), cassette.planner) }
+          ? { planner: replayAdapter(ctx, "planner", "scripted", cassette.planner) }
           : {}),
         maxIterations: c.maxIterations ?? 5,
         maxRetries: c.maxRetries ?? 2,
@@ -402,6 +435,15 @@ async function runOne(
         check(
           JSON.stringify(bases) === JSON.stringify(e.bases),
           `bases ${JSON.stringify(bases)} != ${JSON.stringify(e.bases)}`,
+        );
+      }
+      if (e.pastEdges) {
+        const edges = record.iterations.map((it) => [
+          ...new Set(scriptReport(it.painting).flatMap((r) => Object.keys(r.past))),
+        ]);
+        check(
+          JSON.stringify(edges) === JSON.stringify(e.pastEdges),
+          `pastEdges ${JSON.stringify(edges)} != ${JSON.stringify(e.pastEdges)}`,
         );
       }
       if (e.requirements) {

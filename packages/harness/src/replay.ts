@@ -42,13 +42,22 @@ export interface ReplaySetup {
   compare?: boolean;
   requirements?: boolean;
   composition?: boolean;
+  scripts?: boolean;
   painter?: string;
   critic?: string;
   limits?: SessionLimits;
 }
 
 /** Settings of a replay case that need a person or a file this command does not provide. */
-const UNSUPPORTED = ["from", "note", "notes", "chosenVersions", "planReviews", "style"] as const;
+const UNSUPPORTED = [
+  "from",
+  "note",
+  "notes",
+  "chosenVersions",
+  "planReviews",
+  "style",
+  "stopAfter",
+] as const;
 
 /** Reads a replay-session case of an eval suite as a replay setup. */
 export function loadReplayCase(suitePath: string, id: string): ReplaySetup {
@@ -75,6 +84,7 @@ export function loadReplayCase(suitePath: string, id: string): ReplaySetup {
   const compare = flag("compare");
   const requirements = flag("requirements");
   const composition = flag("composition");
+  const scripts = flag("scripts");
   const painter = text("painter");
   const critic = text("critic");
   return {
@@ -88,6 +98,7 @@ export function loadReplayCase(suitePath: string, id: string): ReplaySetup {
     ...(compare !== undefined ? { compare } : {}),
     ...(requirements !== undefined ? { requirements } : {}),
     ...(composition !== undefined ? { composition } : {}),
+    ...(scripts !== undefined ? { scripts } : {}),
     ...(painter !== undefined ? { painter } : {}),
     ...(critic !== undefined ? { critic } : {}),
     ...(Object.keys(limits).length > 0 ? { limits } : {}),
@@ -124,6 +135,7 @@ export function replaySession(
     ...(setup.compare !== undefined ? { compare: setup.compare } : {}),
     ...(setup.requirements !== undefined ? { requirements: setup.requirements } : {}),
     ...(setup.composition !== undefined ? { composition: setup.composition } : {}),
+    ...(setup.scripts !== undefined ? { scripts: setup.scripts } : {}),
     ...(setup.limits !== undefined ? { limits: setup.limits } : {}),
   };
 }

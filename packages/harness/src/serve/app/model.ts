@@ -2,6 +2,7 @@
 // P2). Plain functions with no DOM, so they can be tested without a browser. Runs in the browser:
 // only type imports, the label modules and rewind.ts, which have no runtime imports.
 import type { Painting } from "@gaka/dsl";
+import type { Agreement, PreferenceEntry } from "../../feedback.ts";
 import {
   CHECK_LABEL,
   COMPARISON_LABEL,
@@ -12,7 +13,7 @@ import {
 } from "../../labels.ts";
 import type { Progress } from "../../progress.ts";
 import type { Definition } from "../../requirements.ts";
-import { isRewound, versionName } from "../../rewind.ts";
+import { baseOf, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord, SessionRecord } from "../../session.ts";
 import type { CallRecord, Role, RunModels } from "../../usage.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -190,8 +191,9 @@ export interface RoleUsage {
   model: string | null;
   /** Null for a run that kept only the totals of each role. */
   calls: number | null;
-  inputTokens: number;
-  outputTokens: number;
+  /** Null for a model whose token counts never came back. */
+  inputTokens: number | null;
+  outputTokens: number | null;
   /** An estimate at the recorded price; null without one. */
   costUsd: number | null;
 }
@@ -211,10 +213,10 @@ export function usageByRole(calls: CallRecord[], models: RunModels | undefined):
         model:
           m === undefined ? null : m.model === m.profile ? m.profile : `${m.profile}（${m.model}）`,
         calls: mine.length,
-        inputTokens,
-        outputTokens,
+        inputTokens: m?.unmetered ? null : inputTokens,
+        outputTokens: m?.unmetered ? null : outputTokens,
         costUsd:
-          m === undefined
+          m === undefined || m.unmetered
             ? null
             : (inputTokens * m.pricing.inputPerMTok + outputTokens * m.pricing.outputPerMTok) /
               1_000_000,
@@ -246,6 +248,8 @@ export function usageOf(detail: RunDetail): RoleUsage[] {
  * those of an earlier run.
  */
 export function versionsOf(detail: RunDetail, files: IterationRecord[]): IterationRecord[] {
+  // An ended run's record is its own: files beyond it are an earlier run's in the same folder.
+  if (detail.record !== null && !detail.summary.running) return detail.record.iterations;
   const kept = detail.record?.iterations ?? [];
   const finished = detail.summary.running ? detail.progress?.scores.length : undefined;
   const mine = finished === undefined ? files : files.filter((it) => it.index <= finished);
@@ -315,4 +319,96 @@ export function lineageOf(
       .filter((r) => r.parent !== null && folderOf(r.parent.run) === name)
       .map((r) => r.name),
   };
+}
+
+/** Two versions to show a person side by side, unnamed, in the order to show them. */
+export interface BlindPair {
+  left: number;
+  right: number;
+  /** The Critic's comparison of the two, revealed after the person has chosen. */
+  critic?: { picked: number | null; verdict: string };
+}
+
+const pairKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+/**
+ * The next pair a person has not compared yet: first those the Critic compared (a version and the
+ * one it was painted from), so the two can be checked against each other, then any other two.
+ * Only versions this run drew, since only they have a picture here. `coin` picks the order, so the
+ * newer version is not always on one side.
+ */
+export function nextPair(
+  iterations: readonly IterationRecord[],
+  preferences: readonly PreferenceEntry[],
+  coin: () => boolean = () => Math.random() < 0.5,
+): BlindPair | undefined {
+  const done = new Set(preferences.map((p) => pairKey(p.versions[0], p.versions[1])));
+  const drawn = new Set(iterations.map((it) => it.index));
+  const order = (a: number, b: number, critic?: BlindPair["critic"]): BlindPair => ({
+    ...(coin() ? { left: a, right: b } : { left: b, right: a }),
+    ...(critic !== undefined ? { critic } : {}),
+  });
+  for (const it of [...iterations].reverse()) {
+    const base = baseOf(it);
+    const v = it.comparison?.verdict;
+    if (v === undefined || !drawn.has(base) || done.has(pairKey(base, it.index))) continue;
+    // A tie or a failed comparison still says what the Critic made of the two.
+    return order(base, it.index, {
+      picked: v === "better" ? it.index : v === "worse" ? base : null,
+      verdict: COMPARISON_LABEL[v],
+    });
+  }
+  const ids = [...drawn].sort((a, b) => b - a);
+  for (const a of ids) {
+    for (const b of ids) {
+      if (b < a && !done.has(pairKey(a, b))) return order(b, a);
+    }
+  }
+  return undefined;
+}
+
+/** How often a person agreed with the Critic, always with the count it rests on. */
+export function agreementLine(a: Agreement): string {
+  if (a.total === 0) return "人の好みと Critic の比較を照らし合わせた組は、まだありません";
+  const pct = Math.round((a.agree / a.total) * 100);
+  return `人の好みと Critic の比較が一致: ${a.total} 組のうち ${a.agree} 組（${pct}%）`;
+}
+
+/** The models a run would use, by role. An undefined Planner means none. */
+export interface ChosenModels {
+  planner?: string;
+  painter: string;
+  critic: string;
+}
+
+/**
+ * What a run with these models and this many iterations would likely cost, from the ended runs that
+ * used the same models (D8): their mean spend per iteration, times the iterations. Undefined when no
+ * such run kept its spend.
+ */
+export function estimateSpend(
+  runs: RunSummary[],
+  models: ChosenModels,
+  iterations: number,
+): { usd: number; runs: number } | undefined {
+  const same = runs.filter(
+    (r) =>
+      !r.running &&
+      r.spentUsd !== null &&
+      (r.iterations ?? 0) > 0 &&
+      r.models?.painter === models.painter &&
+      r.models.critic === models.critic &&
+      r.models.planner === models.planner,
+  );
+  if (same.length === 0) return undefined;
+  const perIteration =
+    same.reduce((sum, r) => sum + (r.spentUsd ?? 0) / (r.iterations ?? 1), 0) / same.length;
+  return { usd: perIteration * iterations, runs: same.length };
+}
+
+/** Whether a run from the pages needs a spending limit: unless no role is billed (D8). */
+export function needsBudget(workflow: (id: string) => boolean, models: ChosenModels): boolean {
+  return [models.planner, models.painter, models.critic].some(
+    (id) => id !== undefined && !workflow(id),
+  );
 }

@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -24,6 +25,7 @@ import {
   type RunSummary,
   readRun,
   runSession,
+  runTime,
   ScriptedAdapter,
   STALE_PROGRESS_MS,
   startWatchServer,
@@ -86,6 +88,24 @@ describe("newestRun", () => {
     );
     expect(newestRun(runs)).toBe(older);
     expect(newestRun(join(runs, "missing"))).toBeUndefined();
+  });
+
+  it("goes by the record files, not by the folder, which an export also changes", () => {
+    const runs = tempDir();
+    const old = join(runs, "old");
+    const recent = join(runs, "recent");
+    for (const [dir, at] of [
+      [old, 1_000_000_000_000],
+      [recent, 1_500_000_000_000],
+    ] as const) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "session.json"), "{}");
+      utimesSync(join(dir, "session.json"), new Date(at), new Date(at));
+    }
+    // Exporting from the old run makes its folder the newest one.
+    mkdirSync(join(old, "exports"));
+    expect(newestRun(runs)).toBe(recent);
+    expect(runTime(old)).toBe(1_000_000_000_000);
   });
 });
 
@@ -477,5 +497,49 @@ describe("runs whose files are odd", () => {
     expect((await fetch(new URL("/", s.url))).status).toBe(200);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe("starting runs from the pages", () => {
+  it("offers the models with no key values, and refuses a start without a budget or from elsewhere", async () => {
+    const runs = tempDir();
+    const s = await startWatchServer({
+      runsDir: runs,
+      port: 0,
+      paint: true,
+      env: { ANTHROPIC_API_KEY: "sk-secret-value" },
+    });
+    servers.push(s);
+    const setup = await fetch(new URL("/api/paint/setup", s.url));
+    const text = await setup.text();
+    expect(text).not.toContain("sk-secret-value");
+    const info = JSON.parse(text);
+    const byId = (id: string) => info.profiles.find((p: { id: string }) => p.id === id);
+    expect(byId("claude-haiku-5-5")).not.toHaveProperty("missing");
+    expect(byId("gemini-4-carbon").missing).toBe("GEMINI_API_KEY");
+    expect(byId("claude-haiku-5-5-workflow")).toMatchObject({ workflow: true, pricing: null });
+    expect(byId("scripted")).toBeUndefined();
+    const start = (body: unknown, origin?: string) =>
+      fetch(new URL("/api/paint", s.url), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(origin !== undefined ? { origin } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const billed = { brief: "A lake", painter: "claude-haiku-5-5", critic: "claude-haiku-5-5" };
+    const refused = await start(billed);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toContain("予算の上限");
+    expect((await start({ ...billed, budgetUsd: 0.1 }, "https://evil.example")).status).toBe(403);
+    expect(await (await fetch(new URL("/api/paint", s.url))).json()).toEqual({ active: null });
+    expect(readdirSync(runs)).toEqual([]);
+  });
+
+  it("is not offered by gaka watch", async () => {
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    servers.push(s);
+    expect((await fetch(new URL("/api/paint/setup", s.url))).status).toBe(404);
   });
 });

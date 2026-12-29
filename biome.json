@@ -14,7 +14,8 @@
       "!dist",
       "!observer",
       "!**/*.md",
-      "!docs"
+      "!docs",
+      "!.release-please-manifest.json"
     ]
   },
   "formatter": {

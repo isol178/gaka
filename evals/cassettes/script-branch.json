@@ -1,0 +1,19 @@
+{
+  "description": "Hand-written. A branch from evals/starts/reeds-script-iter-00.json: the Painter first rewrites the water, then computes the reeds anew with a script.",
+  "painter": [
+    {
+      "text": "{\"layers\": [{\"id\": \"water\", \"ops\": [{\"op\": \"fill\", \"color\": \"#b7c9d8\", \"colorTo\": \"#3f5f78\"}]}]}"
+    },
+    {
+      "text": "{\"layers\": [{\"id\": \"reeds\", \"ops\": [{\"op\": \"script\", \"anchors\": {\"bed\": {\"x\": 0.2, \"y\": 0.95}}, \"code\": [\"return Array.from({ length: 12 }, (_, i) => {\", \"  const lean = 0.1 * noise(i, 0);\", \"  const x = anchors.bed.x + 0.03 * i, h = 0.3 + 0.2 * random();\", \"  return { points: [[x, anchors.bed.y, 0.012], [x + lean, anchors.bed.y - h, 0.001]], color: i % 2 };\", \"});\"], \"palette\": [\"#33452c\", \"#55683a\"]}]}]}"
+    }
+  ],
+  "critic": [
+    {
+      "text": "{\"score\": 6, \"done\": false, \"fixes\": [{\"layer\": \"reeds\", \"instruction\": \"Give the reeds more variety in height.\"}]}"
+    },
+    {
+      "text": "{\"score\": 8, \"done\": true, \"fixes\": []}"
+    }
+  ]
+}
