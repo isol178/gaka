@@ -1,14 +1,18 @@
 // The pages of gaka serve (docs/plans/web-ui.md, P2): the history of runs, and the atelier of one
 // run with the three roles, what they handed on and what they used. Runs in the browser.
+
 import type { Painting } from "@gaka/dsl";
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import type { Example } from "../../examples.ts";
+import { EXAMPLE_CATEGORIES, paintCommand } from "../../examples-plan.ts";
 import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
 import { COMPARISON_LABEL } from "../../labels.ts";
 import type { PersonNote } from "../../notes.ts";
 import { canRewind } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
+import { versionLabel } from "../../version.ts";
 import type { ExportInfo } from "../export-route.ts";
 import type { FeedbackSummary, RunFeedback } from "../feedback-route.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -51,12 +55,14 @@ async function getJson<T>(url: string): Promise<T> {
 type Route =
   | { page: "history" }
   | { page: "atelier"; run: string; exporting: boolean }
-  | { page: "compare"; runs: [string, string] };
+  | { page: "compare"; runs: [string, string] }
+  | { page: "examples" };
 
 function routeOf(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   if (parts[0] === "runs" && parts[1])
     return { page: "atelier", run: parts[1], exporting: parts[2] === "export" };
+  if (parts[0] === "examples") return { page: "examples" };
   if (parts[0] === "compare" && parts[1] && parts[2])
     return { page: "compare", runs: [parts[1], parts[2]] };
   return { page: "history" };
@@ -109,6 +115,7 @@ function App() {
         <a href="#/" class="home">
           Gaka
         </a>
+        <a href="#/examples">お題の作例</a>
         <span class="local">この PC の中だけで動いています</span>
         <UiFeedbackForm />
       </header>
@@ -118,6 +125,7 @@ function App() {
         )}
         {route.page === "compare" && <Compare runs={route.runs} />}
         {route.page === "history" && <History />}
+        {route.page === "examples" && <Examples />}
       </main>
     </>
   );
@@ -408,6 +416,9 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           {maxIterations !== undefined ? `/${maxIterations}` : ""}・費用の目安 {usd(s.spentUsd)}
           {s.budgetUsd !== null ? ` / 予算 $${s.budgetUsd}` : ""}
         </p>
+        {detail.record?.gaka !== undefined && !s.running && (
+          <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
+        )}
         {lineage.parent !== null && (
           <p class="meta">
             分岐元: <a href={runHref(lineage.parent)}>{lineage.parent}</a>
@@ -516,8 +527,8 @@ function UsageTable({ usage }: { usage: ReturnType<typeof usageByRole> }) {
             <th scope="row">{ROLE_NAMES[u.role]}</th>
             <td>{u.model ?? "記録なし"}</td>
             <td>{u.calls ?? "記録なし"}</td>
-            <td>{u.inputTokens}</td>
-            <td>{u.outputTokens}</td>
+            <td>{u.inputTokens ?? "記録なし"}</td>
+            <td>{u.outputTokens ?? "記録なし"}</td>
             <td>{usd(u.costUsd)}</td>
           </tr>
         ))}
@@ -1129,6 +1140,139 @@ function UiFeedbackForm() {
         {status}
       </p>
     </details>
+  );
+}
+
+// ---- Examples (P4) ----
+
+type ExampleCard = Omit<Example, "painting">;
+
+/** Worked examples of briefs, each a real run, with what it cost. Choosing one starts nothing. */
+function Examples() {
+  const { value, error } = usePolled<{
+    examples: ExampleCard[];
+    errors: { file: string; error: string }[];
+  }>("/api/examples", () => false);
+  const [chosen, setChosen] = useState<ExampleCard | undefined>(undefined);
+  useEffect(() => {
+    document.title = "お題の作例 - Gaka";
+  }, []);
+  if (value === undefined) {
+    return <p>{error === undefined ? "読み込んでいます" : `作例を読めません（${error}）`}</p>;
+  }
+  return (
+    <section aria-labelledby="examples-title">
+      <h1 id="examples-title">お題の作例</h1>
+      <p class="meta">
+        どれも実際に描いた絵です。費用は記録した単価からの目安で、同じお題でも毎回変わります。
+      </p>
+      {value.errors.map((e) => (
+        <p class="warn" key={e.file}>
+          {e.file} を読めません（{e.error}）
+        </p>
+      ))}
+      {value.examples.length === 0 ? (
+        <p>作例はまだありません。終わった実行から gaka example で作れます。</p>
+      ) : (
+        <ul class="examples">
+          {value.examples.map((e) => (
+            <li key={e.id}>
+              <article>
+                <img
+                  src={`/api/examples/${encodeURIComponent(e.id)}/image`}
+                  alt={`${e.title} の作例`}
+                />
+                <h2>{e.title}</h2>
+                <p class="meta">
+                  {EXAMPLE_CATEGORIES[e.category]}・{e.canvas.width}×{e.canvas.height}・反復{" "}
+                  {e.iterations} 回・
+                  {e.unmetered
+                    ? "費用は記録なし（Claude Code のプラン内で描いた）"
+                    : `費用の目安 ${usd(e.costUsd)}`}
+                </p>
+                <p>{e.brief}</p>
+                <p class="meta">
+                  {e.models.planner !== undefined ? `Planner ${e.models.planner}・` : ""}Painter{" "}
+                  {e.models.painter}・Critic {e.models.critic}
+                </p>
+                <p class="meta">
+                  Gaka {versionLabel(e.gaka)}・{e.paintedOn}
+                </p>
+                <button type="button" onClick={() => setChosen(e)}>
+                  このお題を使う
+                </button>
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+      {chosen !== undefined && <ExampleStart key={chosen.id} example={chosen} />}
+    </section>
+  );
+}
+
+/**
+ * The brief and size of the example, to change before painting. The pages cannot start a run yet
+ * (P3), so this gives the command to run on the terminal; nothing starts until a person runs it.
+ */
+function ExampleStart({ example }: { example: ExampleCard }) {
+  const [brief, setBrief] = useState(example.brief);
+  const [width, setWidth] = useState(String(example.canvas.width));
+  const [height, setHeight] = useState(String(example.canvas.height));
+  const [copied, setCopied] = useState("");
+  const w = Number(width);
+  const h = Number(height);
+  const valid = brief.trim() !== "" && Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0;
+  const command = valid ? paintCommand(brief.trim(), { width: w, height: h }, example.models) : "";
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied("コピーしました");
+    } catch {
+      setCopied("コピーできませんでした。選んでコピーしてください");
+    }
+  };
+  return (
+    <section class="example-start" aria-labelledby="example-start-title">
+      <h2 id="example-start-title">「{example.title}」のお題で描く</h2>
+      <label>
+        お題
+        <textarea value={brief} onInput={(e) => setBrief(e.currentTarget.value)} />
+      </label>
+      <label>
+        幅
+        <input inputMode="numeric" value={width} onInput={(e) => setWidth(e.currentTarget.value)} />
+      </label>
+      <label>
+        高さ
+        <input
+          inputMode="numeric"
+          value={height}
+          onInput={(e) => setHeight(e.currentTarget.value)}
+        />
+      </label>
+      <p class="meta">
+        ブラウザから描き始める機能はまだないので、次のコマンドを端末で実行してください。
+        {example.unmetered
+          ? "描き始めたあと、端末に出る案内のとおりに Claude Code の workflow を起動すると進みます。料金の代わりに、プランの使用量を使います。"
+          : "作例と同じモデルを使うので、料金がかかります。"}
+      </p>
+      {valid ? (
+        <>
+          <pre>
+            <code>{command}</code>
+          </pre>
+          <button type="button" onClick={copy}>
+            コマンドをコピー
+          </button>
+          <span aria-live="polite" class="meta">
+            {copied}
+          </span>
+        </>
+      ) : (
+        <p class="warn">お題と、整数の幅と高さを入れてください。</p>
+      )}
+    </section>
   );
 }
 

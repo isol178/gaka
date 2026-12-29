@@ -76,6 +76,7 @@ import {
   type Role,
   type RunModels,
 } from "./usage.ts";
+import type { GakaVersion } from "./version.ts";
 
 export interface SessionConfig {
   brief: string;
@@ -152,6 +153,8 @@ export interface SessionConfig {
   chooseVersion?: (question: VersionQuestion) => Promise<number | undefined>;
   /** The person's style memo (roadmap item 6). Every model gets it with every request. */
   style?: StyleMemo;
+  /** Which Gaka is painting, to keep in the record. No model sees it. */
+  gaka?: GakaVersion;
   /**
    * Shows the Planner's plan to a person before any painting (roadmap item 7, 計画の承認). They
    * approve it, turn it down (status "plan_rejected"), or ask for a change, which goes back to the
@@ -349,6 +352,8 @@ export interface SessionRecord {
   parent?: ParentRef;
   /** The style memo the run used, when there was one. */
   style?: StyleMemo;
+  /** Which Gaka painted it. Absent in records from before it was kept. */
+  gaka?: GakaVersion;
 }
 
 /** What the Planner decided before a revision. Empty when it was not asked. */
@@ -942,6 +947,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
     calls,
   };
   if (cfg.style !== undefined) record.style = cfg.style;
+  if (cfg.gaka !== undefined) record.gaka = cfg.gaka;
   if (from?.parent !== undefined) {
     record.parent = { ...from.parent, ...(from.note !== undefined ? { note: from.note } : {}) };
   }

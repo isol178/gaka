@@ -191,8 +191,9 @@ export interface RoleUsage {
   model: string | null;
   /** Null for a run that kept only the totals of each role. */
   calls: number | null;
-  inputTokens: number;
-  outputTokens: number;
+  /** Null for a model whose token counts never came back. */
+  inputTokens: number | null;
+  outputTokens: number | null;
   /** An estimate at the recorded price; null without one. */
   costUsd: number | null;
 }
@@ -212,10 +213,10 @@ export function usageByRole(calls: CallRecord[], models: RunModels | undefined):
         model:
           m === undefined ? null : m.model === m.profile ? m.profile : `${m.profile}（${m.model}）`,
         calls: mine.length,
-        inputTokens,
-        outputTokens,
+        inputTokens: m?.unmetered ? null : inputTokens,
+        outputTokens: m?.unmetered ? null : outputTokens,
         costUsd:
-          m === undefined
+          m === undefined || m.unmetered
             ? null
             : (inputTokens * m.pricing.inputPerMTok + outputTokens * m.pricing.outputPerMTok) /
               1_000_000,

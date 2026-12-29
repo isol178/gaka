@@ -12,7 +12,7 @@ import { iterationImage } from "./recap.ts";
 import type { Check, Definition } from "./requirements.ts";
 import { isRewound, versionName } from "./rewind.ts";
 import type { ParentRef, SessionEvent, SessionStatus } from "./session.ts";
-import type { CallRecord, RunModels } from "./usage.ts";
+import { type CallRecord, hasUnmetered, type RunModels } from "./usage.ts";
 
 export type ProgressPhase =
   | "starting"
@@ -122,11 +122,11 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         state.models = event.models;
         if (event.budgetUsd !== undefined) state.budgetUsd = event.budgetUsd;
         state.calls = [];
-        state.spentUsd = 0;
+        if (!hasUnmetered(event.models)) state.spentUsd = 0;
         break;
       case "usage":
         state.calls = [...(state.calls ?? []), event.call];
-        state.spentUsd = Number(event.spentUsd.toFixed(6));
+        if (!hasUnmetered(state.models)) state.spentUsd = Number(event.spentUsd.toFixed(6));
         break;
       case "planning":
         state.phase = "planning";

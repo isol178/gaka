@@ -143,7 +143,7 @@ describe("the atelier's roles", () => {
       expect(u.inputTokens).toBe(totals[u.role].inputTokens);
       expect(u.outputTokens).toBe(totals[u.role].outputTokens);
       // scripted-priced costs $1 per million tokens either way.
-      expect(u.costUsd).toBeCloseTo((u.inputTokens + u.outputTokens) / 1_000_000, 12);
+      expect(u.costUsd).toBeCloseTo(((u.inputTokens ?? 0) + (u.outputTokens ?? 0)) / 1_000_000, 12);
       expect(u.model).toBe("scripted-priced（scripted）");
     }
     expect(usageByRole([], undefined)).toEqual([]);

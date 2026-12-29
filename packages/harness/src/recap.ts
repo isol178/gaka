@@ -14,7 +14,8 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from "./session.ts";
-import { type ModelRecord, recordCostUsd } from "./usage.ts";
+import { hasUnmetered, type ModelRecord, recordCostUsd } from "./usage.ts";
+import { versionLabel } from "./version.ts";
 
 export interface RecapOptions {
   /**
@@ -148,6 +149,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       `- モデル: ${m.planner ? `Planner ${m.planner} / ` : ""}Painter ${m.painter} / Critic ${m.critic}`,
     );
   }
+  if (record.gaka !== undefined) out.push(`- Gaka: ${versionLabel(record.gaka)}`);
   const scores = iterations.map((it) => it.critique.score);
   if (scores.length > 1) out.push(`- 点数の推移: ${scores.join(" → ")}`);
   const limits = record.limits;
@@ -312,11 +314,18 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   ];
   for (const [label, key] of roles) {
     const u = record.usage[key];
+    if (record.models?.[key]?.unmetered) {
+      out.push(`| ${label} | 記録なし | 記録なし | ${u.imageTokens} |`);
+      continue;
+    }
     if (key === "planner" && u.inputTokens + u.outputTokens === 0) continue;
     out.push(`| ${label} | ${u.inputTokens} | ${u.outputTokens} | ${u.imageTokens} |`);
   }
   out.push("");
   const cost = opts.costUsd ?? recordCostUsd(record);
   if (cost !== undefined) out.push(`費用: $${cost.toFixed(4)}`, "");
+  else if (hasUnmetered(record.models)) {
+    out.push("費用: 記録なし（Claude Code の workflow で描いたので、使用量を受け取れない）", "");
+  }
   return out.join("\n");
 }
