@@ -1,11 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildWatchScript,
   findRun,
+  isAbandoned,
   isOwnHost,
   listRuns,
   newestRun,
@@ -16,6 +25,7 @@ import {
   readRun,
   runSession,
   ScriptedAdapter,
+  STALE_PROGRESS_MS,
   startWatchServer,
   type WatchServer,
 } from "../src/index.ts";
@@ -328,5 +338,144 @@ describe("the pages of gaka serve", () => {
       "base 1",
     ]);
     expect(noteInbox(join(runs, "over"))()).toEqual([]);
+  });
+});
+
+describe("runs whose files are odd", () => {
+  const zero = { inputTokens: 0, outputTokens: 0, imageTokens: 0 };
+  const usage = { planner: zero, painter: zero, critic: zero };
+  const progress = (phase: string, extra: Record<string, unknown> = {}) => ({
+    runId: "r",
+    brief: "New brief",
+    phase,
+    iteration: 1,
+    maxIterations: 3,
+    scores: [6],
+    changed: [],
+    ...extra,
+  });
+  const iteration = (index: number) => ({ index, critique: { score: 7 } });
+
+  function runs(files: Record<string, Record<string, unknown>>): string {
+    const dir = tempDir();
+    for (const [path, value] of Object.entries(files)) {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      writeFileSync(join(dir, path), JSON.stringify(value));
+    }
+    return dir;
+  }
+  const one = (dir: string, name: string) => readRun(dir, name)?.summary;
+
+  it("takes the spend of an old record from its limits when it kept no models", () => {
+    const dir = runs({
+      "old/session.json": {
+        brief: "Old",
+        status: "budget",
+        iterations: [iteration(1)],
+        usage,
+        limits: { budgetUsd: 1, spentUsd: 0.404824 },
+      },
+    });
+    expect(one(dir, "old")).toMatchObject({ spentUsd: 0.404824, budgetUsd: 1, models: null });
+  });
+
+  it("still counts a run as going while a person picks the finished version", () => {
+    const dir = runs({
+      "asking/session.json": { brief: "B", status: "max_iterations", iterations: [], usage },
+      "asking/progress.json": progress("choosing_final", { scores: [6, 5] }),
+    });
+    expect(one(dir, "asking")).toMatchObject({
+      state: "choosing_final",
+      running: true,
+      finalScore: null,
+      iterations: 2,
+    });
+  });
+
+  it("has no image for a finished branch whose starting point was picked", () => {
+    const dir = runs({
+      "branch/session.json": {
+        brief: "B",
+        status: "max_iterations",
+        iterations: [iteration(1)],
+        finalIteration: 0,
+        usage,
+      },
+    });
+    writeFileSync(join(dir, "branch", "iter-01.png"), "png");
+    expect(one(dir, "branch")?.image).toBeNull();
+  });
+
+  it("ignores a session.json left in the folder by an earlier run while a new one paints", () => {
+    const dir = runs({
+      "again/session.json": {
+        brief: "Earlier brief",
+        status: "done",
+        iterations: [iteration(1)],
+        usage,
+        limits: { budgetUsd: 9, spentUsd: 1 },
+        parent: { run: "runs/x", iteration: 1 },
+      },
+      "again/progress.json": progress("painting", { budgetUsd: 2 }),
+    });
+    const run = readRun(dir, "again");
+    expect(run?.record).toBeNull();
+    expect(run?.summary).toMatchObject({
+      brief: "New brief",
+      state: "painting",
+      budgetUsd: 2,
+      parent: null,
+    });
+  });
+
+  it("shows a run whose files are broken as one with no record, and keeps serving", async () => {
+    const dir = runs({
+      "broken/progress.json": {},
+      "fine/progress.json": progress("painting"),
+    });
+    mkdirSync(join(dir, "half"));
+    writeFileSync(join(dir, "half", "session.json"), "{");
+    const list = listRuns(dir);
+    expect(list.map((r) => r.name).sort()).toEqual(["broken", "fine", "half"]);
+    expect(list.find((r) => r.name === "broken")).toMatchObject({ state: null, brief: null });
+    const s = await startWatchServer({ runsDir: dir, port: 0 });
+    servers.push(s);
+    const port = new URL(s.url).port;
+    expect((await fetch(new URL("/api/runs", s.url))).status).toBe(200);
+    expect(await getWithHost(`http://127.0.0.1:${port}//`, `127.0.0.1:${port}`)).toBe(400);
+    expect(await getWithHost(`http://127.0.0.1:${port}//`, "evil.example")).toBe(403);
+    expect((await fetch(new URL("/api/runs/broken", s.url))).status).toBe(200);
+  });
+
+  it("shows a run whose process is gone as interrupted, not as going", () => {
+    // A pid that no process has: the highest one Linux allows is far below this.
+    const dir = runs({ "stopped/progress.json": progress("critiquing", { pid: 2 ** 30 }) });
+    expect(one(dir, "stopped")).toMatchObject({ state: "interrupted", running: false });
+    const alive = runs({ "alive/progress.json": progress("critiquing", { pid: process.pid }) });
+    expect(one(alive, "alive")).toMatchObject({ state: "critiquing", running: true });
+  });
+
+  it("counts old progress without a pid as stopped once it has not changed for an hour", () => {
+    const dir = runs({ "old/progress.json": progress("painting") });
+    const file = join(dir, "old", "progress.json");
+    const p = JSON.parse(readFileSync(file, "utf8"));
+    const mtime = statSync(file).mtimeMs;
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS - 1)).toBe(false);
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS + 1)).toBe(true);
+    const hourAgo = new Date(Date.now() - STALE_PROGRESS_MS - 60_000);
+    utimesSync(file, hourAgo, hourAgo);
+    expect(one(dir, "old")).toMatchObject({ state: "interrupted", running: false });
+  });
+
+  it("answers an error it did not expect with 500 and goes on", async () => {
+    const notADir = join(tempDir(), "runs-file");
+    writeFileSync(notADir, "");
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const s = await startWatchServer({ runsDir: notADir, port: 0 });
+    servers.push(s);
+    expect((await fetch(new URL("/api/runs", s.url))).status).toBe(500);
+    expect((await fetch(new URL("/", s.url))).status).toBe(200);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
