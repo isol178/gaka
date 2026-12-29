@@ -1,5 +1,6 @@
 // The pages of gaka serve (docs/plans/web-ui.md, P2): the history of runs, and the atelier of one
 // run with the three roles, what they handed on and what they used. Runs in the browser.
+import type { Painting } from "@gaka/dsl";
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
@@ -12,7 +13,6 @@ import type { ExportInfo } from "../export-route.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 import {
   activeRole,
-  callsOf,
   filterRuns,
   lineageOf,
   modelsIn,
@@ -21,7 +21,8 @@ import {
   type RoleMessage,
   roleMessages,
   stateLabel,
-  usageByRole,
+  type usageByRole,
+  usageOf,
   usd,
   versionsOf,
 } from "./model.ts";
@@ -283,25 +284,58 @@ function CompareColumn({ name }: { name: string }) {
 
 // ---- Atelier ----
 
-/** The iteration files of a running run, loaded once each. */
+/**
+ * The iteration files of a run that has no record of them yet. A file that cannot be read (it
+ * may be half written) is tried again a little later; the ones read meanwhile are shown.
+ */
 function useIterationFiles(detail: RunDetail | undefined): IterationRecord[] {
   const [loaded, setLoaded] = useState<IterationRecord[]>([]);
+  const [attempt, setAttempt] = useState(0);
   const name = detail?.summary.name;
   const wanted = (detail?.files ?? []).filter((f) => /^iter-\d{2}\.json$/.test(f));
-  const key = wanted.join(",");
+  // A new run in the same folder writes files of the same names, so they are read again.
+  const key = `${detail?.progress?.runId ?? ""}|${wanted.join(",")}`;
   useEffect(() => {
     if (name === undefined || detail?.record?.iterations.length === wanted.length) return;
     let stop = false;
-    void Promise.all(wanted.map((f) => getJson<IterationRecord>(fileUrl(name, f))))
-      .then((its) => {
-        if (!stop) setLoaded(its.sort((a, b) => a.index - b.index));
-      })
-      .catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void Promise.allSettled(wanted.map((f) => getJson<IterationRecord>(fileUrl(name, f)))).then(
+      (results) => {
+        if (stop) return;
+        const read = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        setLoaded(read.sort((a, b) => a.index - b.index));
+        if (read.length < results.length)
+          timer = setTimeout(() => setAttempt((n) => n + 1), POLL_MS);
+      },
+    );
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [name, key, attempt]);
+  return loaded;
+}
+
+/**
+ * The painting a branched run starts from, read from the earlier run when the history has it.
+ * Undefined for a run that did not branch, null when that painting cannot be read.
+ */
+function useOrigin(detail: RunDetail | undefined, parentName: string | null) {
+  const parent = detail?.summary.parent ?? null;
+  const [origin, setOrigin] = useState<Painting | null | undefined>(undefined);
+  useEffect(() => {
+    if (parent === null) return setOrigin(undefined);
+    // Version 0 of the earlier run is not in its files either.
+    if (parentName === null || parent.iteration === 0) return setOrigin(null);
+    let stop = false;
+    getJson<IterationRecord>(fileUrl(parentName, `${iterFile(parent.iteration)}.json`))
+      .then((it) => !stop && setOrigin(it.painting))
+      .catch(() => !stop && setOrigin(null));
     return () => {
       stop = true;
     };
-  }, [name, key]);
-  return loaded;
+  }, [parentName, parent?.iteration]);
+  return parent === null ? undefined : origin === undefined ? null : origin;
 }
 
 function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
@@ -310,17 +344,26 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
     (d) => d.summary.running,
   );
   const files = useIterationFiles(detail);
+  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => false);
+  const lineage = lineageOf(run, history?.runs ?? []);
+  const origin = useOrigin(detail, lineage.parent);
   const [role, setRole] = useState<Role | undefined>(undefined);
   const [shown, setShown] = useState<number | undefined>(undefined);
-  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => false);
   const s = detail?.summary;
   useEffect(() => {
     if (s !== undefined) document.title = `${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
   }, [s?.state, s?.brief]);
   const versions = detail === undefined ? [] : versionsOf(detail, files);
+  // While it runs, the plan and the requirements being worked on are only in progress.json.
+  const plan = detail?.record?.plan ?? detail?.progress?.plan;
+  const pending = detail?.summary.running ? detail.progress?.requirements : undefined;
   const messages = useMemo(
-    () => roleMessages(detail?.record?.plan, versions),
-    [detail?.record?.plan, versions.length, versions.at(-1)?.index],
+    () =>
+      roleMessages(plan, versions, {
+        ...(origin !== undefined ? { origin } : {}),
+        ...(pending !== undefined ? { pending } : {}),
+      }),
+    [plan, versions.length, versions.at(-1)?.index, origin, pending?.iteration],
   );
   if (detail === undefined || s === undefined) {
     return error === undefined ? (
@@ -331,9 +374,10 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   }
   const progress = detail.progress;
   const working = s.running ? activeRole(progress?.phase) : undefined;
+  // Waiting for the person on the terminal to pick the finished version: no more notes go in.
+  const painting = s.running && progress?.phase !== "choosing_final";
   const hasPlanner = (detail.record?.models ?? progress?.models)?.planner !== undefined;
-  const { calls, models } = callsOf(detail);
-  const usage = usageByRole(calls, models);
+  const usage = usageOf(detail);
   const picture =
     shown !== undefined
       ? fileUrl(run, `${iterFile(shown)}.png`)
@@ -342,7 +386,6 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
         : s.image !== null
           ? fileUrl(run, s.image)
           : undefined;
-  const lineage = lineageOf(run, history?.runs ?? []);
   const maxIterations = progress?.maxIterations;
   return (
     <section class="atelier" aria-labelledby="atelier-title">
@@ -382,9 +425,9 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
         versions={versions}
         shown={shown}
         onShow={setShown}
-        rewind={s.running && progress !== null && canRewind(progress) ? progress.runId : undefined}
+        rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
       />
-      {s.running && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
+      {painting && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
       {versions.length > 0 && (
         <ExportPanel
           run={run}
@@ -454,7 +497,7 @@ function UsageTable({ usage }: { usage: ReturnType<typeof usageByRole> }) {
           <tr key={u.role}>
             <th scope="row">{ROLE_NAMES[u.role]}</th>
             <td>{u.model ?? "記録なし"}</td>
-            <td>{u.calls}</td>
+            <td>{u.calls ?? "記録なし"}</td>
             <td>{u.inputTokens}</td>
             <td>{u.outputTokens}</td>
             <td>{usd(u.costUsd)}</td>
