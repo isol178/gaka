@@ -110,6 +110,18 @@ describe("svgLosses", () => {
       "中を塗った文字は、画像として埋め込まれます",
     );
   });
+
+  it("says that an SVG keeps no blend mode, and which ones the painting uses", () => {
+    const lamp = fixture("lamplight-blend");
+    const losses = svgLosses(lamp);
+    expect(losses.some((l) => l.startsWith("合成（") && l.includes("multiply"))).toBe(true);
+    const blended = lamp.layers
+      .filter((l) =>
+        l.ops.some((o) => "blend" in o && o.blend !== undefined && o.blend !== "normal"),
+      )
+      .map((l) => l.id);
+    expect(svgLosses(lamp, blended).some((l) => l.startsWith("合成（"))).toBe(false);
+  });
 });
 
 describe("loadVersion", () => {
@@ -123,6 +135,25 @@ describe("loadVersion", () => {
     writeFileSync(join(dir, "session.json"), JSON.stringify({ finalIteration: 1 }));
     expect(loadVersion(dir).version).toBe(1);
     expect(() => loadVersion(dir, 5)).toThrow(/反復 5/);
+  });
+
+  it("leaves out the files an earlier run left in a folder painted in again", () => {
+    const lake = fixture("lake-ridge");
+    const poster = fixture("book-fair-poster");
+    // The earlier run went to 3; the new one has finished 1 and paints 2.
+    const dir = runWith([poster, poster, poster]);
+    writeFileSync(join(dir, "iter-01.json"), JSON.stringify({ index: 1, painting: lake }));
+    writeFileSync(join(dir, "session.json"), JSON.stringify({ finalIteration: 3, iterations: [] }));
+    writeFileSync(join(dir, "progress.json"), JSON.stringify({ phase: "painting", scores: [6] }));
+    expect(versionsIn(dir)).toEqual([1]);
+    expect(loadVersion(dir)).toEqual({ version: 1, painting: lake });
+    expect(() => loadVersion(dir, 3)).toThrow(/反復 3/);
+    // Once it ended with two: its record says which they are.
+    rmSync(join(dir, "progress.json"));
+    const its = [1, 2].map((index) => ({ index, painting: lake }));
+    writeFileSync(join(dir, "session.json"), JSON.stringify({ iterations: its }));
+    expect(versionsIn(dir)).toEqual([1, 2]);
+    expect(loadVersion(dir).version).toBe(2);
   });
 
   it("finds version 0 of a branched run, the earlier run's picture", () => {

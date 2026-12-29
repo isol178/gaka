@@ -7,6 +7,7 @@ import type { Painting } from "@gaka/dsl";
 import { renderImage } from "@gaka/renderer/node";
 import { ExportError, type ExportRequest, exportSize, FORMATS, svgLosses } from "./export-plan.ts";
 import type { Progress } from "./progress.ts";
+import { isRunning } from "./rewind.ts";
 import type { IterationRecord, ParentRef, SessionRecord } from "./session.ts";
 
 export interface ExportResult {
@@ -51,13 +52,33 @@ export function exportImage(p: Painting, req: ExportRequest): ExportResult {
   return { data, ...size, warnings: req.format === "svg" ? svgLosses(p, omit) : [] };
 }
 
-/** The versions a run has painted, by their iteration files. */
+/**
+ * The versions a run has painted, by their iteration files. A folder painted in again still holds
+ * the files of the earlier run, so only those of the newest run count: up to the iterations its
+ * progress.json has finished, or, without one, those its session.json has.
+ */
 export function versionsIn(runDir: string): number[] {
   if (!existsSync(runDir)) return [];
-  return readdirSync(runDir)
+  const files = readdirSync(runDir)
     .flatMap((f) => /^iter-(\d{2})\.json$/.exec(f)?.[1] ?? [])
     .map(Number)
     .sort((a, b) => a - b);
+  const progress = readJson<Progress>(join(runDir, "progress.json"));
+  if (Array.isArray(progress?.scores)) return files.filter((n) => n <= progress.scores.length);
+  const record = readJson<SessionRecord>(join(runDir, "session.json"));
+  if (Array.isArray(record?.iterations)) {
+    const kept = new Set(record.iterations.map((it) => it.index));
+    return files.filter((n) => kept.has(n));
+  }
+  return files;
+}
+
+/** The record of the run now in the folder: none while a new run paints over an earlier one's. */
+function recordOf(runDir: string): SessionRecord | undefined {
+  const progress = readJson<Progress>(join(runDir, "progress.json"));
+  return isRunning(progress?.phase)
+    ? undefined
+    : readJson<SessionRecord>(join(runDir, "session.json"));
 }
 
 function readJson<T>(path: string): T | undefined {
@@ -84,7 +105,7 @@ function parentDir(runDir: string, parent: ParentRef): string | undefined {
  * earlier run. Undefined when neither can be read.
  */
 function originOf(runDir: string, depth = 0): Painting | undefined {
-  const record = readJson<SessionRecord>(join(runDir, "session.json"));
+  const record = recordOf(runDir);
   if (record?.finalIteration === 0 && record.finalPainting !== undefined) {
     return record.finalPainting;
   }
@@ -112,7 +133,7 @@ export function loadVersion(
   version?: number,
 ): { version: number; painting: Painting } {
   const have = versionsIn(runDir);
-  const picked = readJson<SessionRecord>(join(runDir, "session.json"))?.finalIteration;
+  const picked = recordOf(runDir)?.finalIteration;
   const wanted = version ?? picked ?? have.at(-1);
   if (wanted === 0) {
     const origin = originOf(runDir);

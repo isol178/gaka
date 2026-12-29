@@ -84,6 +84,19 @@ export function svgLosses(p: Painting, omit: readonly string[] = []): string[] {
   if (ops.some((o) => o.op === "text" && (o.paint?.length ?? 0) > 0)) {
     losses.push("中を塗った文字は、画像として埋め込まれます");
   }
+  // The SVG keeps no compositing: the paint covers what is under it, so the colors change a lot.
+  const blends = [
+    ...new Set(
+      ops.flatMap((o) =>
+        "blend" in o && o.blend !== undefined && o.blend !== "normal" ? [o.blend] : [],
+      ),
+    ),
+  ];
+  if (blends.length > 0) {
+    losses.push(
+      `合成（${blends.join("、")}）は入らず、重ねた色が下の絵を覆うので、色が大きく変わります`,
+    );
+  }
   return losses;
 }
 
