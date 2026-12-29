@@ -58,6 +58,7 @@ export type Case =
         imagesShownLast?: string[];
         changedLayersLast?: string[];
         finalLayers?: string[];
+        pastEdges?: string[][];
         painterImagesLast?: string[];
         comparisonLast?: string;
         bases?: (number | null)[];

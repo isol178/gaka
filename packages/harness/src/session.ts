@@ -68,7 +68,7 @@ import {
   withPlainChecks,
 } from "./requirements.ts";
 import { baseOf, fixesOf, pickedBase, type Version, type VersionQuestion } from "./rewind.ts";
-import { drawScripts, hasScripts, layerWithoutDrawn } from "./script/painting.ts";
+import { drawScripts, hasScripts, layerWithoutDrawn, scriptReport } from "./script/painting.ts";
 import { partialPainting } from "./stream.ts";
 import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
 import {
@@ -1471,6 +1471,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       });
       const texts = textReport(painting);
       if (texts.length > 0) obs.metrics.text = texts;
+      const extents = scriptReport(painting);
+      if (extents.length > 0) obs.metrics.scripts = extents;
 
       const currentView = overview(obs);
       const askComposition = looksAtComposition(cfg, record) && currentView !== undefined;
