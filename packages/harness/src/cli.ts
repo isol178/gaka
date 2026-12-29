@@ -98,6 +98,7 @@ const { values, positionals } = parseArgs({
     "no-compare": { type: "boolean", default: false },
     "no-planner": { type: "boolean", default: false },
     "no-composition": { type: "boolean", default: false },
+    "no-scripts": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
     case: { type: "string" },
     cassette: { type: "string" },
@@ -469,7 +470,7 @@ if (positionals[0] !== "paint" || !brief || !values.painter || !values.critic) {
       "       [--style <file> | --no-style]  (default: the nearest GAKA.md above the run folder)\n" +
       "       [--no-compare]  (skip asking the Critic whether each revision beats the one before)\n" +
       "       [--no-composition]  (skip asking the Critic how the eye moves over the picture)\n" +
-      "       [--scripts]  (let the Painter compute shapes with JavaScript, run in a sandbox)\n" +
+      "       [--no-scripts]  (keep the Painter from computing shapes with JavaScript, run in a sandbox)\n" +
       "       [--approve-plan]  (show the plan and wait for approval before painting)\n" +
       "       gaka recap <runDir>\n" +
       '       gaka note [runDir] "<instruction>"\n' +
@@ -659,7 +660,7 @@ function saveCassette(status: string): void {
       `${values["no-compare"] ? "" : "; replay with compare: true"}` +
       `${values["no-composition"] ? "" : "; replay with composition: true"}` +
       `${plannerProfile ? "; replay with requirements: true" : ""}` +
-      `${values.scripts ? "; replay with scripts: true" : ""}.`,
+      `${values["no-scripts"] ? "" : "; replay with scripts: true"}.`,
     { ...(planner ? { planner } : {}), painter, critic },
   );
   writeFileSync(join(outDir, "cassette.json"), `${JSON.stringify(cassette, null, 2)}\n`);
@@ -723,7 +724,7 @@ try {
     ...(style ? { style } : {}),
     compare: !values["no-compare"],
     composition: !values["no-composition"],
-    ...(values.scripts ? { scripts: true } : {}),
+    scripts: !values["no-scripts"],
     ...(values["approve-plan"] ? { reviewPlan: reviewPlanOnTerminal } : {}),
   });
 } catch (err) {
