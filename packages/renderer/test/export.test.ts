@@ -71,3 +71,74 @@ describe("renderImage", () => {
     expect(svg).not.toContain("<text");
   });
 });
+
+describe("renderImage of letters filled with paint", () => {
+  const poster = (noise: boolean): Painting =>
+    ({
+      version: "0.1",
+      canvas: { width: 192, height: 256, seed: 7 },
+      regions: { frame: { x: 0.05, y: 0.2, w: 0.9, h: 0.6 } },
+      layers: [
+        {
+          id: "title",
+          ops: [
+            {
+              op: "text",
+              text: "GA",
+              font: "heavy",
+              size: 0.5,
+              color: "#000000",
+              region: "frame",
+              paint: [
+                { op: "fill", color: "#808080" },
+                ...(noise ? [{ op: "noise", strength: 0.2 }] : []),
+                {
+                  op: "stroke",
+                  dir: "random",
+                  length: "long",
+                  density: "high",
+                  palette: ["#ff0000", "#0000ff"],
+                  opacity: 1,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }) as Painting;
+
+  /** The mean difference of red, inside the letters, between the painting and one drawn twice as large. */
+  async function redGap(p: Painting): Promise<number> {
+    const { width, height } = p.canvas;
+    const own = await pixels(renderImage(p, { format: "png", width, height }), width, height);
+    const large = await loadImage(
+      renderImage(p, { format: "png", width: width * 2, height: height * 2 }),
+    );
+    const shrunk = createCanvas(width, height);
+    shrunk.getContext("2d").drawImage(large, 0, 0, width, height);
+    const back = shrunk.getContext("2d").getImageData(0, 0, width, height).data;
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < own.length; i += 4) {
+      if ((own[i] ?? 0) === 255 && (own[i + 1] ?? 0) === 255) continue;
+      sum += Math.abs((own[i] ?? 0) - (back[i] ?? 0));
+      n++;
+    }
+    return sum / n;
+  }
+
+  it("keeps the strokes after noise where they are when drawn larger", async () => {
+    // The strokes differ a little at another size anyway; noise before them must not add to it.
+    // With one stream for every op inside, the gap with noise was about 2.5 times the other.
+    const plain = await redGap(poster(false));
+    expect(await redGap(poster(true))).toBeLessThan(plain * 1.2);
+  });
+
+  it("draws the same pixels as before at the painting's own size", () => {
+    const p = poster(true);
+    const { width, height } = p.canvas;
+    expect(renderImage(p, { format: "png", width, height }).equals(renderPainting(p).png)).toBe(
+      true,
+    );
+  });
+});

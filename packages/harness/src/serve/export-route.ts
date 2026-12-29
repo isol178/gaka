@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadVersion, versionsIn } from "../export.ts";
+import { exportableVersions, loadVersion } from "../export.ts";
 import {
   FORMATS,
   type ImageFormat,
@@ -40,7 +40,7 @@ export function exportInfo(runDir: string, version: number, omit: string[]): Exp
   const { painting } = loadVersion(runDir, version);
   return {
     version,
-    versions: versionsIn(runDir),
+    versions: exportableVersions(runDir),
     canvas: { width: painting.canvas.width, height: painting.canvas.height },
     layers: painting.layers.map((l) => l.id),
     svgLosses: svgLosses(painting, omit),
@@ -56,39 +56,71 @@ export interface ExportFile {
   fileName: string;
 }
 
-/** Reads the query of an export request as gaka export's arguments. */
+/**
+ * Reads the query of an export request as gaka export's arguments. A preview takes the same
+ * settings, drawn at the size asked for and then made small (--fit), so it shows how that size
+ * looks. An SVG is previewed as a PNG of the same size.
+ */
 export function exportArgs(query: URLSearchParams, preview: boolean): string[] {
   const args: string[] = [];
   const pass = (key: string) => {
     const v = query.get(key);
     if (v !== null && v !== "") args.push(`--${key}`, v);
   };
-  if (preview) {
-    args.push("--format", "png");
-  } else {
-    for (const key of ["format", "scale", "width", "height", "quality"]) pass(key);
-  }
+  const format = query.get("format");
+  if (preview && format === "svg") args.push("--format", "png");
+  else pass("format");
+  for (const key of ["scale", "width", "height", "quality"]) pass(key);
   if (query.get("transparent") === "1") {
     args.push("--transparent");
     for (const layer of query.getAll("omit")) args.push("--omit", layer);
   }
+  if (preview) args.push("--fit", String(PREVIEW_LONG_SIDE));
   return args;
 }
 
-/** Runs gaka export in a child process and reads the file it wrote. Rejects with its message. */
-export function runExport(
+/** Exports drawn at once; the others wait their turn, so quick changes do not pile up. */
+export const MAX_EXPORTS = 2;
+let running = 0;
+const waiting: (() => void)[] = [];
+
+async function turn(signal: AbortSignal | undefined): Promise<() => void> {
+  if (running >= MAX_EXPORTS) {
+    await new Promise<void>((go, stop) => {
+      const next = () => {
+        signal?.removeEventListener("abort", gone);
+        go();
+      };
+      const gone = () => {
+        const i = waiting.indexOf(next);
+        if (i >= 0) waiting.splice(i, 1);
+        stop(new Error("書き出しを取りやめました"));
+      };
+      if (signal?.aborted) return gone();
+      signal?.addEventListener("abort", gone, { once: true });
+      waiting.push(next);
+    });
+  }
+  running++;
+  return () => {
+    running--;
+    waiting.shift()?.();
+  };
+}
+
+/**
+ * Runs gaka export in a child process and reads the file it wrote. Rejects with its message. The
+ * signal stops it, while it waits or draws, when the page no longer wants the picture.
+ */
+export async function runExport(
   runDir: string,
   version: number,
   query: URLSearchParams,
   preview: boolean,
+  signal?: AbortSignal,
 ): Promise<ExportFile> {
   const args = exportArgs(query, preview);
-  if (preview) {
-    // The preview is a small PNG of the same picture, so it shows what the settings leave out.
-    const { canvas } = exportInfo(runDir, version, []);
-    const long = canvas.width >= canvas.height ? "--width" : "--height";
-    args.push(long, String(Math.min(PREVIEW_LONG_SIDE, Math.max(canvas.width, canvas.height))));
-  }
+  const done = await turn(signal);
   const dir = mkdtempSync(join(tmpdir(), "gaka-export-"));
   const out = join(dir, "image");
   const cmd = [
@@ -103,20 +135,26 @@ export function runExport(
     "--json",
   ];
   return new Promise<ExportFile>((resolve, reject) => {
-    execFile(TSX, cmd, { encoding: "utf8", timeout: 120_000 }, (err, stdout, stderr) => {
-      try {
-        if (err !== null) {
-          const message = stderr.trim().replace(/^gaka export: /, "");
-          reject(new Error(message || err.message));
-          return;
+    execFile(
+      TSX,
+      cmd,
+      { encoding: "utf8", timeout: 120_000, ...(signal !== undefined ? { signal } : {}) },
+      (err, stdout, stderr) => {
+        try {
+          if (err !== null) {
+            const message = stderr.trim().replace(/^gaka export: /, "");
+            reject(new Error(message || err.message));
+            return;
+          }
+          const result = JSON.parse(stdout) as { name: string; format: ImageFormat };
+          resolve({ data: readFileSync(out), type: MIME[result.format], fileName: result.name });
+        } catch (e) {
+          reject(e);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+          done();
         }
-        const done = JSON.parse(stdout) as { name: string; format: ImageFormat };
-        resolve({ data: readFileSync(out), type: MIME[done.format], fileName: done.name });
-      } catch (e) {
-        reject(e);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    });
+      },
+    );
   });
 }

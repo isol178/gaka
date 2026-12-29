@@ -698,7 +698,18 @@ function drawLetters(ctx: Ctx2D, layout: TextLayout, color: string): void {
 }
 
 /** Draws a text op. The fonts must be registered (Node) or loaded (browser) first. */
-export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
+/**
+ * Draws a text op. The ops painted inside the letters share `rng`, unless `inner` gives the stream
+ * each one starts on, which an export at another size uses to start them where they start at the
+ * painting's own size.
+ */
+export function drawText(
+  ctx: Ctx2D,
+  p: Painting,
+  op: TextOp,
+  rng: Rng,
+  inner?: (index: number) => Rng,
+): void {
   const layout = placeText(ctx, p, op);
   ctx.globalAlpha = op.opacity ?? 1;
   if (op.paint === undefined || op.paint.length === 0) {
@@ -720,15 +731,15 @@ export function drawText(ctx: Ctx2D, p: Painting, op: TextOp, rng: Rng): void {
     w: Math.max(1, Math.min(width, Math.ceil(layout.box.x + layout.box.w) + 1) - x),
     h: Math.max(1, Math.min(height, Math.ceil(layout.box.y + layout.box.h) + 1) - y),
   };
-  for (const inner of op.paint) {
+  op.paint.forEach((o, i) => {
     paintArea(
       sheet.ctx,
       p,
-      inner,
-      inner.region === undefined ? { rect } : resolveArea(p, inner.region),
-      rng,
+      o,
+      o.region === undefined ? { rect } : resolveArea(p, o.region),
+      inner?.(i) ?? rng,
     );
-  }
+  });
   ctx.drawImage(sheet.image as never, 0, 0);
 }
 
@@ -761,13 +772,57 @@ function paintArea(ctx: Ctx2D, p: Painting, op: Exclude<Op, TextOp>, area: Area,
   ctx.restore();
 }
 
-function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
+/** An Rng that counts how many numbers it has given. */
+function counting(rng: Rng): { rng: Rng; used: () => number } {
+  let n = 0;
+  return {
+    rng: () => {
+      n++;
+      return rng();
+    },
+    used: () => n,
+  };
+}
+
+/**
+ * Where each op inside the letters starts on the text op's stream when the painting is drawn at
+ * its own size. The ops inside share one stream, and how many numbers an op takes depends on the
+ * size (noise takes one per pixel), so at another size every op after the first would start
+ * elsewhere and paint something else. Drawn once at the own size on a sheet, only to count.
+ */
+function innerStarts(p: Painting, op: TextOp, seed: number, at: Painting["canvas"]): number[] {
+  const own: Painting = { ...p, canvas: at };
+  const sheet = newSheet(at.width, at.height);
+  const count = counting(createRng(seed));
+  const starts: number[] = [];
+  drawText(sheet.ctx, own, op, count.rng, (i) => {
+    starts[i] = count.used();
+    return count.rng;
+  });
+  return starts;
+}
+
+function applyOp(ctx: Ctx2D, p: Painting, op: Op, seed: number, own?: Painting["canvas"]): void {
+  const rng = createRng(seed);
   if (op.op !== "text") {
     paintArea(ctx, p, op, resolveArea(p, op.region), rng);
     return;
   }
+  const resized =
+    own !== undefined &&
+    (own.width !== p.canvas.width || own.height !== p.canvas.height) &&
+    (op.paint?.length ?? 0) > 1;
+  const starts = resized ? innerStarts(p, op, seed, own) : undefined;
+  const inner =
+    starts === undefined
+      ? undefined
+      : (i: number) => {
+          const at = createRng(seed);
+          for (let n = 0; n < (starts[i] ?? 0); n++) at();
+          return at;
+        };
   ctx.save();
-  drawText(ctx, p, op, rng);
+  drawText(ctx, p, op, rng, inner);
   ctx.restore();
 }
 
@@ -785,6 +840,11 @@ export interface RenderOptions {
   background?: boolean;
   /** Layers left out. The others keep their strokes: each op has its own random stream. */
   omit?: readonly string[];
+  /**
+   * The canvas the painting was made for, when it is drawn at another size for an export. Ops
+   * painted inside letters then start on their random streams where they do at that size.
+   */
+  ownCanvas?: Painting["canvas"];
 }
 
 /** One op of a painting, named by its layer id and its index in that layer. */
@@ -816,7 +876,7 @@ export function renderPartial(
     if (omitted.has(layer.id)) continue;
     layer.ops.forEach((op, i) => {
       if (shown(layer.id, i))
-        applyOp(ctx, p, op, createRng(deriveSeed(p.canvas.seed, layer.id, i)));
+        applyOp(ctx, p, op, deriveSeed(p.canvas.seed, layer.id, i), opts.ownCanvas);
     });
   }
 }

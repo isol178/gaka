@@ -35,7 +35,11 @@ const fileUrl = (run: string, file: string) =>
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error(`${res.status}`);
+  if (!res.ok) {
+    // The server says why in { error } where it can; else the status is all there is.
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+    throw new Error(typeof body.error === "string" ? body.error : `${res.status}`);
+  }
   return (await res.json()) as T;
 }
 
@@ -632,30 +636,67 @@ const FORMAT_NOTE: Record<ImageFormat, string> = {
   svg: "ベクター編集ソフトでの加工に。数 MB になることがあります",
 };
 
+/**
+ * The layer offered to leave out when the background goes clear: the bottom one, unless it is the
+ * only one. Which layer is the background is for the person (D25).
+ */
+function firstOmit(layers: string[]): string[] {
+  return layers.length > 1 && layers[0] !== undefined ? [layers[0]] : [];
+}
+
 function ExportPanel(props: { run: string; version: number; open: boolean }) {
   const [format, setFormat] = useState<ImageFormat>("png");
   const [mode, setMode] = useState<"scale" | "width" | "height">("scale");
   const [scale, setScale] = useState(1);
   const [pixels, setPixels] = useState("");
-  const [quality, setQuality] = useState(92);
+  const [quality, setQuality] = useState("92");
   const [transparent, setTransparent] = useState(false);
   const [omit, setOmit] = useState<string[]>([]);
+  const [open, setOpen] = useState(props.open);
   const [info, setInfo] = useState<ExportInfo | undefined>(undefined);
+  const [infoError, setInfoError] = useState<string | undefined>(undefined);
   const base = `/api/runs/${encodeURIComponent(props.run)}/versions/${props.version}`;
   const omitQuery = omit.map((l) => `omit=${encodeURIComponent(l)}`).join("&");
   useEffect(() => {
     let stop = false;
     getJson<ExportInfo>(`${base}/export-info?${omitQuery}`)
       .then((i) => {
-        if (!stop) setInfo(i);
+        if (stop) return;
+        setInfo(i);
+        setInfoError(undefined);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        if (!stop) setInfoError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       stop = true;
     };
   }, [base, omitQuery]);
-  if (info === undefined) return null;
-  const canFormat = format === "jpeg" ? !transparent : true;
+  // Another version may lack a layer that was left out: keep only those it has.
+  const layers = info?.layers.join("\n");
+  useEffect(() => {
+    if (info === undefined) return;
+    setOmit((o) => {
+      const kept = o.filter((l) => info.layers.includes(l));
+      if (kept.length === o.length) return o;
+      return kept.length === 0 && transparent ? firstOmit(info.layers) : kept;
+    });
+  }, [layers]);
+  if (info === undefined) {
+    return infoError === undefined ? null : (
+      <p class="meta export">
+        反復 {props.version} は書き出せません（{infoError}）
+      </p>
+    );
+  }
+  const q = Number(quality);
+  const problems = [
+    ...(format === "jpeg" && transparent ? ["JPEG は背景を透過できません"] : []),
+    ...(transparent && omit.length >= info.layers.length ? ["すべてのレイヤーは外せません"] : []),
+    ...(format === "jpeg" && !(Number.isInteger(q) && q >= 1 && q <= 100)
+      ? ["画質は 1 から 100 の整数で指定してください"]
+      : []),
+  ];
   let size: { width: number; height: number } | undefined;
   let sizeError = "";
   try {
@@ -670,21 +711,23 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
   const query = new URLSearchParams({ format });
   if (mode === "scale") query.set("scale", String(scale));
   else query.set(mode, pixels);
-  if (format === "jpeg") query.set("quality", String(quality));
+  if (format === "jpeg") query.set("quality", quality);
   if (transparent) {
     query.set("transparent", "1");
     for (const l of omit) query.append("omit", l);
   }
-  const preview = new URLSearchParams(transparent ? { transparent: "1" } : {});
-  for (const l of transparent ? omit : []) preview.append("omit", l);
+  const ready = size !== undefined && problems.length === 0;
   const toggleTransparent = (on: boolean) => {
     setTransparent(on);
-    // The bottom layer is offered first; which layer is the background is for the person (D25).
-    setOmit(on && omit.length === 0 && info.layers[0] !== undefined ? [info.layers[0]] : []);
+    setOmit(on && omit.length === 0 ? firstOmit(info.layers) : []);
     if (on && format === "jpeg") setFormat("png");
   };
   return (
-    <details class="export" open={props.open}>
+    <details
+      class="export"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
       <summary>反復 {props.version} を書き出す</summary>
       <fieldset>
         <legend>形式</legend>
@@ -755,7 +798,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
             min={1}
             max={100}
             value={quality}
-            onInput={(e) => setQuality(Number(e.currentTarget.value))}
+            onInput={(e) => setQuality(e.currentTarget.value)}
           />
         </label>
       )}
@@ -800,16 +843,23 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
           ))}
         </ul>
       )}
-      <figure class={transparent ? "preview checker" : "preview"}>
-        <img src={`${base}/preview?${preview.toString()}`} alt="書き出す絵の縮小表示" />
-        <figcaption>選んだ設定で描いた縮小表示</figcaption>
-      </figure>
-      {size !== undefined && canFormat ? (
+      {/* Only while open: each picture is drawn in a child process. */}
+      {open && ready && (
+        <figure class={transparent ? "preview checker" : "preview"}>
+          <img src={`${base}/preview?${query.toString()}`} alt="書き出す絵の縮小表示" />
+          <figcaption>選んだ大きさで描いてから縮めた表示</figcaption>
+        </figure>
+      )}
+      {ready ? (
         <a class="download" href={`${base}/export?${query.toString()}`} download>
           書き出す
         </a>
       ) : (
-        <p class="meta">設定を直すと書き出せます</p>
+        <ul class="warn" aria-live="polite">
+          {(size === undefined ? [sizeError] : problems).map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
       )}
     </details>
   );

@@ -5,6 +5,7 @@ import type { Painting } from "@gaka/dsl";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ExportError,
+  exportableVersions,
   exportFileName,
   exportImage,
   exportSize,
@@ -16,6 +17,7 @@ import {
   versionsIn,
   type WatchServer,
 } from "../src/index.ts";
+import { exportArgs, runExport } from "../src/serve/export-route.ts";
 
 const fixture = (name: string): Painting =>
   JSON.parse(
@@ -122,16 +124,62 @@ describe("loadVersion", () => {
     expect(loadVersion(dir).version).toBe(1);
     expect(() => loadVersion(dir, 5)).toThrow(/反復 5/);
   });
+
+  it("finds version 0 of a branched run, the earlier run's picture", () => {
+    const lake = fixture("lake-ridge");
+    const poster = fixture("book-fair-poster");
+    const earlier = runWith([lake, poster], "earlier");
+    const runs = join(earlier, "..");
+    const branch = join(runs, "branch");
+    mkdirSync(branch);
+    writeFileSync(join(branch, "iter-01.json"), JSON.stringify({ index: 1, painting: lake }));
+    // The path as gaka was given it: relative to where it ran, so only the folder name is found.
+    const parent = { run: "runs/earlier", iteration: 2 };
+    writeFileSync(join(branch, "progress.json"), JSON.stringify({ parent }));
+    expect(loadVersion(branch, 0)).toEqual({ version: 0, painting: poster });
+    expect(exportableVersions(branch)).toEqual([0, 1]);
+    // 0 picked as finished: the record has the picture itself.
+    writeFileSync(
+      join(branch, "session.json"),
+      JSON.stringify({
+        finalIteration: 0,
+        finalPainting: poster,
+        parent: { run: "gone", iteration: 1 },
+      }),
+    );
+    expect(loadVersion(branch)).toEqual({ version: 0, painting: poster });
+    writeFileSync(
+      join(branch, "session.json"),
+      JSON.stringify({ parent: { run: "gone", iteration: 1 } }),
+    );
+    expect(() => loadVersion(branch, 0)).toThrow(/分岐元の実行が見つからない/);
+    expect(exportableVersions(branch)).toEqual([1]);
+  });
 });
 
 describe("exportFileName", () => {
   it("names the run, the version and the size, and says when the background is clear", () => {
     const size = { width: 1536, height: 2048 };
-    expect(exportFileName("2026-12-25T11-36-32-970Z", 2, size, "png", false)).toBe(
+    expect(exportFileName("2026-12-25T11-36-32-970Z", 2, size, "png")).toBe(
       "2026-12-25T11-36-32-970Z-v2-1536x2048.png",
     );
-    expect(exportFileName("r", 1, size, "jpeg", false)).toBe("r-v1-1536x2048.jpg");
-    expect(exportFileName("r", 1, size, "svg", true)).toBe("r-v1-1536x2048-transparent.svg");
+    expect(exportFileName("r", 1, size, "jpeg")).toBe("r-v1-1536x2048.jpg");
+    expect(exportFileName("r", 1, size, "svg", { transparent: true })).toBe(
+      "r-v1-1536x2048-transparent.svg",
+    );
+  });
+
+  it("gives two exports with other layers left out or another quality two names", () => {
+    const size = { width: 256, height: 192 };
+    const a = exportFileName("r", 1, size, "png", { transparent: true, omit: ["background"] });
+    const b = exportFileName("r", 1, size, "png", { transparent: true, omit: ["midground"] });
+    expect(a).toBe("r-v1-256x192-transparent-without-background.png");
+    expect(a).not.toBe(b);
+    expect(exportFileName("r", 1, size, "png", { transparent: true, omit: ["b", "a/x"] })).toBe(
+      "r-v1-256x192-transparent-without-a_x+b.png",
+    );
+    expect(exportFileName("r", 1, size, "jpeg", { quality: 80 })).toBe("r-v1-256x192-q80.jpg");
+    expect(exportFileName("r", 1, size, "png", { quality: 80 })).toBe("r-v1-256x192.png");
   });
 });
 
@@ -157,11 +205,26 @@ describe("exports from the local pages", () => {
     expect(preview.status).toBe(200);
     expect(preview.headers.get("content-type")).toBe("image/png");
     expect(preview.headers.get("content-disposition")).toBeNull();
+    // Drawn at the size asked for, then made small: 4 times 256×192, shrunk to 480 on the long side.
+    const large = await at("preview?format=svg&scale=4");
+    expect(large.headers.get("content-type")).toBe("image/png");
+    const png = Buffer.from(await large.arrayBuffer());
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([480, 360]);
+    expect(exportArgs(new URLSearchParams("format=jpeg&quality=80&scale=2"), true)).toEqual([
+      "--format",
+      "jpeg",
+      "--scale",
+      "2",
+      "--quality",
+      "80",
+      "--fit",
+      "480",
+    ]);
 
     const file = await at("export?format=png&scale=2&transparent=1&omit=background");
     expect(file.status).toBe(200);
     expect(file.headers.get("content-disposition")).toContain(
-      "2026-12-29T00-00-00-000Z-v1-512x384-transparent.png",
+      "2026-12-29T00-00-00-000Z-v1-512x384-transparent-without-background.png",
     );
     expect(Buffer.from(await file.arrayBuffer()).readUInt32BE(16)).toBe(512);
 
@@ -171,5 +234,12 @@ describe("exports from the local pages", () => {
     expect((await at("export-info?x")).status).toBe(200);
     expect((await fetch(new URL("/api/runs/missing/versions/1/export", s.url))).status).toBe(404);
     expect((await at("../9/export-info")).status).toBe(404);
+  });
+
+  it("does not start an export the page no longer wants", async () => {
+    const dir = runWith([fixture("lake-ridge")]);
+    const stop = new AbortController();
+    stop.abort();
+    await expect(runExport(dir, 1, new URLSearchParams(), true, stop.signal)).rejects.toThrow();
   });
 });

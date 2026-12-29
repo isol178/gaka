@@ -363,7 +363,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
         }
       }
       const preview = what === "preview";
-      runExport(dir, Number(number), query, preview)
+      // A page that moved on (another version, other settings) closes the request: stop drawing.
+      const stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) stop.abort();
+      });
+      runExport(dir, Number(number), query, preview, stop.signal)
         .then((file) => {
           res.writeHead(200, {
             "content-type": file.type,
@@ -377,7 +382,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
           res.end(file.data);
         })
         .catch((err: unknown) => {
-          if (!res.headersSent) json(400, { error: message(err) });
+          if (!res.headersSent && !stop.signal.aborted) json(400, { error: message(err) });
         });
       return;
     }

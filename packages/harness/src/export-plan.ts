@@ -95,14 +95,28 @@ export const MIME: Record<ImageFormat, string> = {
   svg: "image/svg+xml",
 };
 
-/** The file name of an export: the run, the version and the size, e.g. <run>-v2-1536x2048.png. */
+/** What an export left out or chose, which its file name says so two exports do not clash. */
+export interface ExportNameParts {
+  transparent?: boolean;
+  omit?: readonly string[];
+  quality?: number;
+}
+
+/**
+ * The file name of an export: the run, the version, the size, and the settings that change the
+ * picture, e.g. <run>-v2-1536x2048-transparent-without-sky.png or <run>-v2-1536x2048-q80.jpg.
+ */
 export function exportFileName(
   run: string,
   version: number,
   size: { width: number; height: number },
   format: ImageFormat,
-  transparent: boolean,
+  parts: ExportNameParts = {},
 ): string {
-  const clear = transparent ? "-transparent" : "";
-  return `${run}-v${version}-${size.width}x${size.height}${clear}.${EXTENSION[format]}`;
+  const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]+/g, "_");
+  const omit = [...(parts.omit ?? [])].sort().map(safe);
+  const clear = parts.transparent ? "-transparent" : "";
+  const without = omit.length > 0 ? `-without-${omit.join("+")}` : "";
+  const quality = format === "jpeg" && parts.quality !== undefined ? `-q${parts.quality}` : "";
+  return `${run}-v${version}-${size.width}x${size.height}${clear}${without}${quality}.${EXTENSION[format]}`;
 }

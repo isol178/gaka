@@ -2,11 +2,12 @@
 // drawn again from its DSL, so a larger image is not blurred and a JPEG is compressed only once.
 // Used by gaka export, which the local pages call as a child process.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Painting } from "@gaka/dsl";
 import { renderImage } from "@gaka/renderer/node";
 import { ExportError, type ExportRequest, exportSize, FORMATS, svgLosses } from "./export-plan.ts";
-import type { IterationRecord, SessionRecord } from "./session.ts";
+import type { Progress } from "./progress.ts";
+import type { IterationRecord, ParentRef, SessionRecord } from "./session.ts";
 
 export interface ExportResult {
   data: Buffer;
@@ -59,6 +60,49 @@ export function versionsIn(runDir: string): number[] {
     .sort((a, b) => a - b);
 }
 
+function readJson<T>(path: string): T | undefined {
+  if (!existsSync(path)) return undefined;
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The folder of the run a branched run started from. A parent reference keeps the path as it was
+ * given, which may be relative to where gaka ran, so a run of that name beside this one counts too.
+ */
+function parentDir(runDir: string, parent: ParentRef): string | undefined {
+  const ways = [resolve(parent.run), join(dirname(resolve(runDir)), basename(parent.run))];
+  return ways.find((d) => existsSync(d) && resolve(d) !== resolve(runDir));
+}
+
+/**
+ * Version 0 of a branched run: the earlier run's picture it started from, which this run's files
+ * do not hold. From the record's finished painting when 0 was picked as finished, else from the
+ * earlier run. Undefined when neither can be read.
+ */
+function originOf(runDir: string, depth = 0): Painting | undefined {
+  const record = readJson<SessionRecord>(join(runDir, "session.json"));
+  if (record?.finalIteration === 0 && record.finalPainting !== undefined) {
+    return record.finalPainting;
+  }
+  const parent = record?.parent ?? readJson<Progress>(join(runDir, "progress.json"))?.parent;
+  if (parent === undefined || depth > 8) return undefined;
+  const dir = parentDir(runDir, parent);
+  if (dir === undefined) return undefined;
+  if (parent.iteration === 0) return originOf(dir, depth + 1);
+  const file = join(dir, `iter-${String(parent.iteration).padStart(2, "0")}.json`);
+  return readJson<IterationRecord>(file)?.painting;
+}
+
+/** The versions that can be exported: those painted, and 0 when the run branched from one. */
+export function exportableVersions(runDir: string): number[] {
+  const have = versionsIn(runDir);
+  return originOf(runDir) === undefined ? have : [0, ...have];
+}
+
 /**
  * The painting of one version of a run. Without a version: the one a person picked as finished,
  * else the newest.
@@ -68,11 +112,15 @@ export function loadVersion(
   version?: number,
 ): { version: number; painting: Painting } {
   const have = versionsIn(runDir);
-  const session = join(runDir, "session.json");
-  const picked = existsSync(session)
-    ? (JSON.parse(readFileSync(session, "utf8")) as SessionRecord).finalIteration
-    : undefined;
+  const picked = readJson<SessionRecord>(join(runDir, "session.json"))?.finalIteration;
   const wanted = version ?? picked ?? have.at(-1);
+  if (wanted === 0) {
+    const origin = originOf(runDir);
+    if (origin !== undefined) return { version: 0, painting: origin };
+    throw new ExportError(
+      "反復 0 は分岐元の絵ですが、分岐元の実行が見つからないので書き出せません",
+    );
+  }
   if (wanted === undefined || !have.includes(wanted)) {
     throw new ExportError(
       wanted === undefined ? "この実行には、まだ絵がありません" : `反復 ${wanted} の絵はありません`,

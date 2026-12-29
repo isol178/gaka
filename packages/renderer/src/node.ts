@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Painting } from "@gaka/dsl";
-import { createCanvas, SvgExportFlag } from "@napi-rs/canvas";
+import { createCanvas, loadImage, SvgExportFlag } from "@napi-rs/canvas";
 import { registerFonts } from "./fonts.ts";
 import { type Ctx2D, type RenderOptions, render, useSheets } from "./render.ts";
 
@@ -58,7 +58,8 @@ export function renderImage(p: Painting, opts: ImageOptions): Buffer {
   }
   if (p.layers.some((l) => l.ops.some((o) => o.op === "text"))) registerFonts();
   const sized: Painting = { ...p, canvas: { ...p.canvas, width: opts.width, height: opts.height } };
-  const { format, width, height, quality, ...options } = opts;
+  const { format, width, height, quality, ...rest } = opts;
+  const options = { ...rest, ownCanvas: p.canvas };
   if (format === "svg") {
     const svg = createCanvas(width, height, SvgExportFlag.ConvertTextToPaths);
     render(svg.getContext("2d") as unknown as Ctx2D, sized, options);
@@ -69,4 +70,19 @@ export function renderImage(p: Painting, opts: ImageOptions): Buffer {
   return format === "jpeg"
     ? canvas.toBuffer("image/jpeg", quality ?? 92)
     : canvas.toBuffer("image/png");
+}
+
+/** An encoded image (PNG, JPEG or SVG) made smaller, so that its long side is at most `longSide`, as PNG. */
+export async function shrinkImage(data: Buffer, longSide: number): Promise<Buffer> {
+  if (!(Number.isInteger(longSide) && longSide > 0))
+    throw new Error("longSide must be a whole number above 0");
+  const image = await loadImage(data);
+  const k = Math.min(1, longSide / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * k));
+  const height = Math.max(1, Math.round(image.height * k));
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, width, height);
+  return canvas.toBuffer("image/png");
 }

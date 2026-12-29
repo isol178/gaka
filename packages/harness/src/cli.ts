@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import type { ImageFormat } from "@gaka/renderer/node";
+import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
 import { exportImage, loadVersion } from "./export.ts";
 import { exportFileName } from "./export-plan.ts";
@@ -61,6 +61,8 @@ const EXPORT_OPTIONS = {
   transparent: { type: "boolean" },
   omit: { type: "string", multiple: true },
   json: { type: "boolean" },
+  /** For the pages' preview: the long side of the picture, made small after it is drawn. */
+  fit: { type: "string" },
 } as const;
 
 const { values, positionals } = parseArgs({
@@ -204,19 +206,26 @@ if (positionals[0] === "export") {
       ...(opts.transparent ? { transparent: true } : {}),
       ...(opts.omit !== undefined ? { omit: opts.omit } : {}),
     });
-    const name = exportFileName(
-      basename(resolve(runDir)),
-      version,
-      result,
-      format,
-      opts.transparent === true,
-    );
+    const name = exportFileName(basename(resolve(runDir)), version, result, format, {
+      transparent: opts.transparent === true,
+      ...(opts.transparent && opts.omit !== undefined ? { omit: opts.omit } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+    });
+    // --fit is for the pages' preview: drawn at the size asked for, then made small, so it shows
+    // what that size looks like (noise is one pixel at any size).
+    const fit = num(opts.fit);
+    const data = fit === undefined ? result.data : await shrinkImage(result.data, fit);
     const out = opts.out ?? join(runDir, "exports", name);
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, result.data);
+    writeFileSync(out, data);
     for (const w of result.warnings) console.error(`注意: ${w}`);
     // --json is for the local pages, which run this as a child process.
-    const done = { file: out, name, format, warnings: result.warnings };
+    const done = {
+      file: out,
+      name,
+      format: fit === undefined ? format : "png",
+      warnings: result.warnings,
+    };
     console.log(opts.json ? JSON.stringify(done) : out);
     process.exit(0);
   } catch (err) {
