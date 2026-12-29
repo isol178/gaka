@@ -4,7 +4,7 @@
 
 | ツール | バージョン | 備考 |
 |---|---|---|
-| Node.js | 22（`.node-version`） | |
+| Node.js | 22（`.node-version`） | 22.18 以上。`script` 命令のワーカーを TypeScript のまま起動するため |
 | pnpm | 10.33.2（`packageManager`） | `corepack enable` で自動的に揃う。pnpm 12 は Node 22 同梱の corepack で起動しない（`docs/tips/`） |
 | uv | 最新 | Python 3.13 は uv が取得する（`observer/.python-version`） |
 

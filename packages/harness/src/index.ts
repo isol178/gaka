@@ -23,6 +23,7 @@ export * from "./recap.ts";
 export * from "./replay.ts";
 export * from "./requirements.ts";
 export * from "./rewind.ts";
+export * from "./script/run.ts";
 export * from "./serve/runs.ts";
 export * from "./serve/server.ts";
 export * from "./session.ts";
