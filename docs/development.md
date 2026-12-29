@@ -24,6 +24,7 @@ pnpm bootstrap
 | `pnpm check` | CI と同じ検査一式（型の鮮度、Biome、tsc、Vitest、Ruff、mypy、pytest、ADR、フック、ワークフロー） |
 | `pnpm check:fast` | Biome、tsc、Ruff だけ |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | TypeScript のテスト |
+| `pnpm test:examples` | お題の作例をすべて描けるか確かめる。時間がかかるので、普段のテストには含めない。CI では、作例、DSL、レンダラーを変えたときと、リリースの PR で実行する |
 | `pnpm py:test` / `pnpm py:lint` / `pnpm py:typecheck` | Python（observer）の検査 |
 | `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |

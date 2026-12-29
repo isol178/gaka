@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:examples": "GAKA_DRAW_EXAMPLES=1 vitest run packages/harness/test/examples.test.ts",
     "py:lint": "cd observer && uv run ruff check . && uv run ruff format --check .",
     "py:typecheck": "cd observer && uv run mypy",
     "py:test": "cd observer && uv run pytest",
