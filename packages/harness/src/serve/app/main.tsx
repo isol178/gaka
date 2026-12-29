@@ -7,22 +7,27 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Example } from "../../examples.ts";
 import { EXAMPLE_CATEGORIES, paintCommand } from "../../examples-plan.ts";
 import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
-import { COMPARISON_LABEL } from "../../labels.ts";
+import { COMPARISON_LABEL, gazePlanLines } from "../../labels.ts";
 import type { PersonNote } from "../../notes.ts";
-import { canRewind } from "../../rewind.ts";
+import { canRewind, versionName } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
 import { versionLabel } from "../../version.ts";
 import type { ExportInfo } from "../export-route.ts";
 import type { FeedbackSummary, RunFeedback } from "../feedback-route.ts";
+import type { PaintAnswer } from "../paint-protocol.ts";
+import type { ActivePaint, PaintSetupInfo, ProfileChoice } from "../paint-runs.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 import {
   activeRole,
   agreementLine,
   type BlindPair,
+  type ChosenModels,
+  estimateSpend,
   filterRuns,
   lineageOf,
   modelsIn,
+  needsBudget,
   nextPair,
   ROLE_NAMES,
   ROLE_WORK,
@@ -56,13 +61,21 @@ type Route =
   | { page: "history" }
   | { page: "atelier"; run: string; exporting: boolean }
   | { page: "compare"; runs: [string, string] }
-  | { page: "examples" };
+  | { page: "examples" }
+  | { page: "start"; example?: string; from?: { run: string; iteration: number } };
 
 function routeOf(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   if (parts[0] === "runs" && parts[1])
     return { page: "atelier", run: parts[1], exporting: parts[2] === "export" };
   if (parts[0] === "examples") return { page: "examples" };
+  if (parts[0] === "start") {
+    if (parts[1] === "example" && parts[2]) return { page: "start", example: parts[2] };
+    const iteration = Number(parts[3]);
+    if (parts[1] === "from" && parts[2] && Number.isInteger(iteration))
+      return { page: "start", from: { run: parts[2], iteration } };
+    return { page: "start" };
+  }
   if (parts[0] === "compare" && parts[1] && parts[2])
     return { page: "compare", runs: [parts[1], parts[2]] };
   return { page: "history" };
@@ -115,6 +128,7 @@ function App() {
         <a href="#/" class="home">
           Gaka
         </a>
+        <a href="#/start">描き始める</a>
         <a href="#/examples">お題の作例</a>
         <span class="local">この PC の中だけで動いています</span>
         <UiFeedbackForm />
@@ -126,6 +140,13 @@ function App() {
         {route.page === "compare" && <Compare runs={route.runs} />}
         {route.page === "history" && <History />}
         {route.page === "examples" && <Examples />}
+        {route.page === "start" && (
+          <Start
+            key={`${route.example ?? ""}/${route.from?.run ?? ""}/${route.from?.iteration ?? ""}`}
+            {...(route.example !== undefined ? { example: route.example } : {})}
+            {...(route.from !== undefined ? { from: route.from } : {})}
+          />
+        )}
       </main>
     </>
   );
@@ -369,10 +390,13 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const [shown, setShown] = useState<number | undefined>(undefined);
   // While a person compares two versions blind, nothing else on the page names or scores them.
   const [blind, setBlind] = useState(false);
+  // A run started from these pages that waits for the person's answer.
+  const [waiting, setWaiting] = useState(false);
   const s = detail?.summary;
   useEffect(() => {
-    if (s !== undefined) document.title = `${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
-  }, [s?.state, s?.brief]);
+    if (s !== undefined)
+      document.title = `${waiting ? "答えを待っています・" : ""}${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
+  }, [s?.state, s?.brief, waiting]);
   const versions = detail === undefined ? [] : versionsOf(detail, files);
   // While it runs, the plan and the requirements being worked on are only in progress.json.
   const plan = detail?.record?.plan ?? detail?.progress?.plan;
@@ -425,6 +449,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           </p>
         )}
       </div>
+      <PaintControl run={run} onWaiting={setWaiting} />
       {blind && <p class="meta">比べ終わるまで、絵、版の並び、講評、点数は隠しています。</p>}
       <figure class="picture" hidden={blind}>
         {picture !== undefined ? (
@@ -451,6 +476,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           shown={shown}
           onShow={setShown}
           rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
+          branch={!s.running}
         />
       )}
       {painting && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
@@ -564,6 +590,8 @@ function Versions(props: {
   onShow: (index: number | undefined) => void;
   /** The run id to send with a rewind, while one can still be asked for. */
   rewind: string | undefined;
+  /** The run has ended: a version starts a new run from the start screen. */
+  branch?: boolean;
 }) {
   const [status, setStatus] = useState("");
   if (props.versions.length === 0) return null;
@@ -592,6 +620,14 @@ function Versions(props: {
               <button type="button" onClick={() => back(it.index)}>
                 この版から描き直す
               </button>
+            )}
+            {props.rewind === undefined && props.branch === true && (
+              <a
+                href={`#/start/from/${encodeURIComponent(props.run)}/${it.index}`}
+                class="branch-link"
+              >
+                この版から描き直す
+              </a>
             )}
           </li>
         ))}
@@ -1147,7 +1183,7 @@ function UiFeedbackForm() {
 
 type ExampleCard = Omit<Example, "painting">;
 
-/** Worked examples of briefs, each a real run, with what it cost. Choosing one starts nothing. */
+/** Worked examples of briefs, each a real run, with what it cost. Choosing one only fills in the start screen. */
 function Examples() {
   const { value, error } = usePolled<{
     examples: ExampleCard[];
@@ -1198,9 +1234,14 @@ function Examples() {
                 <p class="meta">
                   Gaka {versionLabel(e.gaka)}・{e.paintedOn}
                 </p>
-                <button type="button" onClick={() => setChosen(e)}>
-                  このお題を使う
-                </button>
+                <p class="buttons">
+                  <a class="download" href={`#/start/example/${encodeURIComponent(e.id)}`}>
+                    このお題で描き始める
+                  </a>
+                  <button type="button" onClick={() => setChosen(e)}>
+                    端末用のコマンドを見る
+                  </button>
+                </p>
               </article>
             </li>
           ))}
@@ -1212,8 +1253,8 @@ function Examples() {
 }
 
 /**
- * The brief and size of the example, to change before painting. The pages cannot start a run yet
- * (P3), so this gives the command to run on the terminal; nothing starts until a person runs it.
+ * The brief and size of the example, to change before painting on the terminal: this gives the
+ * command, and nothing starts until a person runs it.
  */
 function ExampleStart({ example }: { example: ExampleCard }) {
   const [brief, setBrief] = useState(example.brief);
@@ -1234,7 +1275,7 @@ function ExampleStart({ example }: { example: ExampleCard }) {
   };
   return (
     <section class="example-start" aria-labelledby="example-start-title">
-      <h2 id="example-start-title">「{example.title}」のお題で描く</h2>
+      <h2 id="example-start-title">「{example.title}」のお題を端末で描く</h2>
       <label>
         お題
         <textarea value={brief} onInput={(e) => setBrief(e.currentTarget.value)} />
@@ -1252,7 +1293,7 @@ function ExampleStart({ example }: { example: ExampleCard }) {
         />
       </label>
       <p class="meta">
-        ブラウザから描き始める機能はまだないので、次のコマンドを端末で実行してください。
+        端末で描くときは、次のコマンドを実行してください。
         {example.unmetered
           ? "描き始めたあと、端末に出る案内のとおりに Claude Code の workflow を起動すると進みます。料金の代わりに、プランの使用量を使います。"
           : "作例と同じモデルを使うので、料金がかかります。"}
@@ -1272,6 +1313,607 @@ function ExampleStart({ example }: { example: ExampleCard }) {
       ) : (
         <p class="warn">お題と、整数の幅と高さを入れてください。</p>
       )}
+    </section>
+  );
+}
+
+// ---- Start, and the run started from these pages (P3) ----
+
+type PaintState = { active: ActivePaint | null };
+
+/** A model as the start screen lists it: price or workflow, and why it cannot be used. */
+function profileLabel(p: ProfileChoice): string {
+  const price =
+    p.pricing === null
+      ? "Claude Code のワークフロー"
+      : `入力 $${p.pricing.inputPerMTok}・出力 $${p.pricing.outputPerMTok}（100万トークンあたり）`;
+  const notes = [price, ...(p.vision ? [] : ["画像を見られない"])];
+  return `${p.id}（${notes.join("・")}）${p.missing !== undefined ? `: ${p.missing} が未設定` : ""}`;
+}
+
+function ModelSelect(props: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  profiles: ProfileChoice[];
+  extra?: { value: string; label: string }[];
+}) {
+  return (
+    <label>
+      {props.label}
+      <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
+        {(props.extra ?? [{ value: "", label: "選んでください" }]).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+        {props.profiles.map((p) => (
+          <option key={p.id} value={p.id} disabled={p.missing !== undefined}>
+            {profileLabel(p)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const asNumber = (text: string) => (text.trim() === "" ? undefined : Number(text));
+
+/**
+ * はじめる: the brief, the model of each role, the iterations and the spending limit, with the
+ * rest folded away (section 5). A version of an ended run can be the starting point instead.
+ */
+function Start(props: { example?: string; from?: { run: string; iteration: number } }) {
+  const { value: setup, error } = usePolled<PaintSetupInfo>("/api/paint/setup", () => false);
+  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => false);
+  const { value: examples } = usePolled<{ examples: ExampleCard[] }>("/api/examples", () => false);
+  const { value: paint } = usePolled<PaintState>(
+    "/api/paint",
+    (p) => p.active !== null && p.active.ended === undefined,
+  );
+  const fromRun = props.from?.run;
+  const { value: source } = usePolled<RunDetail | { missing: true }>(
+    fromRun === undefined ? "/api/paint" : `/api/runs/${encodeURIComponent(fromRun)}`,
+    () => false,
+  );
+  const [brief, setBrief] = useState("");
+  const [note, setNote] = useState("");
+  const [painter, setPainter] = useState("");
+  const [critic, setCritic] = useState("");
+  /** "" for the Painter's model, "none" for no Planner. */
+  const [planner, setPlanner] = useState("");
+  const [iterations, setIterations] = useState("5");
+  const [budget, setBudget] = useState("");
+  const [approvePlan, setApprovePlan] = useState(false);
+  const [width, setWidth] = useState("1024");
+  const [height, setHeight] = useState("768");
+  const [seed, setSeed] = useState("42");
+  const [condition, setCondition] = useState("B");
+  const [targetScore, setTargetScore] = useState("");
+  const [noStyle, setNoStyle] = useState(false);
+  const [noCompare, setNoCompare] = useState(false);
+  const [noComposition, setNoComposition] = useState(false);
+  const [status, setStatus] = useState("");
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    document.title = "描き始める - Gaka";
+  }, []);
+  // An example fills in its brief, size and models once.
+  const example = examples?.examples.find((e) => e.id === props.example);
+  useEffect(() => {
+    if (example === undefined) return;
+    setBrief(example.brief);
+    setWidth(String(example.canvas.width));
+    setHeight(String(example.canvas.height));
+    setPainter(example.models.painter);
+    setCritic(example.models.critic);
+    setPlanner(
+      example.models.planner === undefined
+        ? "none"
+        : example.models.planner === example.models.painter
+          ? ""
+          : example.models.planner,
+    );
+  }, [example?.id]);
+
+  if (setup === undefined) {
+    return <p>{error === undefined ? "読み込んでいます" : `設定を読めません（${error}）`}</p>;
+  }
+  const byId = new Map(setup.profiles.map((p) => [p.id, p]));
+  const workflow = (id: string) => byId.get(id)?.workflow === true;
+  const branch = props.from;
+  const sourceDetail =
+    branch !== undefined && source !== undefined && "summary" in source ? source : undefined;
+  const models: ChosenModels = {
+    painter,
+    critic,
+    ...(planner === "none" ? {} : { planner: planner === "" ? painter : planner }),
+  };
+  const chosen = painter !== "" && critic !== "";
+  const budgetNeeded = chosen && needsBudget(workflow, models);
+  const n = Number(iterations);
+  const estimate = chosen ? estimateSpend(history?.runs ?? [], models, n) : undefined;
+  const active = paint?.active;
+  const busy = active !== null && active !== undefined && active.ended === undefined;
+
+  const start = async (e: Event) => {
+    e.preventDefault();
+    setSending(true);
+    setStatus("");
+    const body = {
+      ...(branch !== undefined
+        ? { from: branch, ...(note.trim() !== "" ? { note } : {}) }
+        : { brief }),
+      painter,
+      critic,
+      ...(planner === "none" ? { noPlanner: true } : planner !== "" ? { planner } : {}),
+      iterations: asNumber(iterations),
+      budgetUsd: asNumber(budget),
+      approvePlan,
+      width: asNumber(width),
+      height: asNumber(height),
+      seed: asNumber(seed),
+      condition,
+      targetScore: asNumber(targetScore),
+      noStyle,
+      noCompare,
+      noComposition,
+    };
+    try {
+      const res = await fetch("/api/paint", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const value = (await res.json()) as ActivePaint & { error?: string };
+      if (!res.ok) {
+        setStatus(value.error ?? `始められませんでした（${res.status}）`);
+        return;
+      }
+      location.hash = runHref(value.run);
+    } catch (err) {
+      setStatus(`始められませんでした（${err instanceof Error ? err.message : String(err)}）`);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <section class="start" aria-labelledby="start-title">
+      <h1 id="start-title">{branch === undefined ? "描き始める" : "この版から描き直す"}</h1>
+      {busy && (
+        <p class="warn" role="status">
+          画面から始めた実行がまだ動いています（<a href={runHref(active.run)}>{active.run}</a>
+          ）。同時に動かせるのは1件だけです。
+        </p>
+      )}
+      <form onSubmit={start}>
+        {branch === undefined ? (
+          <label>
+            お題
+            <textarea
+              required
+              value={brief}
+              onInput={(e) => setBrief(e.currentTarget.value)}
+              placeholder="例: 夜明けの静かな山の湖"
+            />
+            <span class="meta">
+              <a href="#/examples">お題の作例</a>から選ぶこともできます。
+            </span>
+          </label>
+        ) : (
+          <div class="source">
+            <img
+              src={fileUrl(branch.run, `${iterFile(branch.iteration)}.png`)}
+              alt={`${versionName(branch.iteration)} の絵`}
+            />
+            <p>
+              <a href={runHref(branch.run)}>{sourceDetail?.summary.brief ?? branch.run}</a> の
+              {versionName(branch.iteration)}
+              から描き直します。キャンバスと計画は元の実行のものを使います。
+            </p>
+            <label>
+              最初の描き直しへの指示（任意。空なら Critic の指摘で直します）
+              <textarea value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+            </label>
+          </div>
+        )}
+        <fieldset>
+          <legend>役ごとのモデル</legend>
+          <ModelSelect
+            label="Painter"
+            value={painter}
+            onChange={setPainter}
+            profiles={setup.profiles}
+          />
+          <ModelSelect
+            label="Critic"
+            value={critic}
+            onChange={setCritic}
+            profiles={setup.profiles}
+          />
+          <ModelSelect
+            label="Planner"
+            value={planner}
+            onChange={setPlanner}
+            profiles={setup.profiles}
+            extra={[
+              { value: "", label: "Painter と同じ" },
+              { value: "none", label: "使わない" },
+            ]}
+          />
+        </fieldset>
+        <label>
+          反復の上限
+          <input
+            type="number"
+            min="1"
+            max="20"
+            value={iterations}
+            onInput={(e) => setIterations(e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          予算の上限（USD）
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={budget}
+            disabled={chosen && !budgetNeeded}
+            required={budgetNeeded}
+            onInput={(e) => setBudget(e.currentTarget.value)}
+          />
+        </label>
+        {branch === undefined && planner !== "none" && (
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={approvePlan}
+              onChange={(e) => setApprovePlan(e.currentTarget.checked)}
+            />
+            計画を承認してから描く
+          </label>
+        )}
+        <details>
+          <summary>細かい設定</summary>
+          {branch === undefined && (
+            <>
+              <label>
+                幅
+                <input
+                  type="number"
+                  min="64"
+                  max="4096"
+                  value={width}
+                  onInput={(e) => setWidth(e.currentTarget.value)}
+                />
+              </label>
+              <label>
+                高さ
+                <input
+                  type="number"
+                  min="64"
+                  max="4096"
+                  value={height}
+                  onInput={(e) => setHeight(e.currentTarget.value)}
+                />
+              </label>
+              <label>
+                シード
+                <input
+                  type="number"
+                  min="0"
+                  value={seed}
+                  onInput={(e) => setSeed(e.currentTarget.value)}
+                />
+              </label>
+            </>
+          )}
+          <label>
+            観察条件
+            <select value={condition} onChange={(e) => setCondition(e.currentTarget.value)}>
+              <option value="A">A: 毎回、絵の全体を見る</option>
+              <option value="B">B: 縮小画像と数値を見る（標準）</option>
+              <option value="C">C: B に加えて、変わった部分と注目する部分の拡大も見る</option>
+            </select>
+          </label>
+          <label>
+            目標点（0〜10、空なら上限まで描く）
+            <input
+              type="number"
+              min="0"
+              max="10"
+              step="0.5"
+              value={targetScore}
+              onInput={(e) => setTargetScore(e.currentTarget.value)}
+            />
+          </label>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={noStyle}
+              onChange={(e) => setNoStyle(e.currentTarget.checked)}
+            />
+            画風メモ（GAKA.md）を使わない
+          </label>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={noCompare}
+              onChange={(e) => setNoCompare(e.currentTarget.checked)}
+            />
+            前の版との比較をしない
+          </label>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={noComposition}
+              onChange={(e) => setNoComposition(e.currentTarget.checked)}
+            />
+            構図の講評をしない
+          </label>
+        </details>
+        <div class="cost" aria-live="polite">
+          {!chosen ? (
+            <p class="meta">モデルを選ぶと、費用の目安を表示します。</p>
+          ) : !budgetNeeded ? (
+            <p>
+              どの役も Claude Code のワークフローなので、API
+              キーでの料金はかかりません。代わりにプランの使用量を使い、費用は記録しません。描き始めたら、アトリエに出るコマンドを
+              Claude Code で実行してください。止まるのは反復の上限に達したときです。
+            </p>
+          ) : (
+            <>
+              <p>
+                {models.planner !== undefined ? `Planner ${models.planner}・` : ""}Painter {painter}
+                ・Critic {critic}・予算の上限 {budget.trim() === "" ? "未入力" : `$${budget}`}
+              </p>
+              <p class="meta">
+                {estimate === undefined
+                  ? "同じモデルで描いた記録がないので、費用は見積もれません。"
+                  : `同じモデルの過去 ${estimate.runs} 件から見ると、反復 ${n} 回でおよそ ${usd(estimate.usd)} です。`}
+                予算の上限を超えそうになると、次の反復の前に止まります。
+              </p>
+            </>
+          )}
+          <p class="meta">
+            ページを閉じても実行は続きます。gaka serve を終えると、区切りで止まります。
+          </p>
+        </div>
+        <button type="submit" class="download" disabled={sending || busy || !chosen}>
+          描き始める
+        </button>
+        <p role="status" class="warn">
+          {status}
+        </p>
+      </form>
+    </section>
+  );
+}
+
+/** Sends an answer or a stop for the run started from these pages; resolves to an error, if any. */
+async function postPaint(path: string, body: unknown): Promise<string | undefined> {
+  const r = await postJson(path, body);
+  return r.ok ? undefined : (r.error ?? "送れませんでした");
+}
+
+/**
+ * The run this atelier shows, when it was started from these pages: its questions for the person,
+ * the command a workflow waits for, and the two ways to stop (D9).
+ */
+function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => void }) {
+  const { value } = usePolled<PaintState>(
+    "/api/paint",
+    (p) => p.active?.run === props.run && p.active.ended === undefined,
+  );
+  const [status, setStatus] = useState("");
+  const [confirmNow, setConfirmNow] = useState(false);
+  /** The question answered last, hidden until the next poll shows the run has moved on. */
+  const [answered, setAnswered] = useState<number | undefined>(undefined);
+  const a = value?.active;
+  const mine = a !== null && a !== undefined && a.run === props.run ? a : undefined;
+  const waiting = mine?.question !== undefined && mine.ended === undefined;
+  useEffect(() => props.onWaiting(waiting), [waiting]);
+  if (mine === undefined) return null;
+  if (mine.ended !== undefined) {
+    return (
+      <div class="paint-control">
+        <p>
+          画面から始めた実行は終わりました（{stateLabel(mine.ended.status)}）。
+          {mine.ended.error !== undefined && <span class="warn">{mine.ended.error}</span>}
+        </p>
+      </div>
+    );
+  }
+  const answer = async (value: PaintAnswer) => {
+    setStatus("");
+    setAnswered(mine.question?.id);
+    const error = await postPaint("/api/paint/answer", {
+      run: mine.run,
+      question: mine.question?.id,
+      answer: value ?? null,
+    });
+    if (error !== undefined) setAnswered(undefined);
+    setStatus(error ?? "答えを送りました");
+  };
+  const stop = async (mode: "break" | "now") => {
+    setConfirmNow(false);
+    const error = await postPaint("/api/paint/stop", { run: mine.run, mode });
+    setStatus(
+      error ??
+        (mode === "break"
+          ? "いま進んでいる呼び出しが終わったら、記録を保存して止まります"
+          : "止めました"),
+    );
+  };
+  const commands = mine.log.filter((l) => l.includes("/gaka-paint"));
+  return (
+    <div class="paint-control">
+      {commands.map((line) => (
+        <p key={line}>
+          {line.slice(0, line.indexOf("/gaka-paint"))}
+          <code>{line.slice(line.indexOf("/gaka-paint"))}</code>
+        </p>
+      ))}
+      {mine.question !== undefined && mine.question.id !== answered && (
+        <Question key={mine.question.id} question={mine.question} onAnswer={answer} />
+      )}
+      <div class="buttons">
+        <button type="button" onClick={() => stop("break")} disabled={mine.stopping !== undefined}>
+          区切りで止める
+        </button>
+        {confirmNow ? (
+          <>
+            <span>送信済みの呼び出しには料金がかかることがあります。今すぐ止めますか？</span>
+            <button type="button" onClick={() => stop("now")}>
+              今すぐ止める
+            </button>
+            <button type="button" onClick={() => setConfirmNow(false)}>
+              やめる
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmNow(true)}
+            disabled={mine.stopping === "now"}
+          >
+            今すぐ止める…
+          </button>
+        )}
+      </div>
+      <p class="meta" role="status">
+        {mine.stopping === "break" && status === "" ? "区切りで止めるところです" : status}
+      </p>
+    </div>
+  );
+}
+
+/** One question of the run, answered with buttons; the picture stays in view (section 5). */
+function Question(props: {
+  question: NonNullable<ActivePaint["question"]>;
+  onAnswer: (answer: PaintAnswer) => void;
+}) {
+  const q = props.question;
+  const [note, setNote] = useState("");
+  if (q.kind === "plan") {
+    const { plan, round } = q;
+    return (
+      <section class="question" aria-labelledby="question-title">
+        <h2 id="question-title">
+          {round.round === 1 ? "計画ができました" : `直した計画です（${round.round} 版目）`}
+        </h2>
+        <p>構図: {plan.composition}</p>
+        {gazePlanLines(plan).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        <p>
+          パレット:{" "}
+          {plan.palette.map((c) => (
+            <span key={c} class="swatch" style={{ background: c }} title={c}>
+              {c}
+            </span>
+          ))}
+        </p>
+        <ol>
+          {plan.layers.map((l) => (
+            <li key={l.id}>
+              {l.id}: {l.intent}
+            </li>
+          ))}
+        </ol>
+        <p>完成の条件:</p>
+        <ul>
+          {plan.doneWhen.map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ul>
+        <div class="buttons">
+          <button
+            type="button"
+            class="download"
+            onClick={() => props.onAnswer({ verdict: "approve" })}
+          >
+            承認して描く
+          </button>
+          <button type="button" onClick={() => props.onAnswer({ verdict: "reject" })}>
+            却下して終える
+          </button>
+        </div>
+        {round.revisionsLeft > 0 ? (
+          <label>
+            直してほしい点（あと {round.revisionsLeft} 回作り直せます）
+            <textarea value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+            <button
+              type="button"
+              disabled={note.trim() === ""}
+              onClick={() => props.onAnswer({ verdict: "revise", note })}
+            >
+              作り直してもらう
+            </button>
+          </label>
+        ) : (
+          <p class="meta">作り直しはもうできません。</p>
+        )}
+      </section>
+    );
+  }
+  if (q.kind === "change") {
+    const { change } = q;
+    return (
+      <section class="question" aria-labelledby="question-title">
+        <h2 id="question-title">反復 {change.iteration} で構図を大きく変えます</h2>
+        <p>{change.reasons.join("、")}</p>
+        <ul>
+          {(
+            change.requirements?.map(
+              (r) => `${r.id}（${r.priority === "must" ? "必須" : "できれば"}）: ${r.statement}`,
+            ) ?? change.fixes.map((f) => `${f.layer}: ${f.instruction}`)
+          ).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <div class="buttons">
+          <button type="button" class="download" onClick={() => props.onAnswer(true)}>
+            続ける
+          </button>
+          <button type="button" onClick={() => props.onAnswer(false)}>
+            ここで終える
+          </button>
+        </div>
+      </section>
+    );
+  }
+  const v = q.question;
+  return (
+    <section class="question" aria-labelledby="question-title">
+      <h2 id="question-title">
+        {v.purpose === "revise" ? "次はどの版から描き直しますか" : "どの版を完成としますか"}
+      </h2>
+      <p>
+        {versionName(v.iteration, "は、")}
+        {versionName(v.base, "より悪くなったと Critic が判断しました。")}
+      </p>
+      <ul>
+        {v.reasons.map((r) => (
+          <li key={r}>{r}</li>
+        ))}
+      </ul>
+      <div class="buttons">
+        {v.versions.map((it) => (
+          <button type="button" key={it.index} onClick={() => props.onAnswer(it.index)}>
+            {versionName(it.index)}
+            {it.score !== undefined ? `（${it.score} 点）` : ""}
+            {it.index === v.iteration ? "・悪くなった版" : it.index === v.base ? "・元の版" : ""}
+          </button>
+        ))}
+        {v.planner === true && (
+          <button type="button" onClick={() => props.onAnswer(undefined)}>
+            Planner に任せる
+          </button>
+        )}
+      </div>
     </section>
   );
 }

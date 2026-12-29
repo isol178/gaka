@@ -142,7 +142,7 @@ const APP_HTML = `<!doctype html>
   img.large, .picture img { max-width: 100%; height: auto; background: #fff;
     box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
   .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
+    grid-template-areas: "status status" "control control" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
   .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
   .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
   .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -196,12 +196,32 @@ const APP_HTML = `<!doctype html>
   .example-start textarea { display: block; width: 100%; min-height: 4rem; }
   .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
     white-space: pre-wrap; word-break: break-all; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .start form { display: grid; gap: .75rem; max-width: 48rem; }
+  .start label { display: flex; flex-direction: column; gap: .2rem; }
+  .start label.check { flex-direction: row; align-items: center; gap: .5rem; }
+  .start textarea { width: 100%; min-height: 4rem; font: inherit; }
+  .start fieldset { border: 1px solid var(--line); display: grid; gap: .5rem; }
+  .start details { display: grid; gap: .5rem; } .start summary { cursor: pointer; }
+  .start .source img { max-width: 320px; width: 100%; height: auto; }
+  .start .cost { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
+  .start button.download { border: 0; cursor: pointer; justify-self: start; }
+  .start button:disabled { opacity: .5; cursor: not-allowed; }
+  .paint-control { grid-area: control; background: #fff; border: 2px solid var(--accent);
+    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
+  .paint-control code { background: var(--paper); padding: .1rem .3rem; }
+  .question h2 { margin-top: .25rem; } .question textarea { width: 100%; min-height: 3rem; font: inherit; }
+  .question label { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
+  .question button.download { border: 0; cursor: pointer; }
+  .swatch { display: inline-block; padding: 0 .4rem; margin-right: .25rem; color: #fff;
+    text-shadow: 0 0 2px #000; font-size: .8rem; border: 1px solid var(--line); }
+  .branch-link { font-size: .85rem; }
   .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
   .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
     border-radius: 4px; text-decoration: none; }
   @media (max-width: 900px) {
-    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note" "feedback" "export"; }
+    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
     .side-by-side { grid-template-columns: 1fr; }
   }
 </style>

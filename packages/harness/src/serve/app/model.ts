@@ -373,3 +373,42 @@ export function agreementLine(a: Agreement): string {
   const pct = Math.round((a.agree / a.total) * 100);
   return `人の好みと Critic の比較が一致: ${a.total} 組のうち ${a.agree} 組（${pct}%）`;
 }
+
+/** The models a run would use, by role. An undefined Planner means none. */
+export interface ChosenModels {
+  planner?: string;
+  painter: string;
+  critic: string;
+}
+
+/**
+ * What a run with these models and this many iterations would likely cost, from the ended runs that
+ * used the same models (D8): their mean spend per iteration, times the iterations. Undefined when no
+ * such run kept its spend.
+ */
+export function estimateSpend(
+  runs: RunSummary[],
+  models: ChosenModels,
+  iterations: number,
+): { usd: number; runs: number } | undefined {
+  const same = runs.filter(
+    (r) =>
+      !r.running &&
+      r.spentUsd !== null &&
+      (r.iterations ?? 0) > 0 &&
+      r.models?.painter === models.painter &&
+      r.models.critic === models.critic &&
+      r.models.planner === models.planner,
+  );
+  if (same.length === 0) return undefined;
+  const perIteration =
+    same.reduce((sum, r) => sum + (r.spentUsd ?? 0) / (r.iterations ?? 1), 0) / same.length;
+  return { usd: perIteration * iterations, runs: same.length };
+}
+
+/** Whether a run from the pages needs a spending limit: unless no role is billed (D8). */
+export function needsBudget(workflow: (id: string) => boolean, models: ChosenModels): boolean {
+  return [models.planner, models.painter, models.critic].some(
+    (id) => id !== undefined && !workflow(id),
+  );
+}

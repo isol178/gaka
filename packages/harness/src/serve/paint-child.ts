@@ -37,7 +37,12 @@ function stopAtBreak() {
 
 // The server went away: nobody is there to answer or to follow the run.
 process.on("disconnect", stopAtBreak);
-process.on("SIGINT", stopAtBreak);
+// Ctrl+C in the terminal that runs gaka serve reaches this process too: the first stops at the
+// next break, as the server asks; a second ends at once.
+process.on("SIGINT", () => {
+  if (stop.signal.aborted) process.exit(130);
+  stopAtBreak();
+});
 
 process.on("message", (message: ToChild) => {
   if (message.type === "stop") return stopAtBreak();

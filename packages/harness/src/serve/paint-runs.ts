@@ -268,6 +268,13 @@ export class PaintRuns {
     child.stderr?.on("data", (chunk: Buffer) => {
       errors = (errors + chunk.toString("utf8")).slice(-2000);
     });
+    // If this process ends first (a second Ctrl+C), the run ends with it, as with 今すぐ止める.
+    const mailbox = join(out, "mailbox");
+    const endWithServer = () => {
+      child.kill("SIGKILL");
+      if (existsSync(mailbox)) closeMailbox(mailbox);
+    };
+    process.once("exit", endWithServer);
     child.on("message", (message: FromChild) => this.receive(active, message));
     child.on("error", (err) => {
       errors = `${errors}\n${err.message}`.slice(-2000);
@@ -285,8 +292,8 @@ export class PaintRuns {
           };
         }
         delete active.question;
+        process.off("exit", endWithServer);
         // A workflow must not wait for a request that will never come.
-        const mailbox = join(out, "mailbox");
         if (existsSync(mailbox)) closeMailbox(mailbox);
         if (this.child === child) this.child = undefined;
         resolve();

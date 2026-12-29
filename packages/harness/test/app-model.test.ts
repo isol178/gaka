@@ -10,9 +10,11 @@ import {
 import {
   activeRole,
   callsOf,
+  estimateSpend,
   filterRuns,
   lineageOf,
   modelsIn,
+  needsBudget,
   roleMessages,
   stateLabel,
   usageByRole,
@@ -235,5 +237,44 @@ describe("the history", () => {
     expect(lineageOf("2026-12-25T01", runs)).toEqual({ parent: null, children: ["2026-12-25T02"] });
     const gone = [summary("x", { parent: { run: "runs/deleted", iteration: 1 } })];
     expect(lineageOf("x", gone).parent).toBeNull();
+  });
+});
+
+describe("the start screen", () => {
+  const summary = (over: Partial<RunSummary>): RunSummary => ({
+    name: "r",
+    brief: "b",
+    state: "done",
+    running: false,
+    iterations: 2,
+    finalScore: 8,
+    models: { planner: "p", painter: "p", critic: "c" },
+    spentUsd: 0.2,
+    budgetUsd: null,
+    image: null,
+    parent: null,
+    updatedAt: "",
+    ...over,
+  });
+  it("estimates from ended runs with the same models, per iteration", () => {
+    const runs = [
+      summary({}),
+      summary({ iterations: 4, spentUsd: 0.2 }),
+      summary({ running: true, spentUsd: 9 }),
+      summary({ spentUsd: null }),
+      summary({ models: { painter: "p", critic: "c" }, spentUsd: 9 }),
+    ];
+    const e = estimateSpend(runs, { planner: "p", painter: "p", critic: "c" }, 3);
+    expect(e?.runs).toBe(2);
+    expect(e?.usd).toBeCloseTo(((0.1 + 0.05) / 2) * 3);
+    expect(estimateSpend(runs, { painter: "x", critic: "c" }, 3)).toBeUndefined();
+  });
+
+  it("needs a budget unless every role is a workflow", () => {
+    const workflow = (id: string) => id.endsWith("-workflow");
+    expect(needsBudget(workflow, { painter: "a-workflow", critic: "b-workflow" })).toBe(false);
+    expect(
+      needsBudget(workflow, { planner: "a", painter: "a-workflow", critic: "b-workflow" }),
+    ).toBe(true);
   });
 });
