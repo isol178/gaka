@@ -1,0 +1,138 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderPainting } from "@gaka/renderer/node";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  EXAMPLES_DIR,
+  ExampleError,
+  exampleFromRun,
+  loadExamples,
+  paintCommand,
+  parseExample,
+  runSession,
+  ScriptedAdapter,
+  startWatchServer,
+  type WatchServer,
+  writeExample,
+} from "../src/index.ts";
+import { CANVAS, cassette, profile } from "./helpers.ts";
+
+const dirs: string[] = [];
+const servers: WatchServer[] = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((s) => s.close()));
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const tempDir = () => {
+  const d = mkdtempSync(join(tmpdir(), "gaka-examples-"));
+  dirs.push(d);
+  return d;
+};
+
+async function finishedRun(priced = true): Promise<string> {
+  const out = join(tempDir(), "2026-12-29T05-00-00-000Z");
+  const c = cassette("landscape-planned");
+  const p = profile(priced ? "scripted-priced" : "scripted");
+  await runSession({
+    brief: "A quiet mountain lake at dawn",
+    canvas: CANVAS,
+    planner: new ScriptedAdapter(p, c.planner ?? []),
+    painter: new ScriptedAdapter(p, c.painter),
+    critic: new ScriptedAdapter(p, c.critic),
+    maxIterations: 3,
+    maxRetries: 2,
+    observation: "B",
+    imageTokenBudget: 4000,
+    outDir: out,
+  });
+  return out;
+}
+
+const meta = { id: "lake", title: "夜明けの湖", category: "landscape" };
+
+describe("examples from runs", () => {
+  it("takes the brief, the finished painting, the models and the cost a run recorded", async () => {
+    const run = await finishedRun();
+    const record = JSON.parse(readFileSync(join(run, "session.json"), "utf8"));
+    const e = exampleFromRun(run, meta);
+    expect(e).toMatchObject({
+      id: "lake",
+      brief: "A quiet mountain lake at dawn",
+      canvas: { width: CANVAS.width, height: CANVAS.height },
+      models: { planner: "scripted-priced", painter: "scripted-priced", critic: "scripted-priced" },
+      iterations: record.iterations.length,
+      paintedOn: "2026-12-29",
+    });
+    expect(e.painting).toEqual(record.finalPainting);
+    expect(e.costUsd).toBeGreaterThan(0);
+
+    const dir = tempDir();
+    writeExample(e, dir);
+    expect(loadExamples(dir)).toEqual({ examples: [e], errors: [] });
+  });
+
+  it("refuses a run with no finished painting, or none of the prices behind a cost", async () => {
+    expect(() => exampleFromRun(tempDir(), meta)).toThrow(/session\.json/);
+    const run = await finishedRun();
+    const record = JSON.parse(readFileSync(join(run, "session.json"), "utf8"));
+    writeFileSync(join(run, "session.json"), JSON.stringify({ ...record, models: undefined }));
+    expect(() => exampleFromRun(run, meta)).toThrow(/単価/);
+    writeFileSync(
+      join(run, "session.json"),
+      JSON.stringify({ ...record, finalPainting: undefined }),
+    );
+    expect(() => exampleFromRun(run, meta)).toThrow(/完成した絵/);
+    const another = await finishedRun();
+    expect(() => exampleFromRun(another, { ...meta, category: "sky" })).toThrow(ExampleError);
+  });
+
+  it("lists the files it cannot read, with why, and keeps the rest", async () => {
+    const dir = tempDir();
+    const e = exampleFromRun(await finishedRun(), meta);
+    writeExample(e, dir);
+    writeFileSync(join(dir, "broken.json"), "{");
+    writeFileSync(join(dir, "Bad_Name.json"), JSON.stringify({ ...e, id: "Bad_Name" }));
+    writeFileSync(
+      join(dir, "wrong-size.json"),
+      JSON.stringify({ ...e, id: "wrong-size", canvas: { width: 1, height: 1 } }),
+    );
+    const { examples, errors } = loadExamples(dir);
+    expect(examples.map((x) => x.id)).toEqual(["lake"]);
+    expect(errors.map((x) => x.file)).toEqual(["Bad_Name.json", "broken.json", "wrong-size.json"]);
+    expect(() => parseExample({ ...e, painting: { version: "0.1" } }, "lake")).toThrow(/DSL/);
+  });
+
+  it("gives a command to paint the brief, quoted for the shell", () => {
+    const models = { painter: "claude-haiku-5-5", critic: "claude-haiku-5-5" };
+    expect(paintCommand("It's a lake", { width: 1024, height: 768 }, models)).toBe(
+      "pnpm gaka paint --brief 'It'\\''s a lake' --width 1024 --height 768 --no-planner " +
+        "--painter claude-haiku-5-5 --critic claude-haiku-5-5",
+    );
+  });
+});
+
+describe("the examples in config/examples", () => {
+  it("all pass the DSL check and can be drawn", () => {
+    const { examples, errors } = loadExamples(EXAMPLES_DIR);
+    expect(errors).toEqual([]);
+    for (const e of examples) expect(renderPainting(e.painting).png.length).toBeGreaterThan(0);
+  });
+});
+
+describe("examples in gaka serve", () => {
+  it("lists them without their paintings, and draws each one", async () => {
+    const dir = tempDir();
+    writeExample(exampleFromRun(await finishedRun(), meta), dir);
+    const runs = tempDir();
+    mkdirSync(join(runs, "x"));
+    const s = await startWatchServer({ runsDir: runs, port: 0, examplesDir: dir });
+    servers.push(s);
+    const list = await (await fetch(new URL("/api/examples", s.url))).json();
+    expect(list.examples).toHaveLength(1);
+    expect(list.examples[0].painting).toBeUndefined();
+    const image = await fetch(new URL("/api/examples/lake/image", s.url));
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect((await fetch(new URL("/api/examples/none/image", s.url))).status).toBe(404);
+  });
+});

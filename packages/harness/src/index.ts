@@ -1,6 +1,7 @@
 export * from "./branch.ts";
 export * from "./compare.ts";
 export * from "./critique.ts";
+export * from "./examples.ts";
 export * from "./export.ts";
 export * from "./export-plan.ts";
 export * from "./labels.ts";

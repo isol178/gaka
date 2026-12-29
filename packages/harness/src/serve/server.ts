@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FONTS } from "@gaka/renderer";
-import { fontPath } from "@gaka/renderer/node";
+import { fontPath, renderPainting } from "@gaka/renderer/node";
+import { loadExamples } from "../examples.ts";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
@@ -172,6 +173,17 @@ const APP_HTML = `<!doctype html>
   .export fieldset { border: 1px solid var(--line); margin: .5rem 0; display: flex; flex-wrap: wrap;
     gap: .5rem 1rem; align-items: center; }
   .export .warn { color: #8a3b14; }
+  .warn { color: #8a3b14; }
+  .examples { list-style: none; padding: 0; display: grid; gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+  .examples article { background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: .75rem; display: grid; gap: .25rem; }
+  .examples img { width: 100%; height: auto; border: 1px solid var(--line); }
+  .examples h2 { margin: .25rem 0 0; font-size: 1.05rem; }
+  .example-start { margin-top: 1.5rem; display: grid; gap: .5rem; max-width: 48rem; }
+  .example-start textarea { display: block; width: 100%; min-height: 4rem; }
+  .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
+    white-space: pre-wrap; word-break: break-all; }
   .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
   .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
@@ -257,6 +269,8 @@ export interface WatchOptions {
   runDir?: string;
   runsDir: string;
   port: number;
+  /** Where the worked examples of briefs are (P4). Default config/examples. */
+  examplesDir?: string;
 }
 
 export interface WatchServer {
@@ -346,6 +360,18 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
     if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
     if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
+    // Worked examples of briefs (P4). Choosing one fills in a brief; it never starts a run.
+    if (path === "/api/examples") {
+      const { examples, errors } = loadExamples(opts.examplesDir);
+      return json(200, { examples: examples.map(({ painting: _p, ...rest }) => rest), errors });
+    }
+    const exampleImage = /^\/api\/examples\/([^/]+)\/image$/.exec(path);
+    if (exampleImage !== null) {
+      const id = segment(exampleImage[1] ?? "");
+      const example = loadExamples(opts.examplesDir).examples.find((e) => e.id === id);
+      if (example === undefined) return send(404, "text/plain", "not found");
+      return send(200, "image/png", renderPainting(example.painting).png);
+    }
     const exportRoute =
       /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview)$/.exec(path);
     if (exportRoute !== null) {

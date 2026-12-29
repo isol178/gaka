@@ -16,6 +16,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
+import { EXAMPLE_CATEGORIES, EXAMPLES_DIR, exampleFromRun, writeExample } from "./examples.ts";
 import { exportImage, loadVersion } from "./export.ts";
 import { exportFileName } from "./export-plan.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
@@ -103,6 +104,11 @@ const { values, positionals } = parseArgs({
     composition: { type: "boolean", default: false },
     requirements: { type: "boolean", default: false },
     ...EXPORT_OPTIONS,
+    // gaka example
+    id: { type: "string" },
+    title: { type: "string" },
+    category: { type: "string" },
+    dir: { type: "string" },
   },
 });
 
@@ -230,6 +236,44 @@ if (positionals[0] === "export") {
     process.exit(0);
   } catch (err) {
     console.error(`gaka export: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+}
+
+if (positionals[0] === "example") {
+  // A finished run as a worked example of a brief (docs/plans/web-ui.md, P4).
+  const { values: opts } = parseArgs({
+    allowPositionals: true,
+    options: {
+      id: { type: "string" },
+      title: { type: "string" },
+      category: { type: "string" },
+      dir: { type: "string" },
+    },
+  });
+  const runDir = positionals[1];
+  if (runDir === undefined || !opts.id || !opts.title || !opts.category) {
+    const kinds = Object.keys(EXAMPLE_CATEGORIES).join("|");
+    console.error(
+      `usage: gaka example <runDir> --id <id> --title "<title>" --category <${kinds}> [--dir config/examples]`,
+    );
+    process.exit(2);
+  }
+  try {
+    const example = exampleFromRun(runDir, {
+      id: opts.id,
+      title: opts.title,
+      category: opts.category,
+    });
+    const path = writeExample(example, opts.dir ?? EXAMPLES_DIR);
+    const cost = example.costUsd.toFixed(4);
+    console.error(
+      `反復 ${example.iterations} 回、費用の目安 $${cost}（${example.models.painter}）`,
+    );
+    console.log(path);
+    process.exit(0);
+  } catch (err) {
+    console.error(`gaka example: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(2);
   }
 }
