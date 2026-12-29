@@ -131,6 +131,7 @@ const APP_HTML = `<!doctype html>
   .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
   .filters label, .note label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
   input, select, button { font: inherit; }
+  textarea { box-sizing: border-box; }
   .runs { list-style: none; padding: 0; display: grid; gap: 1rem;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .run { display: grid; grid-template-columns: 120px 1fr; gap: .75rem; background: #fff;
@@ -197,11 +198,12 @@ const APP_HTML = `<!doctype html>
   .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
     white-space: pre-wrap; word-break: break-all; }
   .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .start form { display: grid; gap: .75rem; max-width: 48rem; }
+  .start form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 48rem; }
   .start label { display: flex; flex-direction: column; gap: .2rem; }
   .start label.check { flex-direction: row; align-items: center; gap: .5rem; }
   .start textarea { width: 100%; min-height: 4rem; font: inherit; }
-  .start fieldset { border: 1px solid var(--line); display: grid; gap: .5rem; }
+  .start fieldset { border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: .5rem; min-width: 0; }
   .start details { display: grid; gap: .5rem; } .start summary { cursor: pointer; }
   .start .source img { max-width: 320px; width: 100%; height: auto; }
   .start .cost { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
@@ -209,7 +211,7 @@ const APP_HTML = `<!doctype html>
   .start button:disabled { opacity: .5; cursor: not-allowed; }
   .paint-control { grid-area: control; background: #fff; border: 2px solid var(--accent);
     border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
-  .paint-control code { background: var(--paper); padding: .1rem .3rem; }
+  .paint-control code { background: var(--paper); padding: .1rem .3rem; overflow-wrap: anywhere; }
   .question h2 { margin-top: .25rem; } .question textarea { width: 100%; min-height: 3rem; font: inherit; }
   .question label { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
   .question button.download { border: 0; cursor: pointer; }
