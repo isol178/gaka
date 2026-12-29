@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.1.1](https://github.com/isol178/gaka/compare/v0.1.0...v0.1.1) (2026-12-29)
+
+
+### Features
+
+* **dsl:** add the script op and draw the lines it returned ([522b0eb](https://github.com/isol178/gaka/commit/522b0eba687352028091b0096d444e41b19f8639))
+* **dsl:** add the script op and draw the lines it returned ([48f7b58](https://github.com/isol178/gaka/commit/48f7b58efdee0b69085065e678ce5a959c99faf0))
+* **harness:** let the Painter use script ops by default ([fc36e81](https://github.com/isol178/gaka/commit/fc36e81ee79dae0fdc9edc3bef69e4a2d79b296a))
+* **harness:** let the Painter use script ops by default ([6adbca5](https://github.com/isol178/gaka/commit/6adbca51d717c31e150b1807ce935fa788cd8023))
+* **harness:** let the Painter use script ops with --scripts ([b8b1ae3](https://github.com/isol178/gaka/commit/b8b1ae3475b446781f092b404b1ce1baa5269368))
+* **harness:** let the Painter use script ops with --scripts ([fe807ac](https://github.com/isol178/gaka/commit/fe807acfa1793efe26b139e52a9d8508d7ce5ff6))
+* **harness:** run script ops in a sandbox ([6de7e8f](https://github.com/isol178/gaka/commit/6de7e8fa5fa7602db6f07cff497b9bb800ce7544))
+* **harness:** run script ops in a sandbox ([f4fcccd](https://github.com/isol178/gaka/commit/f4fcccdb98d8c2a246333151541add5a4188bd64))
+* **harness:** start screen, questions and stops on the pages ([3362001](https://github.com/isol178/gaka/commit/3362001bf3152f3192ed8692b69a52c7578c8c62))
+* **harness:** start, answer and stop runs from gaka serve ([05d3423](https://github.com/isol178/gaka/commit/05d34236d4188627733c61e303a82210be0e1085))
+* **harness:** start, answer and stop runs from the pages ([3c397f6](https://github.com/isol178/gaka/commit/3c397f69e0000d6f2172d5fea42235cd6bfa33ed))
+* **harness:** stop a run at the next break between steps ([6491e1f](https://github.com/isol178/gaka/commit/6491e1fffe490f477ca1121155c7223f484a3053))
+* **harness:** tell the Critic where the lines of script ops ended up ([f7f2d93](https://github.com/isol178/gaka/commit/f7f2d93dd59a23373ea1b677283a17a4e3639072))
+* **harness:** tell the Critic where the lines of script ops ended up ([987a75f](https://github.com/isol178/gaka/commit/987a75f6bf3b0bf3168be39f1820eb5b3bc6a375))
+
+
+### Bug Fixes
+
+* **claude:** keep the paint workflow waiting for a person and resume it ([f0ac7a6](https://github.com/isol178/gaka/commit/f0ac7a6c9361190e071db300521ac3011b6aa45a))
+* **harness:** fit the start page and the paint command to narrow windows ([32705d6](https://github.com/isol178/gaka/commit/32705d6669ee771f1cf87cbf784448f3cfcc7626))
+* **harness:** let gaka paint end by itself, and send no budget for workflows ([2344da0](https://github.com/isol178/gaka/commit/2344da0336c564d95ad1204c6d182377a8d7ccf3))
+
 ## 0.1.0 (2026-12-29)
 
 
