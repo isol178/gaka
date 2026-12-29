@@ -27,12 +27,7 @@ export interface Comparison {
   error?: string;
 }
 
-export const COMPARISON_LABEL: Record<Comparison["verdict"], string> = {
-  better: "良くなった",
-  worse: "悪くなった",
-  tie: "引き分け",
-  failed: "比較できず",
-};
+export { COMPARISON_LABEL } from "./labels.ts";
 
 interface Reply {
   better: "first" | "second" | "same";

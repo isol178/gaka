@@ -9,6 +9,7 @@ import {
   isOwnHost,
   listRuns,
   newestRun,
+  noteInbox,
   progressWriter,
   type RunDetail,
   type RunSummary,
@@ -267,5 +268,65 @@ describe("the runs a page can open", () => {
     }
     expect(findRun(join(runs, "missing"), "x")).toBeUndefined();
     expect(readRun(runs, "missing")).toBeUndefined();
+  });
+});
+
+describe("the pages of gaka serve", () => {
+  it("serves the history and atelier pages with a browser-only bundle", async () => {
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    servers.push(s);
+    const page = await fetch(new URL("/app/", s.url));
+    expect(page.headers.get("content-type")).toContain("text/html");
+    const html = await page.text();
+    expect(html).toContain('<div id="app">');
+    expect(html).toContain("prefers-reduced-motion");
+    const js = await (await fetch(new URL("/app/main.js", s.url))).text();
+    expect(js).not.toMatch(/from"node:|require\(/);
+    expect(js).toContain("/api/runs");
+    const bare = await fetch(new URL("/app", s.url), { redirect: "manual" });
+    expect(bare.status).toBe(308);
+    expect(bare.headers.get("location")).toBe("/app/");
+  });
+
+  it("takes a note for a running run by its name, and only for a running one", async () => {
+    const runs = tempDir();
+    const progress = (phase: string) => ({
+      runId: "r1",
+      brief: "x",
+      phase,
+      iteration: 1,
+      maxIterations: 3,
+      scores: [5],
+      changed: [],
+    });
+    for (const [name, phase] of [
+      ["live", "painting"],
+      ["over", "done"],
+    ] as const) {
+      mkdirSync(join(runs, name));
+      writeFileSync(join(runs, name, "progress.json"), JSON.stringify(progress(phase)));
+    }
+    const s = await startWatchServer({ runsDir: runs, port: 0 });
+    servers.push(s);
+    const post = (name: string, body: unknown, origin?: string) =>
+      fetch(new URL(`/api/runs/${name}/notes`, s.url), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(origin !== undefined ? { origin } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    expect((await post("live", { text: "Darker sky" }, s.url.replace(/\/$/, ""))).status).toBe(201);
+    expect((await post("live", { base: 1, run: "r1" })).status).toBe(201);
+    expect((await post("live", { base: 1, run: "other" })).status).toBe(409);
+    expect((await post("over", { text: "late" })).status).toBe(409);
+    expect((await post("missing", { text: "x" })).status).toBe(409);
+    expect((await post("live", { text: "x" }, "https://evil.example")).status).toBe(403);
+    expect(noteInbox(join(runs, "live"))().map((n) => n.text ?? `base ${n.base}`)).toEqual([
+      "Darker sky",
+      "base 1",
+    ]);
+    expect(noteInbox(join(runs, "over"))()).toEqual([]);
   });
 });

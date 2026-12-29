@@ -102,6 +102,82 @@ function segment(raw: string): string {
   }
 }
 
+/** The pages of gaka serve: the history and the atelier (docs/plans/web-ui.md, P2). */
+const APP_HTML = `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaka</title>
+<style>
+  :root { color-scheme: light; --ink: #1f2a37; --muted: #52606d; --paper: #f6f4ef; --line: #d9d4c7;
+    --accent: #8a4b14; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: var(--paper); color: var(--ink); }
+  a { color: var(--accent); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .top { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem;
+    border-bottom: 1px solid var(--line); }
+  .home { font-weight: 700; font-size: 1.1rem; text-decoration: none; }
+  .local, .meta, caption, figcaption { color: var(--muted); font-size: .9rem; }
+  main { padding: 1rem 1.5rem 3rem; max-width: 1440px; }
+  h1 { font-size: 1.3rem; margin: .25rem 0; }
+  h2 { font-size: 1rem; margin: 1rem 0 .5rem; }
+  .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+  .filters label, .note label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
+  input, select, button { font: inherit; }
+  .runs { list-style: none; padding: 0; display: grid; gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .run { display: grid; grid-template-columns: 120px 1fr; gap: .75rem; background: #fff;
+    padding: .75rem; border: 1px solid var(--line); border-radius: 6px; }
+  .run p { margin: .15rem 0; }
+  .thumb img { width: 120px; height: auto; display: block; }
+  .no-image { display: grid; place-items: center; width: 120px; height: 90px; background: var(--paper); }
+  .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  img.large, .picture img { max-width: 100%; height: auto; background: #fff;
+    box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
+  .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    grid-template-areas: "status status" "picture roles" "versions roles" "note roles"; }
+  .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
+  .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
+  .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .cycle li + li::before { content: "→"; margin-right: .5rem; color: var(--muted); }
+  .role { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; padding: .5rem .75rem;
+    background: #fff; border: 2px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .role[aria-pressed="true"] { border-color: var(--ink); }
+  .role.working { border-color: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+  .role .state { font-size: .8rem; color: var(--muted); }
+  .role.working .state { color: var(--accent); font-weight: 600; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgb(138 75 20 / 25%); } }
+  @media (prefers-reduced-motion: reduce) { .role.working { animation: none; } }
+  .usage { border-collapse: collapse; width: 100%; font-size: .85rem; margin: .5rem 0; }
+  .usage th, .usage td { border-bottom: 1px solid var(--line); padding: .25rem .4rem; text-align: left; }
+  .messages { list-style: none; padding: 0; max-height: 60vh; overflow: auto; }
+  .message { background: #fff; border-left: 4px solid var(--line); padding: .4rem .6rem; margin: .4rem 0; }
+  .message.planner { border-left-color: #3f6e8c; } .message.painter { border-left-color: #8a4b14; }
+  .message.critic { border-left-color: #4d7a3a; }
+  .message .who { font-weight: 600; margin: 0 0 .2rem; }
+  .message ul { margin: 0; padding-left: 1.1rem; font-size: .9rem; }
+  .versions ol { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .75rem; }
+  .versions li { display: flex; flex-direction: column; gap: .25rem; }
+  .version { display: flex; flex-direction: column; gap: .25rem; padding: .25rem; background: #fff;
+    border: 2px solid var(--line); border-radius: 4px; cursor: pointer; font-size: .85rem; }
+  .version[aria-pressed="true"] { border-color: var(--ink); }
+  .version img { width: 140px; height: auto; }
+  .note { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+  .note input { min-width: 18rem; }
+  @media (max-width: 900px) {
+    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "picture" "roles" "versions" "note"; }
+    .side-by-side { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
+`;
+
 /** Reads a small request body; rejects anything over `limit` bytes. */
 function readBody(req: import("node:http").IncomingMessage, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -121,11 +197,13 @@ function readBody(req: import("node:http").IncomingMessage, limit: number): Prom
   });
 }
 
-/** Bundles the watch page script for the browser. */
-export async function buildWatchScript(): Promise<string> {
+/** Bundles a page script for the browser. */
+async function bundle(entry: string): Promise<string> {
   const { build } = await import("esbuild");
   const out = await build({
-    entryPoints: [fileURLToPath(new URL("./page.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+    jsx: "automatic",
+    jsxImportSource: "preact",
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -135,8 +213,18 @@ export async function buildWatchScript(): Promise<string> {
     logLevel: "warning",
   });
   const file = out.outputFiles[0];
-  if (file === undefined) throw new Error("esbuild produced no output for the watch page");
+  if (file === undefined) throw new Error(`esbuild produced no output for ${entry}`);
   return file.text;
+}
+
+/** Bundles the watch page script for the browser. */
+export function buildWatchScript(): Promise<string> {
+  return bundle("./page.ts");
+}
+
+/** Bundles the history and atelier pages of gaka serve for the browser. */
+export function buildAppScript(): Promise<string> {
+  return bundle("./app/main.tsx");
 }
 
 /** The most recently changed run directory under runsDir, if any. */
@@ -168,7 +256,7 @@ export interface WatchServer {
 }
 
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
-  const script = await buildWatchScript();
+  const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
   let port = opts.port;
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -184,9 +272,10 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       send(200, TYPES[ext] ?? "application/octet-stream", readFileSync(file));
     };
     if (!isOwnHost(req.headers.host, port)) return send(403, "text/plain", "forbidden");
-    if (path === "/notes" && req.method === "POST") {
-      // Only this page may send notes: a JSON body makes a browser ask before a cross-site post,
-      // which this server never allows, and an Origin header must name this server.
+    // A note for a running run. Only these pages may send one: a JSON body makes a browser ask
+    // before a cross-site post, which this server never allows, and an Origin header must name
+    // this server.
+    const postNote = (dir: string | undefined) => {
       const origin = req.headers.origin;
       if (
         !(req.headers["content-type"] ?? "").startsWith("application/json") ||
@@ -194,7 +283,6 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       ) {
         return send(403, "text/plain", "forbidden");
       }
-      const dir = opts.runDir ?? newestRun(opts.runsDir);
       const progressFile = dir === undefined ? undefined : join(dir, "progress.json");
       if (dir === undefined || progressFile === undefined || !existsSync(progressFile)) {
         return send(409, "application/json", JSON.stringify({ error: "実行が見つかりません" }));
@@ -223,11 +311,23 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
           const message = err instanceof Error ? err.message : String(err);
           if (!res.headersSent) send(400, "application/json", JSON.stringify({ error: message }));
         });
-      return;
+    };
+    if (path === "/notes" && req.method === "POST") {
+      return postNote(opts.runDir ?? newestRun(opts.runsDir));
+    }
+    const runNotes = /^\/api\/runs\/([^/]+)\/notes$/.exec(path);
+    if (runNotes !== null && req.method === "POST") {
+      return postNote(findRun(opts.runsDir, segment(runNotes[1] ?? "")));
     }
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
     if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
     if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
+    if (path === "/app") {
+      res.writeHead(308, { location: "/app/" });
+      return res.end();
+    }
+    if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
+    if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
     if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
     if (path.startsWith("/api/runs/")) {
       const run = readRun(opts.runsDir, segment(path.slice("/api/runs/".length)));
