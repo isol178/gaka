@@ -7,6 +7,7 @@ import type { Painting } from "@gaka/dsl";
 import { COMPARISON_LABEL, type Comparison } from "./compare.ts";
 import type { Composition } from "./critique.ts";
 import type { PersonNote } from "./notes.ts";
+import type { Plan } from "./plan.ts";
 import { iterationImage } from "./recap.ts";
 import type { Check, Definition } from "./requirements.ts";
 import { isRewound, versionName } from "./rewind.ts";
@@ -45,6 +46,8 @@ export interface Progress {
   changed: string[];
   /** Image of the newest finished iteration, relative to the run directory. */
   lastIterationImage?: string;
+  /** The Planner's plan, once it has one, so a page can show it before the session ends. */
+  plan?: Plan;
   /** The newest requirements the Planner set, and how they went once the Critic has checked them. */
   requirements?: { iteration: number; checks?: Check[] } & Pick<
     Definition,
@@ -67,6 +70,11 @@ export interface Progress {
   spentUsd?: number;
   /** The spending limit, when there is one. */
   budgetUsd?: number;
+  /**
+   * The process that writes this file, so a page can tell a run that was stopped part way (Ctrl+C,
+   * a crash) from one that still goes. Absent in progress written before it was kept.
+   */
+  pid?: number;
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -101,6 +109,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
     maxIterations: 0,
     scores: [],
     changed: [],
+    pid: process.pid,
   };
   const save = () =>
     writeAtomic(join(outDir, "progress.json"), `${JSON.stringify(state, null, 2)}\n`);
@@ -134,6 +143,8 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         }
         break;
       case "planned":
+        state.plan = event.plan;
+        break;
       case "plan_review":
         break;
       case "painting":

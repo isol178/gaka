@@ -1,15 +1,23 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
 //        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
+//        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
+//        pnpm gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W
+//          | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
 //        pnpm gaka paint --approve-plan ...   (approve the plan before painting)
+//        pnpm gaka replay --case <id> | --cassette <file> --brief "..."   (a slow replay, for the
+//          local pages; no model is called)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
 import { type LoadedStart, lineage, loadStart } from "./branch.ts";
+import { exportImage, loadVersion } from "./export.ts";
+import { exportFileName } from "./export-plan.ts";
 import { createAdapter, loadProfiles } from "./model/profiles.ts";
 import { RecordingAdapter, toCassette } from "./model/recording.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
@@ -25,6 +33,7 @@ import {
 } from "./plan-review.ts";
 import { formatProgressLine, type Progress, progressWriter } from "./progress.ts";
 import { renderRecap } from "./recap.ts";
+import { loadReplayCase, type ReplaySetup, replaySession } from "./replay.ts";
 import { requirementLine } from "./requirements.ts";
 import {
   formatVersionQuestion,
@@ -32,6 +41,7 @@ import {
   parseVersionAnswer,
   type VersionQuestion,
 } from "./rewind.ts";
+import { newestRun, startWatchServer } from "./serve/server.ts";
 import {
   type LargeChange,
   runSession,
@@ -41,7 +51,19 @@ import {
 } from "./session.ts";
 import { findStyleFile, loadStyle, type StyleMemo } from "./style.ts";
 import { recordCostUsd } from "./usage.ts";
-import { newestRun, startWatchServer } from "./watch/server.ts";
+
+/** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
+const EXPORT_OPTIONS = {
+  version: { type: "string" },
+  format: { type: "string" },
+  scale: { type: "string" },
+  quality: { type: "string" },
+  transparent: { type: "boolean" },
+  omit: { type: "string", multiple: true },
+  json: { type: "boolean" },
+  /** For the pages' preview: the long side of the picture, made small after it is drawn. */
+  fit: { type: "string" },
+} as const;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -73,6 +95,14 @@ const { values, positionals } = parseArgs({
     "no-planner": { type: "boolean", default: false },
     "no-composition": { type: "boolean", default: false },
     "approve-plan": { type: "boolean", default: false },
+    case: { type: "string" },
+    cassette: { type: "string" },
+    suite: { type: "string" },
+    "interval-ms": { type: "string", default: "1500" },
+    compare: { type: "boolean", default: false },
+    composition: { type: "boolean", default: false },
+    requirements: { type: "boolean", default: false },
+    ...EXPORT_OPTIONS,
   },
 });
 
@@ -141,6 +171,79 @@ if (positionals[0] === "note") {
   process.exit(0);
 }
 
+if (positionals[0] === "export") {
+  // A version of a run, drawn again as PNG, JPEG or SVG (docs/plans/web-ui.md, P7).
+  const { values: opts } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ...EXPORT_OPTIONS,
+      width: { type: "string" },
+      height: { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  const runDir = positionals[1];
+  if (runDir === undefined) {
+    console.error(
+      "usage: gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]",
+    );
+    process.exit(2);
+  }
+  const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+  try {
+    const { version, painting } = loadVersion(runDir, num(opts.version));
+    const format = (opts.format ?? "png") as ImageFormat;
+    const scale = num(opts.scale);
+    const width = num(opts.width);
+    const height = num(opts.height);
+    const quality = num(opts.quality);
+    const result = exportImage(painting, {
+      format,
+      ...(scale !== undefined ? { scale } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+      ...(opts.transparent ? { transparent: true } : {}),
+      ...(opts.omit !== undefined ? { omit: opts.omit } : {}),
+    });
+    const name = exportFileName(basename(resolve(runDir)), version, result, format, {
+      transparent: opts.transparent === true,
+      ...(opts.transparent && opts.omit !== undefined ? { omit: opts.omit } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+    });
+    // --fit is for the pages' preview: drawn at the size asked for, then made small, so it shows
+    // what that size looks like (noise is one pixel at any size).
+    const fit = num(opts.fit);
+    const data = fit === undefined ? result.data : await shrinkImage(result.data, fit);
+    const out = opts.out ?? join(runDir, "exports", name);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, data);
+    for (const w of result.warnings) console.error(`注意: ${w}`);
+    // --json is for the local pages, which run this as a child process.
+    const done = {
+      file: out,
+      name,
+      format: fit === undefined ? format : "png",
+      warnings: result.warnings,
+    };
+    console.log(opts.json ? JSON.stringify(done) : out);
+    process.exit(0);
+  } catch (err) {
+    console.error(`gaka export: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+}
+
+if (positionals[0] === "serve") {
+  // The history and the atelier of every run under runs/ (docs/plans/web-ui.md).
+  const served = await startWatchServer({
+    runsDir: join(REPO_ROOT, "runs"),
+    port: Number(values.port),
+  });
+  console.error(`${served.url}app/ で履歴とアトリエを開けます（Ctrl+C で終了）`);
+  await new Promise(() => {});
+}
+
 if (positionals[0] === "watch") {
   const runsDir = join(REPO_ROOT, "runs");
   const watch = await startWatchServer({
@@ -152,6 +255,133 @@ if (positionals[0] === "watch") {
     `${watch.url} で${positionals[1] ? ` ${positionals[1]} ` : "最新の実行"}を表示しています（Ctrl+C で終了）`,
   );
   await new Promise(() => {});
+}
+
+if (positionals[0] === "replay") {
+  // A cassette replayed slowly, so the local pages can be tried without paying for a model.
+  // Its own options, without defaults, so that what is given can override a case, and any other
+  // option is refused instead of quietly ignored: a replay with other settings goes out of step.
+  let setup: ReplaySetup;
+  try {
+    const { values: r } = parseArgs({
+      allowPositionals: true,
+      options: {
+        case: { type: "string" },
+        suite: { type: "string" },
+        cassette: { type: "string" },
+        brief: { type: "string" },
+        condition: { type: "string" },
+        iterations: { type: "string" },
+        retries: { type: "string" },
+        "image-budget": { type: "string" },
+        width: { type: "string" },
+        height: { type: "string" },
+        seed: { type: "string" },
+        out: { type: "string" },
+        "interval-ms": { type: "string" },
+        compare: { type: "boolean" },
+        composition: { type: "boolean" },
+        requirements: { type: "boolean" },
+        "budget-usd": { type: "string" },
+        "target-score": { type: "string" },
+        "max-layers": { type: "string" },
+        "max-ops": { type: "string" },
+      },
+    });
+    const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+    let base: ReplaySetup;
+    if (r.case !== undefined) {
+      if (r.cassette !== undefined)
+        throw new Error("--case and --cassette cannot be used together");
+      base = loadReplayCase(r.suite ?? join(REPO_ROOT, "evals/suites/replay.json"), r.case);
+    } else if (r.cassette !== undefined && r.brief !== undefined) {
+      base = { brief: r.brief, cassette: r.cassette, condition: "B" };
+    } else {
+      throw new Error(
+        'usage: gaka replay --case <replay case id> | --cassette <file> --brief "<text>" ' +
+          "[--condition A|B|C] [--iterations N] [--retries N] [--image-budget N] [--compare] " +
+          "[--composition] [--requirements] [--budget-usd N] [--target-score N] [--max-layers N] " +
+          "[--max-ops N] [--interval-ms N] [--out dir]",
+      );
+    }
+    const limits = {
+      ...base.limits,
+      ...(r["budget-usd"] !== undefined ? { budgetUsd: Number(r["budget-usd"]) } : {}),
+      ...(r["target-score"] !== undefined ? { targetScore: Number(r["target-score"]) } : {}),
+      ...(r["max-layers"] !== undefined ? { maxLayers: Number(r["max-layers"]) } : {}),
+      ...(r["max-ops"] !== undefined ? { maxOps: Number(r["max-ops"]) } : {}),
+    };
+    const given = {
+      ...(r.brief !== undefined ? { brief: r.brief } : {}),
+      ...(r.condition !== undefined ? { condition: r.condition as ObservationCondition } : {}),
+      ...(num(r.iterations) !== undefined ? { maxIterations: Number(r.iterations) } : {}),
+      ...(num(r.retries) !== undefined ? { maxRetries: Number(r.retries) } : {}),
+      ...(num(r["image-budget"]) !== undefined
+        ? { imageTokenBudget: Number(r["image-budget"]) }
+        : {}),
+      ...(r.compare ? { compare: true } : {}),
+      ...(r.composition ? { composition: true } : {}),
+      ...(r.requirements ? { requirements: true } : {}),
+      ...(Object.keys(limits).length > 0 ? { limits } : {}),
+      ...(r.width !== undefined || r.height !== undefined || r.seed !== undefined
+        ? {
+            canvas: {
+              width: Number(r.width ?? base.canvas?.width ?? values.width),
+              height: Number(r.height ?? base.canvas?.height ?? values.height),
+              seed: Number(r.seed ?? base.canvas?.seed ?? values.seed),
+            },
+          }
+        : {}),
+    };
+    setup = { ...base, ...given };
+  } catch (err) {
+    console.error(`gaka replay: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+  const delayMs = Number(values["interval-ms"]);
+  if (!(delayMs >= 0)) {
+    console.error("--interval-ms must be 0 or more");
+    process.exit(2);
+  }
+  const cassetteFile = isAbsolute(setup.cassette)
+    ? setup.cassette
+    : join(REPO_ROOT, setup.cassette);
+  const turns = JSON.parse(readFileSync(cassetteFile, "utf8"));
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const replayDir = values.out ?? join(REPO_ROOT, "runs", `${stamp}-replay`);
+  const canvas = {
+    width: Number(values.width),
+    height: Number(values.height),
+    seed: Number(values.seed),
+  };
+  mkdirSync(replayDir, { recursive: true });
+  const writeReplayProgress = progressWriter(replayDir);
+  const replayIterations = setup.maxIterations ?? 5;
+  console.error(`再生しています。pnpm gaka watch ${replayDir} で見られます`);
+  let replayed: SessionRecord;
+  let replayError: string | undefined;
+  try {
+    replayed = await runSession({
+      ...replaySession(setup, turns, loadProfiles(MODEL_PROFILES_DIR), { canvas, delayMs }),
+      outDir: replayDir,
+      notes: noteInbox(replayDir),
+      onEvent: (event) => {
+        writeReplayProgress(event);
+        const line = formatProgressLine(event, replayIterations);
+        if (line !== undefined) console.error(line);
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof SessionError)) throw err;
+    replayed = err.record;
+    replayError = err.message;
+  }
+  // Like gaka paint: the reason goes into the recap, and a replay that broke off is a failure.
+  const recap = renderRecap(replayed, replayError !== undefined ? { error: replayError } : {});
+  writeFileSync(join(replayDir, "recap.md"), recap);
+  if (replayError !== undefined) console.error(`gaka replay: ${replayError}`);
+  console.log(replayDir);
+  process.exit(replayError === undefined ? 0 : 1);
 }
 
 if (values.base !== undefined) {
