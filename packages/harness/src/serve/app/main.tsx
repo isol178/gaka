@@ -359,6 +359,8 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const origin = useOrigin(detail, lineage.parent);
   const [role, setRole] = useState<Role | undefined>(undefined);
   const [shown, setShown] = useState<number | undefined>(undefined);
+  // While a person compares two versions blind, nothing else on the page names or scores them.
+  const [blind, setBlind] = useState(false);
   const s = detail?.summary;
   useEffect(() => {
     if (s !== undefined) document.title = `${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
@@ -412,7 +414,8 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           </p>
         )}
       </div>
-      <figure class="picture">
+      {blind && <p class="meta">比べ終わるまで、絵、版の並び、講評、点数は隠しています。</p>}
+      <figure class="picture" hidden={blind}>
         {picture !== undefined ? (
           <img
             src={picture}
@@ -425,21 +428,25 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           {shown !== undefined ? `反復 ${shown}` : s.running ? "いま描いている絵" : "完成とした絵"}
         </figcaption>
       </figure>
-      <div class="roles">
+      <div class="roles" hidden={blind}>
         <RoleDiagram working={working} hasPlanner={hasPlanner} selected={role} onSelect={setRole} />
         <UsageTable usage={usage.filter((u) => role === undefined || u.role === role)} />
         <Messages messages={messages.filter((m) => role === undefined || m.role === role)} />
       </div>
-      <Versions
-        run={run}
-        versions={versions}
-        shown={shown}
-        onShow={setShown}
-        rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
-      />
+      {!blind && (
+        <Versions
+          run={run}
+          versions={versions}
+          shown={shown}
+          onShow={setShown}
+          rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
+        />
+      )}
       {painting && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
-      {!s.running && versions.length > 0 && <FeedbackPanel run={run} versions={versions} />}
-      {versions.length > 0 && (
+      {!s.running && versions.length > 0 && (
+        <FeedbackPanel run={run} versions={versions} onBlind={setBlind} />
+      )}
+      {!blind && versions.length > 0 && (
         <ExportPanel
           run={run}
           version={shown ?? detail.record?.finalIteration ?? versions.at(-1)?.index ?? 1}
@@ -902,7 +909,15 @@ function AgreementLine() {
 }
 
 /** Good or bad, with a word, for the run or a version; and a blind choice between two versions. */
-function FeedbackPanel({ run, versions }: { run: string; versions: IterationRecord[] }) {
+function FeedbackPanel({
+  run,
+  versions,
+  onBlind,
+}: {
+  run: string;
+  versions: IterationRecord[];
+  onBlind: (blind: boolean) => void;
+}) {
   const url = `/api/runs/${encodeURIComponent(run)}/feedback`;
   const [data, setData] = useState<RunFeedback | undefined>(undefined);
   const [target, setTarget] = useState<string>("run");
@@ -975,7 +990,14 @@ function FeedbackPanel({ run, versions }: { run: string; versions: IterationReco
         <p class="warn">読めない行が {data.skipped} 行あったので、飛ばしました。</p>
       )}
       {data !== undefined && (
-        <BlindCompare run={run} versions={versions} data={data} onSend={send} />
+        <BlindCompare
+          run={run}
+          // Only this run's versions: a folder painted in again keeps the earlier run's files.
+          versions={versions.filter((v) => data.versions.includes(v.index))}
+          data={data}
+          onSend={send}
+          onBlind={onBlind}
+        />
       )}
       <p aria-live="polite" class="meta">
         {status}
@@ -993,10 +1015,16 @@ function BlindCompare(props: {
   versions: IterationRecord[];
   data: RunFeedback;
   onSend: (body: Record<string, unknown>, done: string) => Promise<boolean>;
+  onBlind: (blind: boolean) => void;
 }) {
   const [pair, setPair] = useState<BlindPair | undefined>(undefined);
   const [chosen, setChosen] = useState<number | null | undefined>(undefined);
   const [started, setStarted] = useState(false);
+  const blind = started && pair !== undefined && chosen === undefined;
+  useEffect(() => {
+    props.onBlind(blind);
+  }, [blind]);
+  useEffect(() => () => props.onBlind(false), []);
   const start = () => {
     setPair(nextPair(props.versions, props.data.preferences));
     setChosen(undefined);
@@ -1042,6 +1070,9 @@ function BlindCompare(props: {
       </div>
       {chosen === undefined ? (
         <div class="buttons">
+          <button type="button" onClick={() => setStarted(false)}>
+            やめる
+          </button>
           <button type="button" onClick={() => pick(pair.left)}>
             左が好き
           </button>

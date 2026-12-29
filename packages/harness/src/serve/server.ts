@@ -118,6 +118,7 @@ const APP_HTML = `<!doctype html>
   body { font-family: system-ui, sans-serif; margin: 0; background: var(--paper); color: var(--ink); }
   a { color: var(--accent); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
   .top { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem;
     border-bottom: 1px solid var(--line); }
   .home { font-weight: 700; font-size: 1.1rem; text-decoration: none; }

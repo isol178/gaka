@@ -247,6 +247,8 @@ export function usageOf(detail: RunDetail): RoleUsage[] {
  * those of an earlier run.
  */
 export function versionsOf(detail: RunDetail, files: IterationRecord[]): IterationRecord[] {
+  // An ended run's record is its own: files beyond it are an earlier run's in the same folder.
+  if (detail.record !== null && !detail.summary.running) return detail.record.iterations;
   const kept = detail.record?.iterations ?? [];
   const finished = detail.summary.running ? detail.progress?.scores.length : undefined;
   const mine = finished === undefined ? files : files.filter((it) => it.index <= finished);
