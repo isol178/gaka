@@ -907,6 +907,50 @@
         "iterations": 2,
         "imagesShownLast": ["thumbnail"]
       }
+    },
+    {
+      "id": "script-error-goes-back-with-its-line",
+      "kind": "replay-session",
+      "brief": "Reeds at the edge of a pond",
+      "condition": "B",
+      "cassette": "evals/cassettes/script-retry.json",
+      "scripts": true,
+      "maxRetries": 1,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 1,
+        "changedLayersLast": ["water"],
+        "finalLayers": ["water", "reeds"]
+      }
+    },
+    {
+      "id": "script-is-unknown-when-off",
+      "kind": "replay-session",
+      "brief": "Reeds at the edge of a pond",
+      "condition": "B",
+      "cassette": "evals/cassettes/script-retry.json",
+      "maxRetries": 1,
+      "expect": {
+        "status": "invalid_output",
+        "iterations": 0
+      }
+    },
+    {
+      "id": "branch-keeps-script-lines-and-can-change-them",
+      "kind": "replay-session",
+      "brief": "Reeds at the edge of a pond",
+      "condition": "B",
+      "cassette": "evals/cassettes/script-branch.json",
+      "from": "evals/starts/reeds-script-iter-00.json",
+      "maxRetries": 0,
+      "expect": {
+        "status": "done",
+        "iterations": 2,
+        "maxRetries": 0,
+        "changedLayersLast": ["reeds"],
+        "finalLayers": ["water", "reeds"]
+      }
     }
   ]
 }

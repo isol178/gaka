@@ -39,6 +39,7 @@ import {
   CRITIC_SYSTEM,
   comparePrompt,
   criticPrompt,
+  PAINTER_SCRIPT_SYSTEM,
   PAINTER_SYSTEM,
   PLANNER_COMPOSITION_SYSTEM,
   PLANNER_SYSTEM,
@@ -67,6 +68,7 @@ import {
   withPlainChecks,
 } from "./requirements.ts";
 import { baseOf, fixesOf, pickedBase, type Version, type VersionQuestion } from "./rewind.ts";
+import { drawScripts, hasScripts, layerWithoutDrawn } from "./script/painting.ts";
 import { partialPainting } from "./stream.ts";
 import { type StyleMemo, withStyle, withStyleToJudge } from "./style.ts";
 import {
@@ -100,6 +102,11 @@ export interface SessionConfig {
    * version the Critic does not see whole, since it could only guess.
    */
   composition?: boolean;
+  /**
+   * Let the Painter compute shapes with JavaScript, run in a sandbox (the script op, ADR 0008).
+   * Always on when `from` has such shapes, or the Painter could not change them.
+   */
+  scripts?: boolean;
   maxIterations: number;
   /** Re-asks allowed per model call when the reply is not valid JSON for the schema. */
   maxRetries: number;
@@ -354,6 +361,8 @@ export interface SessionRecord {
   style?: StyleMemo;
   /** Which Gaka painted it. Absent in records from before it was kept. */
   gaka?: GakaVersion;
+  /** Set when the Painter was offered the script op. */
+  scripts?: true;
 }
 
 /** What the Planner decided before a revision. Empty when it was not asked. */
@@ -392,7 +401,7 @@ export class SessionError extends Error {
 async function callWithRetry<T>(
   model: ModelAdapter,
   req: ModelRequest,
-  parse: (text: string) => Parsed<T>,
+  parse: (text: string) => Parsed<T> | Promise<Parsed<T>>,
   maxRetries: number,
   /** Called with what each reply used and its attempt number, before the reply is checked. */
   onUsage: (u: Usage, attempt: number) => void,
@@ -446,7 +455,7 @@ async function callWithRetry<T>(
               "(root): reply was cut off at the output token limit; reply with more compact JSON",
             ],
           }
-        : parse(res.text);
+        : await parse(res.text);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, rejected };
     rejected.push(parsed.errors);
     if (
@@ -495,11 +504,20 @@ function sizeErrors(next: Painting, size: SizeLimits = {}, before?: Painting): s
   return errors;
 }
 
-function parseFullPainting(canvas: Painting["canvas"], plan?: Plan, size?: SizeLimits) {
-  return (text: string): Parsed<Painting> => {
+function parseFullPainting(
+  canvas: Painting["canvas"],
+  plan: Plan | undefined,
+  size: SizeLimits | undefined,
+  scripts: boolean,
+) {
+  return async (text: string): Promise<Parsed<Painting>> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
-    const r = validatePainting(json.value);
+    const { layers } = (json.value ?? {}) as { layers?: unknown };
+    const reply = Array.isArray(layers)
+      ? { ...(json.value as object), layers: layers.map(layerWithoutDrawn) }
+      : json.value;
+    const r = validatePainting(reply, { scripts: scripts ? "undrawn" : "none" });
     if (!r.ok) return { ok: false, errors: r.errors };
     if (plan !== undefined) {
       const want = plan.layers.map((l) => l.id);
@@ -518,7 +536,8 @@ function parseFullPainting(canvas: Painting["canvas"], plan?: Plan, size?: SizeL
     // The harness owns the canvas (size + seed) so runs stay reproducible and comparable.
     const painting = { ...r.painting, canvas };
     const badText = textErrors(painting);
-    return badText.length > 0 ? { ok: false, errors: badText } : { ok: true, value: painting };
+    if (badText.length > 0) return { ok: false, errors: badText };
+    return hasScripts(painting) ? drawScripts(painting) : { ok: true, value: painting };
   };
 }
 
@@ -688,13 +707,18 @@ function withoutEmptyKeys(value: unknown): unknown {
 }
 
 /** Applies a revision reply as a whole, or not at all: one bad part sends the whole reply back. */
-function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
-  return (text: string): Parsed<Painting> => {
+function parseRevision(
+  current: Painting,
+  plan: Plan | undefined,
+  size: SizeLimits | undefined,
+  scripts: boolean,
+) {
+  return async (text: string): Promise<Parsed<Painting>> => {
     const json = extractJson(text);
     if (!json.ok) return { ok: false, errors: [json.error] };
     const reply = withoutEmptyKeys(json.value);
     const { remove = [], order } = (reply ?? {}) as { remove?: unknown; order?: unknown };
-    const layers = replyLayers(reply) ?? [];
+    const layers = (replyLayers(reply) ?? []).map(layerWithoutDrawn);
     if (!isIdList(remove)) return { ok: false, errors: ["/remove: must be a list of layer ids"] };
     if (order !== undefined && !isIdList(order))
       return { ok: false, errors: ["/order: must be a list of layer ids"] };
@@ -723,7 +747,7 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
     }
     if (!base.ok || errors.length > 0) return { ok: false, errors };
     const next = arrangeLayers((layers as Layer[]).reduce(replaceLayer, base.value), reply);
-    const r = validatePainting(next);
+    const r = validatePainting(next, { scripts: scripts ? "undrawn" : "none" });
     if (!r.ok) return { ok: false, errors: numberedAsInReply(r.errors, next, layers) };
     const ids = r.painting.layers.map((l) => l.id);
     if (order !== undefined && !isDeepStrictEqual(order, ids)) {
@@ -734,7 +758,12 @@ function parseRevision(current: Painting, plan?: Plan, size?: SizeLimits) {
       ...numberedAsInReply(textErrors(next), next, layers),
     );
     if (errors.length > 0) return { ok: false, errors };
-    return { ok: true, value: dropUnusedRegions(r.painting) };
+    const revised = dropUnusedRegions(r.painting);
+    if (!hasScripts(revised)) return { ok: true, value: revised };
+    const drawn = await drawScripts(revised);
+    return drawn.ok
+      ? drawn
+      : { ok: false, errors: numberedAsInReply(drawn.errors, revised, layers) };
   };
 }
 
@@ -950,6 +979,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   };
   if (cfg.style !== undefined) record.style = cfg.style;
   if (cfg.gaka !== undefined) record.gaka = cfg.gaka;
+  const scripts = cfg.scripts === true || (from !== undefined && hasScripts(from.painting));
+  if (scripts) record.scripts = true;
   if (from?.parent !== undefined) {
     record.parent = { ...from.parent, ...(from.note !== undefined ? { note: from.note } : {}) };
   }
@@ -1369,7 +1400,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       const view =
         base !== undefined ? painterView(base.png, cfg.painter.profile, cfg.imageTokenBudget) : [];
       const painterReq: ModelRequest = {
-        system: PAINTER_SYSTEM,
+        system: scripts ? PAINTER_SCRIPT_SYSTEM : PAINTER_SYSTEM,
         prompt: withStyle(
           base === undefined
             ? painterFirstPrompt(cfg.brief, cfg.canvas, plan, cfg.limits)
@@ -1401,7 +1432,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
                 shownAttempt = attempt;
                 shownOps = 0;
               }
-              const partial = partialPainting(soFar, cfg.canvas, base?.painting);
+              const partial = partialPainting(soFar, cfg.canvas, base?.painting, scripts);
               if (partial === undefined || partial.ops <= shownOps) return;
               shownOps = partial.ops;
               emit({ type: "stroke", iteration: i, ...partial });
@@ -1410,8 +1441,8 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
         cfg.painter,
         painterReq,
         base === undefined
-          ? parseFullPainting(cfg.canvas, plan, cfg.limits)
-          : parseRevision(base.painting, plan, cfg.limits),
+          ? parseFullPainting(cfg.canvas, plan, cfg.limits, scripts)
+          : parseRevision(base.painting, plan, cfg.limits, scripts),
         cfg.maxRetries,
         charge("painter", "paint", i),
         onPartial,

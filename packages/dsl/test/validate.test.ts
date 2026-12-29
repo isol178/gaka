@@ -398,6 +398,22 @@ describe("script op", () => {
     });
   });
 
+  it("may lack its lines in a reply the harness has yet to run", () => {
+    expect(validatePainting(withOp({}), { scripts: "undrawn" }).ok).toBe(true);
+    const r = validatePainting(withOp({ op: "splash" }), { scripts: "undrawn" });
+    expect(r.ok ? [] : r.errors.join()).toContain('"script"');
+  });
+
+  it.each([
+    ["well written", {}],
+    ["badly written", { code: "return x;", palette: undefined }],
+  ])("is an unknown op, however %s, when scripts are off", (_what, op) => {
+    const r = validatePainting(withOp(op), { scripts: "none" });
+    const made = validatePainting(withOp({ op: "splash" }), { scripts: "none" });
+    expect(r.ok).toBe(false);
+    expect(r).toEqual(made);
+  });
+
   it("is not in the schema a model sees unless scripts are on", () => {
     const off = JSON.stringify(schemaForModel({ scripts: false }));
     expect(off).not.toMatch(/ScriptOp|"script"|"drawn"/);

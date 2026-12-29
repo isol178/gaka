@@ -41,6 +41,7 @@ export type Case =
       chosenVersions?: number[];
       requirements?: boolean;
       composition?: boolean;
+      scripts?: boolean;
       style?: string;
       maxLayers?: number;
       maxOps?: number;
