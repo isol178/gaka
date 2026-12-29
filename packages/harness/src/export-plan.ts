@@ -1,0 +1,108 @@
+// What an export will be, worked out without drawing it (docs/plans/web-ui.md, P7): its size, its
+// file name and what an SVG cannot keep. No runtime imports, so the local pages can use it too.
+import type { Op, Painting } from "@gaka/dsl";
+
+export type ImageFormat = "png" | "jpeg" | "svg";
+
+/** The longest side an export may have, for now: what was measured for time and memory (D24). */
+export const MAX_LONG_SIDE = 4096;
+
+export const SCALES = [1, 2, 4] as const;
+
+export const FORMATS: readonly ImageFormat[] = ["png", "jpeg", "svg"];
+
+export interface ExportRequest {
+  format: ImageFormat;
+  /** Either a scale, or the width or the height in pixels; the other side keeps the aspect ratio. */
+  scale?: number;
+  width?: number;
+  height?: number;
+  /** JPEG quality, 1 to 100. */
+  quality?: number;
+  /** Leave out the white ground (D25). PNG and SVG only. */
+  transparent?: boolean;
+  /** Layers left out, for a transparent background; a person picks them (D25). */
+  omit?: string[];
+}
+
+/** A request that cannot be met, with a message for the person. */
+export class ExportError extends Error {
+  override name = "ExportError";
+}
+
+/** The width and height an export will have, or an ExportError saying why it cannot. */
+export function exportSize(
+  canvas: { width: number; height: number },
+  req: Pick<ExportRequest, "scale" | "width" | "height">,
+): { width: number; height: number } {
+  const given = [req.scale, req.width, req.height].filter((v) => v !== undefined).length;
+  if (given > 1) {
+    throw new ExportError(
+      "倍率、幅、高さのどれか1つだけを指定してください。縦横比を変えると構図が崩れます",
+    );
+  }
+  const whole = (v: number | undefined) => v === undefined || (Number.isInteger(v) && v > 0);
+  if (!whole(req.width) || !whole(req.height)) {
+    throw new ExportError("幅と高さは 1 以上の整数で指定してください");
+  }
+  if (req.scale !== undefined && !(SCALES as readonly number[]).includes(req.scale)) {
+    throw new ExportError(`倍率は ${SCALES.join("、")} のどれかです`);
+  }
+  const ratio = canvas.height / canvas.width;
+  const size =
+    req.width !== undefined
+      ? { width: req.width, height: Math.max(1, Math.round(req.width * ratio)) }
+      : req.height !== undefined
+        ? { width: Math.max(1, Math.round(req.height / ratio)), height: req.height }
+        : { width: canvas.width * (req.scale ?? 1), height: canvas.height * (req.scale ?? 1) };
+  if (Math.max(size.width, size.height) > MAX_LONG_SIDE) {
+    throw new ExportError(
+      `長い辺が ${MAX_LONG_SIDE}px を超えます（${size.width}×${size.height}）。小さくしてください`,
+    );
+  }
+  return size;
+}
+
+/** Every op of the layers kept, with the ops painted inside letters. */
+function opsOf(p: Painting, omit: readonly string[]): Op[] {
+  return p.layers
+    .filter((l) => !omit.includes(l.id))
+    .flatMap((l) => l.ops.flatMap((o) => (o.op === "text" ? [o, ...(o.paint ?? [])] : [o])));
+}
+
+/**
+ * What an SVG of the painting will not keep as it is (D20): the canvas draws these pixel by pixel,
+ * so they are lost or become embedded images. Empty when the SVG keeps everything.
+ */
+export function svgLosses(p: Painting, omit: readonly string[] = []): string[] {
+  const ops = opsOf(p, omit);
+  const losses: string[] = [];
+  if (ops.some((o) => o.op === "noise")) losses.push("粒子（noise）は入りません");
+  if (ops.some((o) => o.op !== "text" && o.op !== "noise" && o.op !== "scatter" && o.feather)) {
+    losses.push("輪郭をぼかした部分は、画像として埋め込まれます");
+  }
+  if (ops.some((o) => o.op === "text" && (o.paint?.length ?? 0) > 0)) {
+    losses.push("中を塗った文字は、画像として埋め込まれます");
+  }
+  return losses;
+}
+
+const EXTENSION: Record<ImageFormat, string> = { png: "png", jpeg: "jpg", svg: "svg" };
+
+export const MIME: Record<ImageFormat, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  svg: "image/svg+xml",
+};
+
+/** The file name of an export: the run, the version and the size, e.g. <run>-v2-1536x2048.png. */
+export function exportFileName(
+  run: string,
+  version: number,
+  size: { width: number; height: number },
+  format: ImageFormat,
+  transparent: boolean,
+): string {
+  const clear = transparent ? "-transparent" : "";
+  return `${run}-v${version}-${size.width}x${size.height}${clear}.${EXTENSION[format]}`;
+}

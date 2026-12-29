@@ -2,11 +2,13 @@
 // run with the three roles, what they handed on and what they used. Runs in the browser.
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
 import { COMPARISON_LABEL } from "../../labels.ts";
 import type { PersonNote } from "../../notes.ts";
 import { canRewind } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
+import type { ExportInfo } from "../export-route.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 import {
   activeRole,
@@ -39,12 +41,13 @@ async function getJson<T>(url: string): Promise<T> {
 /** The page the address asks for. */
 type Route =
   | { page: "history" }
-  | { page: "atelier"; run: string }
+  | { page: "atelier"; run: string; exporting: boolean }
   | { page: "compare"; runs: [string, string] };
 
 function routeOf(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (parts[0] === "runs" && parts[1]) return { page: "atelier", run: parts[1] };
+  if (parts[0] === "runs" && parts[1])
+    return { page: "atelier", run: parts[1], exporting: parts[2] === "export" };
   if (parts[0] === "compare" && parts[1] && parts[2])
     return { page: "compare", runs: [parts[1], parts[2]] };
   return { page: "history" };
@@ -100,7 +103,9 @@ function App() {
         <span class="local">この PC の中だけで動いています</span>
       </header>
       <main>
-        {route.page === "atelier" && <Atelier run={route.run} />}
+        {route.page === "atelier" && (
+          <Atelier key={route.run} run={route.run} exporting={route.exporting} />
+        )}
         {route.page === "compare" && <Compare runs={route.runs} />}
         {route.page === "history" && <History />}
       </main>
@@ -223,6 +228,11 @@ function RunCard(props: {
           </p>
         )}
         {children.length > 0 && <p class="meta">ここから分かれた実行: {children.length} 件</p>}
+        {r.image !== null && (
+          <p class="meta">
+            <a href={`${runHref(r.name)}/export`}>書き出す</a>
+          </p>
+        )}
         <label class="pick">
           <input type="checkbox" checked={props.picked} onChange={props.onPick} />
           比べる
@@ -294,7 +304,7 @@ function useIterationFiles(detail: RunDetail | undefined): IterationRecord[] {
   return loaded;
 }
 
-function Atelier({ run }: { run: string }) {
+function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const { value: detail, error } = usePolled<RunDetail>(
     `/api/runs/${encodeURIComponent(run)}`,
     (d) => d.summary.running,
@@ -375,6 +385,13 @@ function Atelier({ run }: { run: string }) {
         rewind={s.running && progress !== null && canRewind(progress) ? progress.runId : undefined}
       />
       {s.running && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
+      {versions.length > 0 && (
+        <ExportPanel
+          run={run}
+          version={shown ?? detail.record?.finalIteration ?? versions.at(-1)?.index ?? 1}
+          open={exporting}
+        />
+      )}
     </section>
   );
 }
@@ -561,6 +578,197 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
         </ul>
       )}
     </form>
+  );
+}
+
+// ---- Export (P7) ----
+
+const FORMAT_NOTE: Record<ImageFormat, string> = {
+  png: "保存や加工に。画質は落ちません。JPEG より大きなファイルになります",
+  jpeg: "共有や投稿に。ファイルが小さく、細かい筆致はわずかに崩れます。背景は透過できません",
+  svg: "ベクター編集ソフトでの加工に。数 MB になることがあります",
+};
+
+function ExportPanel(props: { run: string; version: number; open: boolean }) {
+  const [format, setFormat] = useState<ImageFormat>("png");
+  const [mode, setMode] = useState<"scale" | "width" | "height">("scale");
+  const [scale, setScale] = useState(1);
+  const [pixels, setPixels] = useState("");
+  const [quality, setQuality] = useState(92);
+  const [transparent, setTransparent] = useState(false);
+  const [omit, setOmit] = useState<string[]>([]);
+  const [info, setInfo] = useState<ExportInfo | undefined>(undefined);
+  const base = `/api/runs/${encodeURIComponent(props.run)}/versions/${props.version}`;
+  const omitQuery = omit.map((l) => `omit=${encodeURIComponent(l)}`).join("&");
+  useEffect(() => {
+    let stop = false;
+    getJson<ExportInfo>(`${base}/export-info?${omitQuery}`)
+      .then((i) => {
+        if (!stop) setInfo(i);
+      })
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+  }, [base, omitQuery]);
+  if (info === undefined) return null;
+  const canFormat = format === "jpeg" ? !transparent : true;
+  let size: { width: number; height: number } | undefined;
+  let sizeError = "";
+  try {
+    const n = Number(pixels);
+    size = exportSize(
+      info.canvas,
+      mode === "scale" ? { scale } : mode === "width" ? { width: n } : { height: n },
+    );
+  } catch (err) {
+    sizeError = err instanceof ExportError ? err.message : String(err);
+  }
+  const query = new URLSearchParams({ format });
+  if (mode === "scale") query.set("scale", String(scale));
+  else query.set(mode, pixels);
+  if (format === "jpeg") query.set("quality", String(quality));
+  if (transparent) {
+    query.set("transparent", "1");
+    for (const l of omit) query.append("omit", l);
+  }
+  const preview = new URLSearchParams(transparent ? { transparent: "1" } : {});
+  for (const l of transparent ? omit : []) preview.append("omit", l);
+  const toggleTransparent = (on: boolean) => {
+    setTransparent(on);
+    // The bottom layer is offered first; which layer is the background is for the person (D25).
+    setOmit(on && omit.length === 0 && info.layers[0] !== undefined ? [info.layers[0]] : []);
+    if (on && format === "jpeg") setFormat("png");
+  };
+  return (
+    <details class="export" open={props.open}>
+      <summary>反復 {props.version} を書き出す</summary>
+      <fieldset>
+        <legend>形式</legend>
+        {info.formats.map((f) => (
+          <label key={f}>
+            <input
+              type="radio"
+              name="format"
+              value={f}
+              checked={format === f}
+              disabled={f === "jpeg" && transparent}
+              onChange={() => setFormat(f)}
+            />
+            {f.toUpperCase()}
+          </label>
+        ))}
+        <p class="meta">{FORMAT_NOTE[format]}</p>
+      </fieldset>
+      <fieldset>
+        <legend>大きさ</legend>
+        <label>
+          決め方
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.currentTarget.value as "scale" | "width" | "height")}
+          >
+            <option value="scale">倍率</option>
+            <option value="width">幅（px）</option>
+            <option value="height">高さ（px）</option>
+          </select>
+        </label>
+        {mode === "scale" ? (
+          <label>
+            倍率
+            <select value={scale} onChange={(e) => setScale(Number(e.currentTarget.value))}>
+              {info.scales.map((k) => (
+                <option
+                  key={k}
+                  value={k}
+                  disabled={Math.max(info.canvas.width, info.canvas.height) * k > info.maxLongSide}
+                >
+                  {k} 倍
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label>
+            {mode === "width" ? "幅" : "高さ"}
+            <input
+              inputMode="numeric"
+              value={pixels}
+              onInput={(e) => setPixels(e.currentTarget.value)}
+            />
+          </label>
+        )}
+        <p class="meta" aria-live="polite">
+          {size !== undefined
+            ? `できあがる大きさ: ${size.width}×${size.height}px（長い辺は ${info.maxLongSide}px まで）`
+            : sizeError}
+        </p>
+      </fieldset>
+      {format === "jpeg" && (
+        <label>
+          画質（1〜100）
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={quality}
+            onInput={(e) => setQuality(Number(e.currentTarget.value))}
+          />
+        </label>
+      )}
+      {format !== "jpeg" && (
+        <fieldset>
+          <legend>背景</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={transparent}
+              onChange={(e) => toggleTransparent(e.currentTarget.checked)}
+            />
+            背景を透過する
+          </label>
+          {transparent && (
+            <>
+              <p class="meta">
+                外すレイヤーを選んでください。半透明の筆は下の色が透けなくなるので、見え方が変わることがあります。
+              </p>
+              {info.layers.map((l) => (
+                <label key={l}>
+                  <input
+                    type="checkbox"
+                    checked={omit.includes(l)}
+                    onChange={(e) =>
+                      setOmit((o) =>
+                        e.currentTarget.checked ? [...o, l] : o.filter((x) => x !== l),
+                      )
+                    }
+                  />
+                  {l} を外す
+                </label>
+              ))}
+            </>
+          )}
+        </fieldset>
+      )}
+      {format === "svg" && info.svgLosses.length > 0 && (
+        <ul class="warn">
+          {info.svgLosses.map((w) => (
+            <li key={w}>SVG では、{w}</li>
+          ))}
+        </ul>
+      )}
+      <figure class={transparent ? "preview checker" : "preview"}>
+        <img src={`${base}/preview?${preview.toString()}`} alt="書き出す絵の縮小表示" />
+        <figcaption>選んだ設定で描いた縮小表示</figcaption>
+      </figure>
+      {size !== undefined && canFormat ? (
+        <a class="download" href={`${base}/export?${query.toString()}`} download>
+          書き出す
+        </a>
+      ) : (
+        <p class="meta">設定を直すと書き出せます</p>
+      )}
+    </details>
   );
 }
 

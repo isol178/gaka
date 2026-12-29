@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Painting } from "@gaka/dsl";
-import { createCanvas } from "@napi-rs/canvas";
+import { createCanvas, SvgExportFlag } from "@napi-rs/canvas";
 import { registerFonts } from "./fonts.ts";
-import { type Ctx2D, render, useSheets } from "./render.ts";
+import { type Ctx2D, type RenderOptions, render, useSheets } from "./render.ts";
 
 export { fontPath, registerFonts } from "./fonts.ts";
 export { type TextReport, textErrors, textReport } from "./text-check.ts";
@@ -33,4 +33,40 @@ export function renderPainting(p: Painting): RenderOutput {
     rgba,
     pixelHash: createHash("sha256").update(rgba).digest("hex"),
   };
+}
+
+export type ImageFormat = "png" | "jpeg" | "svg";
+
+export interface ImageOptions extends RenderOptions {
+  format: ImageFormat;
+  /** The size of the image. Positions and brush widths follow the canvas, so it is drawn again. */
+  width: number;
+  height: number;
+  /** JPEG quality, 1 to 100. Default 92. */
+  quality?: number;
+}
+
+/**
+ * Draws the painting again at another size and encodes it, for export. Nothing about the run is
+ * written into the file. With the painting's own size, no options and PNG, the pixels are those of
+ * renderPainting. SVG turns text into outlines; what the canvas draws pixel by pixel (noise, soft
+ * edges, letters filled with paint) becomes an embedded image or is lost.
+ */
+export function renderImage(p: Painting, opts: ImageOptions): Buffer {
+  if (opts.format === "jpeg" && (opts.background === false || (opts.omit?.length ?? 0) > 0)) {
+    throw new Error("JPEG cannot be transparent");
+  }
+  if (p.layers.some((l) => l.ops.some((o) => o.op === "text"))) registerFonts();
+  const sized: Painting = { ...p, canvas: { ...p.canvas, width: opts.width, height: opts.height } };
+  const { format, width, height, quality, ...options } = opts;
+  if (format === "svg") {
+    const svg = createCanvas(width, height, SvgExportFlag.ConvertTextToPaths);
+    render(svg.getContext("2d") as unknown as Ctx2D, sized, options);
+    return svg.getContent();
+  }
+  const canvas = createCanvas(width, height);
+  render(canvas.getContext("2d") as unknown as Ctx2D, sized, options);
+  return format === "jpeg"
+    ? canvas.toBuffer("image/jpeg", quality ?? 92)
+    : canvas.toBuffer("image/png");
 }

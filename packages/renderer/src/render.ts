@@ -775,8 +775,16 @@ function applyOp(ctx: Ctx2D, p: Painting, op: Op, rng: Rng): void {
  * Renders a validated painting. Each op gets its own RNG stream derived from
  * (seed, layer id, op index), so editing one layer never changes the strokes of another.
  */
-export function render(ctx: Ctx2D, p: Painting): void {
-  renderPartial(ctx, p, () => true);
+export function render(ctx: Ctx2D, p: Painting, opts: RenderOptions = {}): void {
+  renderPartial(ctx, p, () => true, opts);
+}
+
+/** How a render may differ from the picture the harness keeps, for exporting it. */
+export interface RenderOptions {
+  /** False leaves out the white ground, so what no layer paints stays transparent. */
+  background?: boolean;
+  /** Layers left out. The others keep their strokes: each op has its own random stream. */
+  omit?: readonly string[];
 }
 
 /** One op of a painting, named by its layer id and its index in that layer. */
@@ -794,13 +802,18 @@ export function renderPartial(
   ctx: Ctx2D,
   p: Painting,
   shown: (layer: string, op: number) => boolean,
+  opts: RenderOptions = {},
 ): void {
-  ctx.save();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, p.canvas.width, p.canvas.height);
-  ctx.restore();
+  if (opts.background !== false) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, p.canvas.width, p.canvas.height);
+    ctx.restore();
+  }
+  const omitted = new Set(opts.omit ?? []);
   for (const layer of p.layers) {
+    if (omitted.has(layer.id)) continue;
     layer.ops.forEach((op, i) => {
       if (shown(layer.id, i))
         applyOp(ctx, p, op, createRng(deriveSeed(p.canvas.seed, layer.id, i)));
