@@ -1,0 +1,420 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  buildWatchScript,
+  findRun,
+  isAbandoned,
+  isOwnHost,
+  listRuns,
+  newestRun,
+  progressWriter,
+  type RunDetail,
+  type RunSummary,
+  readRun,
+  runSession,
+  ScriptedAdapter,
+  STALE_PROGRESS_MS,
+  startWatchServer,
+  type WatchServer,
+} from "../src/index.ts";
+import { CANVAS, cassette, profile } from "./helpers.ts";
+
+const dirs: string[] = [];
+const servers: WatchServer[] = [];
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const d = mkdtempSync(join(tmpdir(), "gaka-watch-"));
+  dirs.push(d);
+  return d;
+}
+
+async function paintInto(outDir: string): Promise<void> {
+  const c = cassette("landscape-planned");
+  await runSession({
+    brief: "A quiet mountain lake at dawn",
+    canvas: CANVAS,
+    maxIterations: 4,
+    maxRetries: 2,
+    observation: "B",
+    imageTokenBudget: 10_000,
+    planner: new ScriptedAdapter(profile("scripted"), c.planner ?? []),
+    painter: new ScriptedAdapter(profile("scripted"), c.painter),
+    critic: new ScriptedAdapter(profile("scripted"), c.critic),
+    outDir,
+    onEvent: progressWriter(outDir),
+  });
+}
+
+describe("watch page script", () => {
+  it("bundles for the browser with no Node imports", async () => {
+    const js = await buildWatchScript();
+    expect(js.length).toBeGreaterThan(1000);
+    expect(js).not.toMatch(/from"node:|require\(/);
+    expect(js).toContain("progress.json");
+  });
+});
+
+describe("newestRun", () => {
+  it("picks the run whose progress changed last", () => {
+    const runs = tempDir();
+    const older = join(runs, "a");
+    const newer = join(runs, "b");
+    mkdirSync(older);
+    mkdirSync(newer);
+    writeFileSync(join(older, "progress.json"), "{}");
+    writeFileSync(join(newer, "progress.json"), "{}");
+    utimesSync(
+      join(older, "progress.json"),
+      new Date(2_000_000_000_000),
+      new Date(2_000_000_000_000),
+    );
+    expect(newestRun(runs)).toBe(older);
+    expect(newestRun(join(runs, "missing"))).toBeUndefined();
+  });
+});
+
+describe("startWatchServer", () => {
+  it("serves the page and the run's progress files, and nothing else", async () => {
+    const runDir = tempDir();
+    await paintInto(runDir);
+    writeFileSync(join(runDir, "cassette.json"), "{}");
+    const watch = await startWatchServer({ runDir, runsDir: tempDir(), port: 0 });
+    servers.push(watch);
+    const get = (path: string) => fetch(new URL(path, watch.url));
+
+    expect(watch.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    const page = await get("/");
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(await page.text()).toContain('src="./main.js"');
+    expect((await get("/main.js")).status).toBe(200);
+
+    const progress = await (await get("/run/progress.json")).json();
+    expect(progress).toMatchObject({ phase: "done", scores: [6, 8] });
+    const latest = await (await get("/run/latest.json")).json();
+    expect(latest).toMatchObject({ iteration: 2, changed: ["mountains"] });
+    const png = await get("/run/iter-01.png");
+    expect(png.headers.get("content-type")).toBe("image/png");
+
+    for (const path of ["/run/cassette.json", "/run/session.json", "/run/../x", "/package.json"]) {
+      expect((await get(path)).status, path).toBe(404);
+    }
+    expect((await fetch(new URL("/", watch.url), { method: "POST" })).status).toBe(405);
+  });
+
+  it("follows the newest run when no run directory is given", async () => {
+    const runs = tempDir();
+    const watch = await startWatchServer({ runsDir: runs, port: 0 });
+    servers.push(watch);
+    expect((await fetch(new URL("/run/progress.json", watch.url))).status).toBe(404);
+    await paintInto(join(runs, "2026-12-13T00-00-00-000Z"));
+    expect((await fetch(new URL("/run/progress.json", watch.url))).status).toBe(200);
+  });
+});
+
+/** A GET with a Host header of our choosing, which fetch does not allow. */
+function getWithHost(url: string, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+describe("the server's own names", () => {
+  it("answers only to 127.0.0.1 and localhost on its own port", async () => {
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    servers.push(s);
+    const port = new URL(s.url).port;
+    expect(isOwnHost(`127.0.0.1:${port}`, Number(port))).toBe(true);
+    expect(isOwnHost(`localhost:${port}`, Number(port))).toBe(true);
+    for (const host of [`evil.example:${port}`, "127.0.0.1:1", `127.0.0.1.nip.io:${port}`]) {
+      expect(await getWithHost(new URL("/api/runs", s.url).href, host), host).toBe(403);
+      expect(await getWithHost(new URL("/", s.url).href, host), host).toBe(403);
+    }
+    expect(await getWithHost(new URL("/api/runs", s.url).href, `localhost:${port}`)).toBe(200);
+  });
+});
+
+describe("the runs a page can open", () => {
+  /** runs/ with a finished run, one still painting, one with only progress.json and an old one. */
+  async function runsDir() {
+    const runs = tempDir();
+    const writeRun = (name: string, file: string, value: unknown) => {
+      mkdirSync(join(runs, name), { recursive: true });
+      writeFileSync(join(runs, name, file), JSON.stringify(value));
+    };
+    await paintInto(join(runs, "2026-12-25T10-00-00-000Z"));
+    writeRun("2026-12-25T11-00-00-000Z", "progress.json", {
+      runId: "r",
+      brief: "Night sea",
+      phase: "painting",
+      iteration: 2,
+      maxIterations: 4,
+      scores: [6],
+      changed: [],
+      spentUsd: 0.01,
+    });
+    writeRun("2026-12-25T09-00-00-000Z", "progress.json", {
+      runId: "b",
+      brief: "Fog",
+      phase: "error",
+      iteration: 1,
+      maxIterations: 4,
+      scores: [],
+      changed: [],
+    });
+    const zero = { inputTokens: 0, outputTokens: 0, imageTokens: 0 };
+    writeRun("2026-12-01T00-00-00-000Z", "session.json", {
+      brief: "Old",
+      observation: "B",
+      status: "done",
+      plannerAttempts: 0,
+      iterations: [],
+      usage: { planner: zero, painter: zero, critic: zero },
+    });
+    mkdirSync(join(runs, "empty"));
+    writeFileSync(join(runs, "secret.json"), "{}");
+    return runs;
+  }
+
+  it("lists every run with a record, and leaves what a run did not keep as null", async () => {
+    const runs = await runsDir();
+    const list = listRuns(runs);
+    expect(list.map((r) => r.name).sort()).toEqual([
+      "2026-12-01T00-00-00-000Z",
+      "2026-12-25T09-00-00-000Z",
+      "2026-12-25T10-00-00-000Z",
+      "2026-12-25T11-00-00-000Z",
+    ]);
+    const byName = (name: string) => list.find((r) => r.name === name);
+    expect(byName("2026-12-25T10-00-00-000Z")).toMatchObject({
+      brief: "A quiet mountain lake at dawn",
+      state: "done",
+      running: false,
+      iterations: 2,
+      finalScore: 8,
+      models: { planner: "scripted", painter: "scripted", critic: "scripted" },
+      spentUsd: 0,
+      image: "iter-02.png",
+    });
+    expect(byName("2026-12-25T11-00-00-000Z")).toMatchObject({
+      brief: "Night sea",
+      state: "painting",
+      running: true,
+      iterations: 1,
+      finalScore: null,
+      models: null,
+      spentUsd: 0.01,
+    });
+    expect(byName("2026-12-25T09-00-00-000Z")).toMatchObject({ state: "error", image: null });
+    expect(byName("2026-12-01T00-00-00-000Z")).toMatchObject({
+      state: "done",
+      models: null,
+      spentUsd: null,
+      finalScore: null,
+    });
+  });
+
+  it("serves a run's summary, record and files by folder name, and nothing else", async () => {
+    const runs = await runsDir();
+    const s = await startWatchServer({ runsDir: runs, port: 0 });
+    servers.push(s);
+    const get = (path: string) => fetch(new URL(path, s.url));
+
+    const list = (await (await get("/api/runs")).json()) as { runs: RunSummary[] };
+    expect(list.runs).toHaveLength(4);
+    const done = (await (await get("/api/runs/2026-12-25T10-00-00-000Z")).json()) as RunDetail;
+    expect(done.record?.status).toBe("done");
+    expect(done.progress?.phase).toBe("done");
+    expect(done.files).toContain("iter-01.png");
+    expect(done.files).not.toContain("session.json");
+    const png = await get("/runs/2026-12-25T10-00-00-000Z/iter-02.png");
+    expect(png.headers.get("content-type")).toBe("image/png");
+    const live = (await (await get("/api/runs/2026-12-25T11-00-00-000Z")).json()) as RunDetail;
+    expect(live.record).toBeNull();
+
+    for (const path of [
+      "/api/runs/missing",
+      "/api/runs/..",
+      "/api/runs/%2E%2E",
+      "/api/runs/..%2Fpackage.json",
+      "/api/runs/secret.json",
+      "/runs/2026-12-25T10-00-00-000Z/session.json",
+      "/runs/2026-12-25T10-00-00-000Z/cassette.json",
+      "/runs/2026-12-25T10-00-00-000Z/iter-01.png/x",
+      "/runs/..%2F2026-12-25T10-00-00-000Z/iter-01.png",
+      "/runs/%2E%2E/package.json",
+      "/runs/empty/progress.json",
+    ]) {
+      expect((await get(path)).status, path).toBe(404);
+    }
+  });
+
+  it("finds a run only by an exact folder name", async () => {
+    const runs = await runsDir();
+    const name = "2026-12-25T10-00-00-000Z";
+    expect(findRun(runs, name)).toBe(join(runs, name));
+    for (const name of ["", ".", "..", "../x", "secret.json", "2026-12-25T10-00-00-000Z/"]) {
+      expect(findRun(runs, name), name).toBeUndefined();
+    }
+    expect(findRun(join(runs, "missing"), "x")).toBeUndefined();
+    expect(readRun(runs, "missing")).toBeUndefined();
+  });
+});
+
+describe("runs whose files are odd", () => {
+  const zero = { inputTokens: 0, outputTokens: 0, imageTokens: 0 };
+  const usage = { planner: zero, painter: zero, critic: zero };
+  const progress = (phase: string, extra: Record<string, unknown> = {}) => ({
+    runId: "r",
+    brief: "New brief",
+    phase,
+    iteration: 1,
+    maxIterations: 3,
+    scores: [6],
+    changed: [],
+    ...extra,
+  });
+  const iteration = (index: number) => ({ index, critique: { score: 7 } });
+
+  function runs(files: Record<string, Record<string, unknown>>): string {
+    const dir = tempDir();
+    for (const [path, value] of Object.entries(files)) {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      writeFileSync(join(dir, path), JSON.stringify(value));
+    }
+    return dir;
+  }
+  const one = (dir: string, name: string) => readRun(dir, name)?.summary;
+
+  it("takes the spend of an old record from its limits when it kept no models", () => {
+    const dir = runs({
+      "old/session.json": {
+        brief: "Old",
+        status: "budget",
+        iterations: [iteration(1)],
+        usage,
+        limits: { budgetUsd: 1, spentUsd: 0.404824 },
+      },
+    });
+    expect(one(dir, "old")).toMatchObject({ spentUsd: 0.404824, budgetUsd: 1, models: null });
+  });
+
+  it("still counts a run as going while a person picks the finished version", () => {
+    const dir = runs({
+      "asking/session.json": { brief: "B", status: "max_iterations", iterations: [], usage },
+      "asking/progress.json": progress("choosing_final", { scores: [6, 5] }),
+    });
+    expect(one(dir, "asking")).toMatchObject({
+      state: "choosing_final",
+      running: true,
+      finalScore: null,
+      iterations: 2,
+    });
+  });
+
+  it("has no image for a finished branch whose starting point was picked", () => {
+    const dir = runs({
+      "branch/session.json": {
+        brief: "B",
+        status: "max_iterations",
+        iterations: [iteration(1)],
+        finalIteration: 0,
+        usage,
+      },
+    });
+    writeFileSync(join(dir, "branch", "iter-01.png"), "png");
+    expect(one(dir, "branch")?.image).toBeNull();
+  });
+
+  it("ignores a session.json left in the folder by an earlier run while a new one paints", () => {
+    const dir = runs({
+      "again/session.json": {
+        brief: "Earlier brief",
+        status: "done",
+        iterations: [iteration(1)],
+        usage,
+        limits: { budgetUsd: 9, spentUsd: 1 },
+        parent: { run: "runs/x", iteration: 1 },
+      },
+      "again/progress.json": progress("painting", { budgetUsd: 2 }),
+    });
+    const run = readRun(dir, "again");
+    expect(run?.record).toBeNull();
+    expect(run?.summary).toMatchObject({
+      brief: "New brief",
+      state: "painting",
+      budgetUsd: 2,
+      parent: null,
+    });
+  });
+
+  it("shows a run whose files are broken as one with no record, and keeps serving", async () => {
+    const dir = runs({
+      "broken/progress.json": {},
+      "fine/progress.json": progress("painting"),
+    });
+    mkdirSync(join(dir, "half"));
+    writeFileSync(join(dir, "half", "session.json"), "{");
+    const list = listRuns(dir);
+    expect(list.map((r) => r.name).sort()).toEqual(["broken", "fine", "half"]);
+    expect(list.find((r) => r.name === "broken")).toMatchObject({ state: null, brief: null });
+    const s = await startWatchServer({ runsDir: dir, port: 0 });
+    servers.push(s);
+    const port = new URL(s.url).port;
+    expect((await fetch(new URL("/api/runs", s.url))).status).toBe(200);
+    expect(await getWithHost(`http://127.0.0.1:${port}//`, `127.0.0.1:${port}`)).toBe(400);
+    expect(await getWithHost(`http://127.0.0.1:${port}//`, "evil.example")).toBe(403);
+    expect((await fetch(new URL("/api/runs/broken", s.url))).status).toBe(200);
+  });
+
+  it("shows a run whose process is gone as interrupted, not as going", () => {
+    // A pid that no process has: the highest one Linux allows is far below this.
+    const dir = runs({ "stopped/progress.json": progress("critiquing", { pid: 2 ** 30 }) });
+    expect(one(dir, "stopped")).toMatchObject({ state: "interrupted", running: false });
+    const alive = runs({ "alive/progress.json": progress("critiquing", { pid: process.pid }) });
+    expect(one(alive, "alive")).toMatchObject({ state: "critiquing", running: true });
+  });
+
+  it("counts old progress without a pid as stopped once it has not changed for an hour", () => {
+    const dir = runs({ "old/progress.json": progress("painting") });
+    const file = join(dir, "old", "progress.json");
+    const p = JSON.parse(readFileSync(file, "utf8"));
+    const mtime = statSync(file).mtimeMs;
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS - 1)).toBe(false);
+    expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS + 1)).toBe(true);
+    const hourAgo = new Date(Date.now() - STALE_PROGRESS_MS - 60_000);
+    utimesSync(file, hourAgo, hourAgo);
+    expect(one(dir, "old")).toMatchObject({ state: "interrupted", running: false });
+  });
+
+  it("answers an error it did not expect with 500 and goes on", async () => {
+    const notADir = join(tempDir(), "runs-file");
+    writeFileSync(notADir, "");
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const s = await startWatchServer({ runsDir: notADir, port: 0 });
+    servers.push(s);
+    expect((await fetch(new URL("/api/runs", s.url))).status).toBe(500);
+    expect((await fetch(new URL("/", s.url))).status).toBe(200);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

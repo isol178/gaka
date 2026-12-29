@@ -67,6 +67,11 @@ export interface Progress {
   spentUsd?: number;
   /** The spending limit, when there is one. */
   budgetUsd?: number;
+  /**
+   * The process that writes this file, so a page can tell a run that was stopped part way (Ctrl+C,
+   * a crash) from one that still goes. Absent in progress written before it was kept.
+   */
+  pid?: number;
 }
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
@@ -101,6 +106,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
     maxIterations: 0,
     scores: [],
     changed: [],
+    pid: process.pid,
   };
   const save = () =>
     writeAtomic(join(outDir, "progress.json"), `${JSON.stringify(state, null, 2)}\n`);
