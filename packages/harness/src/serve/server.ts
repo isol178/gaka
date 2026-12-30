@@ -368,13 +368,24 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     const sendKept = (image: KeptImage, otherwise: (err: unknown) => void) => {
       const headers = tagged(image.tag);
       if (headers === undefined) return;
+      // A page that was left no longer waits for its pictures, so they need not be made.
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
       image
-        .data()
+        .data(gone.signal)
         .then((data) => {
           res.writeHead(200, { ...headers, "content-type": image.type });
           res.end(data);
         })
-        .catch(otherwise);
+        .catch((err: unknown) => {
+          if (!gone.signal.aborted) otherwise(err);
+        })
+        .catch((err: unknown) => {
+          // Nothing above catches this one, and it would end the server.
+          process.emitWarning(`gaka: cannot send a picture: ${String(err)}`);
+          if (res.headersSent) res.destroy();
+          else send(500, "text/plain", "internal error");
+        });
     };
     const size = imageSize(new URL(req.url ?? "/", "http://localhost").searchParams);
     // A note for a running run. Only these pages may send one: a JSON body makes a browser ask

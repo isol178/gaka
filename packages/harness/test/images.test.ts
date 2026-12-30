@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -27,7 +28,7 @@ import {
   type WatchServer,
   writeExample,
 } from "../src/index.ts";
-import { imageSize, rendererHash } from "../src/serve/images.ts";
+import { Images, imageSize, rendererHash } from "../src/serve/images.ts";
 
 const dirs: string[] = [];
 const servers: WatchServer[] = [];
@@ -166,6 +167,15 @@ describe("small pictures of a run", () => {
     expect(list[0]).toMatchObject({ image: "iter-01.png", imageSize: null });
   });
 
+  it("end in an error, and not the server, when the whole file cannot be read either", async () => {
+    const runs = tempDir();
+    writeRun(join(runs, "a"), "#336699");
+    mkdirSync(join(runs, "a/iter-02.png"));
+    const s = await serve(runs);
+    expect((await s.get("/runs/a/iter-02.png?size=384")).status).toBe(500);
+    expect((await s.get("/runs/a/iter-01.png?size=384")).status).toBe(200);
+  });
+
   it("have the size of the whole picture in the history, to keep their place free", async () => {
     const runs = tempDir();
     writeRun(join(runs, "a"), "#336699");
@@ -257,5 +267,63 @@ describe("pictures of the worked examples", () => {
     await fetch(new URL("/app/", s.url));
     await s.close();
     await done;
+  });
+});
+
+describe("the order pictures are made in", () => {
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+  /** Examples whose file does not end until it is written to, so drawing them takes as long. */
+  function setUp() {
+    const dir = tempDir();
+    const cacheDir = tempDir();
+    const images = new Images(cacheDir);
+    const png = join(dir, "whole.png");
+    writeFileSync(png, renderPainting(painting("#336699")).png);
+    const slow = ["slow-1", "slow-2"].map((id) => {
+      const file = join(dir, id);
+      execFileSync("mkfifo", [file]);
+      const done = images.example(file, id, 384).data();
+      return { file, done: done.catch((err: unknown) => String(err)) };
+    });
+    const real = (color: string) => {
+      const file = join(dir, `${color.slice(1)}.json`);
+      const text = JSON.stringify(example("e", color));
+      writeFileSync(file, text);
+      return images.example(file, sha(text), 384);
+    };
+    const kept = (tag: string) => existsSync(join(cacheDir, "images", `${tag}.webp`));
+    return { images, png, slow, real, kept };
+  }
+
+  it("does not let small pictures wait for worked examples", async () => {
+    const { images, png, slow, real } = setUp();
+    const waiting = real("#112233").data();
+    const refused = expect(waiting).rejects.toThrow(/closing/);
+    expect(isWebp(await images.small(png, statSync(png), 384).data())).toBe(true);
+    images.close();
+    await refused;
+    await Promise.all(slow.map((s) => s.done));
+  });
+
+  it("leaves out pictures nobody waits for any more", async () => {
+    const { images, slow, real, kept } = setUp();
+    const [left, shared] = [real("#112233"), real("#223344")];
+    const gone = new AbortController();
+    const refused = expect(left.data(gone.signal)).rejects.toThrow(/nobody/);
+    const one = shared.data(gone.signal);
+    const other = shared.data();
+    gone.abort();
+    await refused;
+    // Its turn comes when one of the two being drawn is over.
+    writeFileSync(slow[0]?.file ?? "", "not an example");
+    expect(await slow[0]?.done).toMatch(/changed/);
+    expect(isWebp(await other)).toBe(true);
+    expect(isWebp(await one)).toBe(true);
+    expect(kept(left.tag)).toBe(false);
+    // Asked for again, it is made after all.
+    expect(isWebp(await left.data())).toBe(true);
+    images.close();
+    await slow[1]?.done;
   });
 });
