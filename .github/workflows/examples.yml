@@ -13,6 +13,9 @@ on:
       - packages/harness/src/examples.ts
       - packages/harness/src/examples-plan.ts
       - packages/harness/src/gallery.ts
+      # The scripts of an example run again each time it is drawn; the package file has the engine.
+      - packages/harness/src/script/**
+      - packages/harness/package.json
       - packages/harness/test/examples.test.ts
       - scripts/build-site.ts
       - .github/workflows/examples.yml

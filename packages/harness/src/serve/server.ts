@@ -491,7 +491,10 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     // Worked examples of briefs (P4). Choosing one fills in a brief; it never starts a run.
     if (path === "/api/examples") {
       const { examples, errors } = readExamples();
-      return json(200, { examples: examples.map(({ painting: _p, ...rest }) => rest), errors });
+      return json(200, {
+        examples: examples.map(({ painting: _p, drawnSha256: _h, ...rest }) => rest),
+        errors,
+      });
     }
     const exampleImage = /^\/api\/examples\/([^/]+)\/image$/.exec(path);
     if (exampleImage !== null) {

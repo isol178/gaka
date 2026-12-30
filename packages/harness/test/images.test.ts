@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
@@ -17,6 +18,8 @@ import type { Painting } from "@gaka/dsl";
 import { renderPainting } from "@gaka/renderer/node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  drawExample,
+  drawScripts,
   type Example,
   REPO_ROOT,
   type RunSummary,
@@ -210,6 +213,24 @@ describe("pictures of the worked examples", () => {
     expect(changed.status).toBe(200);
     expect(changed.headers.get("etag")).not.toBe(tag);
     expect((await s.get("/api/examples/lake/image?size=1")).status).toBe(400);
+  });
+
+  it("show the lines of their scripts, which the process that draws computes again", async () => {
+    const examplesDir = tempDir();
+    const e = example("rain", "#336699");
+    const code = ["return [{ points: [[0.1, 0.1, 0.05], [Math.random(), 0.5, 0.05]] }];"];
+    e.painting.layers[0]?.ops.push({ op: "script", palette: ["#ffffff"], code } as never);
+    const drawn = await drawScripts(e.painting);
+    if (!drawn.ok) throw new Error(drawn.errors.join("; "));
+    const lines = drawn.value.layers.flatMap((l) =>
+      l.ops.flatMap((o) => (o.op === "script" ? [o.drawn] : [])),
+    );
+    const drawnSha256 = createHash("sha256").update(JSON.stringify(lines)).digest("hex");
+    writeExample({ ...e, drawnSha256 }, examplesDir);
+    const s = await serve(tempDir(), { examplesDir });
+    const whole = await bytes(await s.get("/api/examples/rain/image"));
+    const { png } = renderPainting(await drawExample({ ...e, drawnSha256 }));
+    expect(whole.equals(png)).toBe(true);
   });
 
   it("are drawn again when the renderer changes", () => {

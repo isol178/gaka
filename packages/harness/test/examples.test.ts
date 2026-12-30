@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { renderPainting } from "@gaka/renderer/node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  drawExample,
+  drawScripts,
   EXAMPLES_DIR,
   ExampleError,
   exampleFromRun,
@@ -71,6 +73,38 @@ describe("examples from runs", () => {
     const dir = tempDir();
     writeExample(e, dir);
     expect(loadExamples(dir)).toEqual({ examples: [e], errors: [] });
+  });
+
+  it("takes the painting of the version asked for, with the cost of the whole run", async () => {
+    const run = await finishedRun();
+    const record = JSON.parse(readFileSync(join(run, "session.json"), "utf8"));
+    const first = record.iterations[0].painting;
+    expect(first).not.toEqual(record.finalPainting);
+    const e = exampleFromRun(run, { ...meta, version: 1 });
+    expect(e.painting).toEqual(first);
+    const { painting: _, ...rest } = exampleFromRun(run, meta);
+    expect(e).toMatchObject(rest);
+    expect(e).not.toHaveProperty("version");
+    expect(() => exampleFromRun(run, { ...meta, version: 9 })).toThrow(/反復 9/);
+    expect(() => exampleFromRun(run, { ...meta, version: 0 })).toThrow(/分岐元/);
+  });
+
+  it("leaves out the lines of scripts, and computes the same ones again to draw", async () => {
+    const run = await finishedRun();
+    const file = join(run, "session.json");
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    const code = ["return [{ points: [[0.1, 0.1, 0.01], [Math.random(), 0.5, 0.01]] }];"];
+    record.finalPainting.layers[0].ops.push({ op: "script", palette: ["#224466"], code });
+    const drawn = await drawScripts(record.finalPainting);
+    if (!drawn.ok) throw new Error(drawn.errors.join("; "));
+    writeFileSync(file, JSON.stringify({ ...record, finalPainting: drawn.value }));
+
+    const e = exampleFromRun(run, meta);
+    expect(JSON.stringify(e)).not.toContain('"drawn"');
+    expect(await drawExample(e)).toEqual(drawn.value);
+    await expect(drawExample({ ...e, drawnSha256: "0".repeat(64) })).rejects.toThrow(/違います/);
+    expect(() => parseExample({ ...e, drawnSha256: undefined }, "lake")).toThrow(/drawnSha256/);
+    expect(() => parseExample({ ...e, painting: drawn.value }, "lake")).toThrow(/drawn は/);
   });
 
   it("refuses a run with no finished painting, or none of the prices behind a cost", async () => {
@@ -149,7 +183,9 @@ describe("the examples in config/examples", () => {
   // They are large: all of them take 13 to 24 seconds in CI. So only `pnpm test:examples` draws them.
   it.runIf(process.env.GAKA_DRAW_EXAMPLES === "1").each(examples.map((e) => [e.id, e] as const))(
     "%s can be drawn",
-    (_id, e) => expect(renderPainting(e.painting).png.length).toBeGreaterThan(0),
+    async (_id, e) => {
+      expect(renderPainting(await drawExample(e)).png.length).toBeGreaterThan(0);
+    },
     60_000,
   );
 });
@@ -191,6 +227,8 @@ describe("examples in gaka serve", () => {
     expect(list.examples[0].painting).toBeUndefined();
     const image = await fetch(new URL("/api/examples/lake/image", s.url));
     expect(image.headers.get("content-type")).toBe("image/png");
+    const again = await fetch(new URL("/api/examples/lake/image", s.url));
+    expect(await again.arrayBuffer()).toEqual(await image.arrayBuffer());
     expect((await fetch(new URL("/api/examples/none/image", s.url))).status).toBe(404);
   });
 });

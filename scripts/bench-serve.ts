@@ -1,18 +1,17 @@
 // Usage: pnpm bench:serve [--runs 200] [--script-every 10]   (no model calls; writes only to a temp folder)
 // Measures how quickly gaka serve answers: the history, the pictures it shows, the worked examples,
 // and how long another request waits meanwhile (docs/plans/web-ui-refresh.md). The runs are made up
-// from config/examples; every tenth also has script ops, whose lines make the painting megabytes.
+// from config/examples; every tenth has script ops, whose lines can make the painting megabytes.
 import { fork } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import type { Painting } from "@gaka/dsl";
 import { renderPainting } from "@gaka/renderer/node";
-import { loadExamples } from "../packages/harness/src/examples.ts";
+import { drawExample, type Example, loadExamples } from "../packages/harness/src/examples.ts";
 import { type RunSummary, startWatchServer } from "../packages/harness/src/index.ts";
-import { drawScripts } from "../packages/harness/src/script/painting.ts";
+import { hasScripts } from "../packages/harness/src/script/painting.ts";
 
 const { values } = parseArgs({
   options: {
@@ -23,47 +22,30 @@ const { values } = parseArgs({
   },
 });
 
-/** A painting with three meadows of script lines on it, about 2 MB of DSL. */
-async function meadow(on: Painting): Promise<Painting> {
-  const code = (n: number) => [
-    "const out = [];",
-    "for (let i = 0; i < 3500; i++) {",
-    "  const x = random() * canvas.w, y = 0.5 + random() * 0.6, h = 0.02 + 0.1 * (y - 0.4);",
-    `  const lean = noise(x * 3, y * 3 + ${n}) - 0.5, points = [];`,
-    "  for (let k = 0; k <= 8; k++) {",
-    "    const t = k / 8;",
-    "    points.push([x + lean * h * t * t, y - h * t, 0.004 * (1 - t) + 0.0003]);",
-    "  }",
-    "  out.push({ points, color: Math.floor(random() * 3) });",
-    "}",
-    "return out;",
-  ];
-  const palette = ["#2f4a2a", "#4d7a3a", "#8fae5a"];
-  const layer = {
-    id: "meadow",
-    ops: [1, 2, 3].map((n) => ({ op: "script", palette, code: code(n) })),
-  };
-  const drawn = await drawScripts({ ...on, layers: [...on.layers, layer] } as Painting);
-  if (!drawn.ok) throw new Error(drawn.errors.join("\n"));
-  return drawn.value;
-}
-
 const iter = (n: number) => `iter-${String(n).padStart(2, "0")}`;
 
 /** Writes `count` finished runs under dir. Runs alike share their files, to save time and disk. */
 async function makeRuns(dir: string, count: number, scriptEvery: number): Promise<void> {
   const { examples } = loadExamples();
-  const lake = examples.find((e) => e.id === "lake-morning-mist") ?? examples[0];
-  if (lake === undefined) throw new Error("config/examples has no example to make runs from");
-  const kinds = [
-    ...examples.map((e) => ({ brief: e.brief, painting: e.painting })),
-    { brief: `${lake.brief}（script）`, painting: await meadow(lake.painting) },
-  ];
+  const kinds: { brief: string; painting: Example["painting"]; scripts: boolean }[] = [];
+  // A run keeps the lines of its scripts, which the examples leave out.
+  for (const e of examples) {
+    kinds.push({ brief: e.brief, painting: await drawExample(e), scripts: hasScripts(e.painting) });
+  }
+  const [heavy, light] = [true, false].map((s) =>
+    kinds.flatMap((k, i) => (k.scripts === s ? i : [])),
+  );
+  if (!heavy?.length || !light?.length) {
+    throw new Error("config/examples needs one painting with scripts and one without");
+  }
   const pngs = kinds.map((k) => renderPainting(k.painting).png);
   const made = new Map<string, string>();
   for (let i = 0; i < count; i++) {
-    const kind = scriptEvery > 0 && i % scriptEvery === 0 ? kinds.length - 1 : i % examples.length;
-    const versions = [2, 3, 5][i % 3] ?? 2;
+    const scripted = scriptEvery > 0 && i % scriptEvery === 0;
+    const pool = scripted ? heavy : light;
+    const turn = scripted ? i / scriptEvery : i;
+    const kind = pool[turn % pool.length] as number;
+    const versions = [2, 3, 5][turn % 3] ?? 2;
     const run = join(dir, `bench-${String(i).padStart(4, "0")}`);
     mkdirSync(run);
     const like = made.get(`${kind}/${versions}`);
