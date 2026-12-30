@@ -1,0 +1,2813 @@
+{
+  "id": "lighthouse-in-storm",
+  "title": "嵐の近づく灯台",
+  "category": "landscape",
+  "brief": "夕暮れの岬に立つ灯台。荒い波が岩に砕け、沖から嵐の雲が近づく。筆の跡を重ねた絵",
+  "canvas": {
+    "width": 1024,
+    "height": 768
+  },
+  "painting": {
+    "version": "0.1",
+    "canvas": {
+      "width": 1024,
+      "height": 768,
+      "seed": 42
+    },
+    "regions": {
+      "sky": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 0.6
+      },
+      "strip": {
+        "x": 0,
+        "y": 0.41,
+        "w": 1,
+        "h": 0.17
+      },
+      "storm": {
+        "points": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 0.93,
+            "y": 0
+          },
+          {
+            "x": 0.88,
+            "y": 0.07
+          },
+          {
+            "x": 0.84,
+            "y": 0.15
+          },
+          {
+            "x": 0.78,
+            "y": 0.24
+          },
+          {
+            "x": 0.7,
+            "y": 0.31
+          },
+          {
+            "x": 0.6,
+            "y": 0.36
+          },
+          {
+            "x": 0.5,
+            "y": 0.395
+          },
+          {
+            "x": 0.38,
+            "y": 0.42
+          },
+          {
+            "x": 0.25,
+            "y": 0.445
+          },
+          {
+            "x": 0.12,
+            "y": 0.435
+          },
+          {
+            "x": 0,
+            "y": 0.455
+          }
+        ],
+        "smooth": 0.6
+      },
+      "lampdark": {
+        "cx": 0.7,
+        "cy": 0.215,
+        "rx": 0.15,
+        "ry": 0.12
+      },
+      "rainband": {
+        "points": [
+          {
+            "x": 0,
+            "y": 0.35
+          },
+          {
+            "x": 0.2,
+            "y": 0.37
+          },
+          {
+            "x": 0.27,
+            "y": 0.47
+          },
+          {
+            "x": 0.31,
+            "y": 0.585
+          },
+          {
+            "x": 0,
+            "y": 0.585
+          }
+        ]
+      },
+      "sea": {
+        "x": 0,
+        "y": 0.57,
+        "w": 1,
+        "h": 0.43
+      },
+      "rainmist": {
+        "x": 0,
+        "y": 0.55,
+        "w": 0.32,
+        "h": 0.055
+      },
+      "towershade": {
+        "points": [
+          {
+            "x": 0.715,
+            "y": 0.556
+          },
+          {
+            "x": 0.76,
+            "y": 0.552
+          },
+          {
+            "x": 0.83,
+            "y": 0.566
+          },
+          {
+            "x": 0.8,
+            "y": 0.584
+          },
+          {
+            "x": 0.7,
+            "y": 0.578
+          }
+        ]
+      },
+      "tower": {
+        "points": [
+          {
+            "x": 0.669,
+            "y": 0.258
+          },
+          {
+            "x": 0.711,
+            "y": 0.258
+          },
+          {
+            "x": 0.7225,
+            "y": 0.564
+          },
+          {
+            "x": 0.6575,
+            "y": 0.564
+          }
+        ]
+      },
+      "corbel": {
+        "points": [
+          {
+            "x": 0.6685,
+            "y": 0.27
+          },
+          {
+            "x": 0.7115,
+            "y": 0.27
+          },
+          {
+            "x": 0.7175,
+            "y": 0.255
+          },
+          {
+            "x": 0.6625,
+            "y": 0.255
+          }
+        ]
+      },
+      "deck": {
+        "points": [
+          {
+            "x": 0.6585,
+            "y": 0.247
+          },
+          {
+            "x": 0.7215,
+            "y": 0.247
+          },
+          {
+            "x": 0.7205,
+            "y": 0.257
+          },
+          {
+            "x": 0.6595,
+            "y": 0.257
+          }
+        ]
+      },
+      "lampwall": {
+        "x": 0.6755,
+        "y": 0.231,
+        "w": 0.029,
+        "h": 0.017
+      },
+      "glass": {
+        "x": 0.6765,
+        "y": 0.187,
+        "w": 0.027,
+        "h": 0.046
+      },
+      "cap": {
+        "points": [
+          {
+            "x": 0.6715,
+            "y": 0.19
+          },
+          {
+            "x": 0.7085,
+            "y": 0.19
+          },
+          {
+            "x": 0.705,
+            "y": 0.18
+          },
+          {
+            "x": 0.699,
+            "y": 0.172
+          },
+          {
+            "x": 0.6925,
+            "y": 0.1675
+          },
+          {
+            "x": 0.6915,
+            "y": 0.161
+          },
+          {
+            "x": 0.6885,
+            "y": 0.161
+          },
+          {
+            "x": 0.6875,
+            "y": 0.1675
+          },
+          {
+            "x": 0.681,
+            "y": 0.172
+          },
+          {
+            "x": 0.675,
+            "y": 0.18
+          }
+        ]
+      },
+      "win1": {
+        "points": [
+          {
+            "x": 0.6855,
+            "y": 0.35
+          },
+          {
+            "x": 0.6885,
+            "y": 0.344
+          },
+          {
+            "x": 0.6915,
+            "y": 0.35
+          },
+          {
+            "x": 0.6915,
+            "y": 0.37
+          },
+          {
+            "x": 0.6855,
+            "y": 0.37
+          }
+        ]
+      },
+      "win2": {
+        "points": [
+          {
+            "x": 0.6855,
+            "y": 0.45
+          },
+          {
+            "x": 0.689,
+            "y": 0.443
+          },
+          {
+            "x": 0.6925,
+            "y": 0.45
+          },
+          {
+            "x": 0.6925,
+            "y": 0.473
+          },
+          {
+            "x": 0.6855,
+            "y": 0.473
+          }
+        ]
+      },
+      "hutwall": {
+        "points": [
+          {
+            "x": 0.737,
+            "y": 0.516
+          },
+          {
+            "x": 0.798,
+            "y": 0.516
+          },
+          {
+            "x": 0.798,
+            "y": 0.552
+          },
+          {
+            "x": 0.737,
+            "y": 0.558
+          }
+        ]
+      },
+      "hutroof": {
+        "points": [
+          {
+            "x": 0.731,
+            "y": 0.519
+          },
+          {
+            "x": 0.744,
+            "y": 0.493
+          },
+          {
+            "x": 0.793,
+            "y": 0.493
+          },
+          {
+            "x": 0.804,
+            "y": 0.519
+          }
+        ]
+      },
+      "hutchimney": {
+        "x": 0.777,
+        "y": 0.48,
+        "w": 0.009,
+        "h": 0.018
+      },
+      "hutwindow": {
+        "x": 0.753,
+        "y": 0.526,
+        "w": 0.009,
+        "h": 0.014
+      },
+      "hutdoor": {
+        "x": 0.777,
+        "y": 0.525,
+        "w": 0.01,
+        "h": 0.028
+      },
+      "halo": {
+        "cx": 0.69,
+        "cy": 0.21,
+        "rx": 0.085,
+        "ry": 0.08
+      },
+      "halosmall": {
+        "cx": 0.69,
+        "cy": 0.21,
+        "rx": 0.036,
+        "ry": 0.036
+      },
+      "rockA": {
+        "points": [
+          {
+            "x": 1,
+            "y": 0.875
+          },
+          {
+            "x": 0.96,
+            "y": 0.858
+          },
+          {
+            "x": 0.92,
+            "y": 0.866
+          },
+          {
+            "x": 0.89,
+            "y": 0.89
+          },
+          {
+            "x": 0.84,
+            "y": 0.9
+          },
+          {
+            "x": 0.81,
+            "y": 0.926
+          },
+          {
+            "x": 0.76,
+            "y": 0.945
+          },
+          {
+            "x": 0.735,
+            "y": 1
+          },
+          {
+            "x": 1,
+            "y": 1
+          }
+        ]
+      },
+      "rockB": {
+        "points": [
+          {
+            "x": 0.56,
+            "y": 1
+          },
+          {
+            "x": 0.575,
+            "y": 0.945
+          },
+          {
+            "x": 0.61,
+            "y": 0.915
+          },
+          {
+            "x": 0.64,
+            "y": 0.906
+          },
+          {
+            "x": 0.665,
+            "y": 0.878
+          },
+          {
+            "x": 0.695,
+            "y": 0.875
+          },
+          {
+            "x": 0.72,
+            "y": 0.905
+          },
+          {
+            "x": 0.745,
+            "y": 0.94
+          },
+          {
+            "x": 0.775,
+            "y": 0.97
+          },
+          {
+            "x": 0.785,
+            "y": 1
+          }
+        ]
+      },
+      "rockC": {
+        "points": [
+          {
+            "x": 0.42,
+            "y": 1
+          },
+          {
+            "x": 0.435,
+            "y": 0.968
+          },
+          {
+            "x": 0.468,
+            "y": 0.944
+          },
+          {
+            "x": 0.495,
+            "y": 0.95
+          },
+          {
+            "x": 0.525,
+            "y": 0.976
+          },
+          {
+            "x": 0.545,
+            "y": 1
+          }
+        ]
+      },
+      "rockD": {
+        "points": [
+          {
+            "x": 0.4,
+            "y": 0.805
+          },
+          {
+            "x": 0.415,
+            "y": 0.778
+          },
+          {
+            "x": 0.434,
+            "y": 0.764
+          },
+          {
+            "x": 0.45,
+            "y": 0.78
+          },
+          {
+            "x": 0.47,
+            "y": 0.802
+          },
+          {
+            "x": 0.462,
+            "y": 0.816
+          },
+          {
+            "x": 0.42,
+            "y": 0.817
+          }
+        ]
+      },
+      "rockE": {
+        "points": [
+          {
+            "x": 0.34,
+            "y": 0.852
+          },
+          {
+            "x": 0.355,
+            "y": 0.828
+          },
+          {
+            "x": 0.374,
+            "y": 0.82
+          },
+          {
+            "x": 0.392,
+            "y": 0.842
+          },
+          {
+            "x": 0.396,
+            "y": 0.856
+          },
+          {
+            "x": 0.36,
+            "y": 0.862
+          }
+        ]
+      },
+      "halowide": {
+        "cx": 0.69,
+        "cy": 0.21,
+        "rx": 0.18,
+        "ry": 0.16
+      },
+      "core2": {
+        "cx": 0.69,
+        "cy": 0.21,
+        "rx": 0.018,
+        "ry": 0.023
+      },
+      "beambed": {
+        "points": [
+          {
+            "x": 0.68,
+            "y": 0.17
+          },
+          {
+            "x": 0.42,
+            "y": 0.05
+          },
+          {
+            "x": 0.34,
+            "y": 0.07
+          },
+          {
+            "x": 0.34,
+            "y": 0.225
+          },
+          {
+            "x": 0.42,
+            "y": 0.235
+          },
+          {
+            "x": 0.68,
+            "y": 0.25
+          }
+        ]
+      },
+      "beamA": {
+        "points": [
+          {
+            "x": 0.697,
+            "y": 0.188
+          },
+          {
+            "x": 0.36,
+            "y": 0.07
+          },
+          {
+            "x": 0.36,
+            "y": 0.225
+          },
+          {
+            "x": 0.697,
+            "y": 0.232
+          }
+        ]
+      },
+      "beamB": {
+        "points": [
+          {
+            "x": 0.697,
+            "y": 0.193
+          },
+          {
+            "x": 0.36,
+            "y": 0.092
+          },
+          {
+            "x": 0.36,
+            "y": 0.2
+          },
+          {
+            "x": 0.697,
+            "y": 0.227
+          }
+        ]
+      },
+      "beamC": {
+        "points": [
+          {
+            "x": 0.697,
+            "y": 0.2
+          },
+          {
+            "x": 0.36,
+            "y": 0.115
+          },
+          {
+            "x": 0.36,
+            "y": 0.175
+          },
+          {
+            "x": 0.697,
+            "y": 0.22
+          }
+        ]
+      },
+      "mistA": {
+        "cx": 0.482,
+        "cy": 0.695,
+        "rx": 0.1,
+        "ry": 0.095
+      },
+      "mistB": {
+        "cx": 0.448,
+        "cy": 0.655,
+        "rx": 0.075,
+        "ry": 0.095
+      },
+      "headland2": {
+        "points": [
+          {
+            "x": 1,
+            "y": 0.5
+          },
+          {
+            "x": 0.92,
+            "y": 0.505
+          },
+          {
+            "x": 0.84,
+            "y": 0.525
+          },
+          {
+            "x": 0.78,
+            "y": 0.54
+          },
+          {
+            "x": 0.7,
+            "y": 0.552
+          },
+          {
+            "x": 0.63,
+            "y": 0.57
+          },
+          {
+            "x": 0.575,
+            "y": 0.588
+          },
+          {
+            "x": 0.55,
+            "y": 0.602
+          },
+          {
+            "x": 0.535,
+            "y": 0.63
+          },
+          {
+            "x": 0.53,
+            "y": 0.652
+          },
+          {
+            "x": 0.507,
+            "y": 0.67
+          },
+          {
+            "x": 0.5,
+            "y": 0.7
+          },
+          {
+            "x": 0.482,
+            "y": 0.72
+          },
+          {
+            "x": 0.476,
+            "y": 0.76
+          },
+          {
+            "x": 0.461,
+            "y": 0.785
+          },
+          {
+            "x": 0.465,
+            "y": 0.82
+          },
+          {
+            "x": 0.5,
+            "y": 0.832
+          },
+          {
+            "x": 0.545,
+            "y": 0.827
+          },
+          {
+            "x": 0.575,
+            "y": 0.846
+          },
+          {
+            "x": 0.62,
+            "y": 0.839
+          },
+          {
+            "x": 0.655,
+            "y": 0.85
+          },
+          {
+            "x": 0.7,
+            "y": 0.836
+          },
+          {
+            "x": 0.745,
+            "y": 0.852
+          },
+          {
+            "x": 0.8,
+            "y": 0.842
+          },
+          {
+            "x": 0.86,
+            "y": 0.857
+          },
+          {
+            "x": 0.92,
+            "y": 0.846
+          },
+          {
+            "x": 1,
+            "y": 0.858
+          }
+        ]
+      },
+      "jutA": {
+        "points": [
+          {
+            "x": 0.576,
+            "y": 0.868
+          },
+          {
+            "x": 0.584,
+            "y": 0.836
+          },
+          {
+            "x": 0.597,
+            "y": 0.813
+          },
+          {
+            "x": 0.61,
+            "y": 0.806
+          },
+          {
+            "x": 0.624,
+            "y": 0.829
+          },
+          {
+            "x": 0.643,
+            "y": 0.844
+          },
+          {
+            "x": 0.652,
+            "y": 0.868
+          },
+          {
+            "x": 0.62,
+            "y": 0.877
+          }
+        ]
+      },
+      "jutB": {
+        "points": [
+          {
+            "x": 0.742,
+            "y": 0.869
+          },
+          {
+            "x": 0.753,
+            "y": 0.852
+          },
+          {
+            "x": 0.769,
+            "y": 0.844
+          },
+          {
+            "x": 0.784,
+            "y": 0.823
+          },
+          {
+            "x": 0.799,
+            "y": 0.83
+          },
+          {
+            "x": 0.811,
+            "y": 0.853
+          },
+          {
+            "x": 0.827,
+            "y": 0.867
+          },
+          {
+            "x": 0.79,
+            "y": 0.878
+          }
+        ]
+      }
+    },
+    "layers": [
+      {
+        "id": "sky_base",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "sky",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#2A3549"
+                },
+                {
+                  "at": 0.35,
+                  "color": "#46536A"
+                },
+                {
+                  "at": 0.62,
+                  "color": "#85748A"
+                },
+                {
+                  "at": 0.82,
+                  "color": "#C98062"
+                },
+                {
+                  "at": 0.95,
+                  "color": "#F0B269"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#1C2536",
+              "#323D53",
+              "#46536A",
+              "#625F78",
+              "#85748A",
+              "#B07A7C",
+              "#D98056",
+              "#F0A862"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const C=v=>Math.max(0,Math.min(7,Math.round(v)));",
+              "const S=(x,y,a,L,w,c,b,k)=>{const nx=-Math.sin(a),ny=Math.cos(a);",
+              " for(let j=0;j<=k;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.1+.14*random()):w,t0=j?random()*.25:0,t1=j?.7+random()*.3:1,p=[];",
+              "  for(let i=0;i<=6;i++){const s=t0+(t1-t0)*i/6-.5,q=o+b*L*(s*s-.25);",
+              "   p.push([x+Math.cos(a)*L*s+nx*q,y+Math.sin(a)*L*s+ny*q,ww*Math.pow(Math.max(0,Math.sin(Math.PI*(.1+.85*i/6))),.6)]);}",
+              "  out.push({points:p,color:j?C(c+(random()<.5?-1:1)):c});}};",
+              "const K=[[0,1.2],[.18,2],[.32,3.1],[.42,4.1],[.49,5.1],[.54,5.9],[.6,6.5]];",
+              "const f=y=>{for(let i=1;i<K.length;i++)if(y<=K[i][0])return K[i-1][1]+(K[i][1]-K[i-1][1])*(y-K[i-1][0])/(K[i][0]-K[i-1][0]);return 6.5;};",
+              "for(let i=0;i<1500;i++){const x=random()*W,y=random()*.58,n=noise(x*2.2,y*5);",
+              " S(x,y,-.16+n*.24,.07+random()*.13,.012+random()*.016,C(f(y)+n*1.1+(random()-.5)*1.2),(random()-.5)*.4,2);}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sunset_strip",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "strip",
+            "opacity": 0.85,
+            "feather": 0.03,
+            "gradient": {
+              "type": "radial",
+              "cx": 0.42,
+              "cy": 0.55,
+              "rx": 0.8,
+              "ry": 0.14,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#F8CE82",
+                  "opacity": 0.9
+                },
+                {
+                  "at": 0.35,
+                  "color": "#EE9A50",
+                  "opacity": 0.7
+                },
+                {
+                  "at": 0.7,
+                  "color": "#C0705E",
+                  "opacity": 0.4
+                },
+                {
+                  "at": 1,
+                  "color": "#85748A",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#6E6480",
+              "#85748A",
+              "#A8747C",
+              "#C4725E",
+              "#E27A3C",
+              "#EE9A50",
+              "#F4B568",
+              "#F8CE82"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const C=v=>Math.max(0,Math.min(7,Math.round(v)));",
+              "const S=(x,y,a,L,w,c,b,k)=>{const nx=-Math.sin(a),ny=Math.cos(a);",
+              " for(let j=0;j<=k;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.12+.16*random()):w,t0=j?random()*.25:0,t1=j?.7+random()*.3:1,p=[];",
+              "  for(let i=0;i<=6;i++){const s=t0+(t1-t0)*i/6-.5,q=o+b*L*(s*s-.25);",
+              "   p.push([x+Math.cos(a)*L*s+nx*q,y+Math.sin(a)*L*s+ny*q,ww*Math.pow(Math.max(0,Math.sin(Math.PI*(.1+.85*i/6))),.6)]);}",
+              "  out.push({points:p,color:j?C(c+(random()<.5?-1:1)):c});}};",
+              "for(let i=0;i<1500;i++){const x=random()*W,v=random(),y=.425+v*.147;",
+              " if(random()>v*5+.2)continue;",
+              " const d=Math.abs(x/W-.42),n=noise(x*3,y*14);",
+              " S(x,y,-.03+n*.1,.025+random()*.065,.005+random()*.007,C(2.2+v*4.5-d*6.5+n*1.2+(random()-.5)*1.3),(random()-.5)*.25,2);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.85,
+            "palette": [
+              "#565470",
+              "#6E6480",
+              "#85748A",
+              "#A06C74"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const B=[[.2,.478,.2,.011],[.37,.452,.17,.009],[.5,.482,.2,.009],[.33,.51,.13,.006],[.61,.447,.18,.011],[.87,.468,.26,.012],[.79,.512,.16,.007],[.53,.533,.11,.004]];",
+              "for(const [cx,cy,len,th] of B)for(let i=0;i<17;i++){",
+              " const u=(random()+random()-1),x=(cx+u*len*.5)*W,e=1-u*u*.8,L=.035+random()*.075,w=th*e*(.35+.6*random());",
+              " const y=cy-(x-cx*W)*.05+(random()-.5)*th*e,p=[];",
+              " for(let k=0;k<=6;k++){const t=k/6;p.push([x+(t-.5)*L,y-(t-.5)*L*.06+noise(x*8+t*2,y*30)*.003,w*Math.pow(Math.sin(Math.PI*(.06+.9*t)),.7)]);}",
+              " out.push({points:p,color:Math.floor(random()*3.4)%4});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "storm_clouds",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "storm",
+            "opacity": 0.9,
+            "feather": 0.045,
+            "gradient": {
+              "type": "linear",
+              "angle": 35,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#141C2B"
+                },
+                {
+                  "at": 0.5,
+                  "color": "#28334A"
+                },
+                {
+                  "at": 1,
+                  "color": "#46536A"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#111826",
+              "#1C2536",
+              "#28334A",
+              "#37435A",
+              "#46536A",
+              "#5E6079",
+              "#7A6E86",
+              "#9A7A86"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const C=v=>Math.max(0,Math.min(7,Math.round(v)));",
+              "const S=(x,y,a,L,w,c,b,k)=>{const nx=-Math.sin(a),ny=Math.cos(a);",
+              " for(let j=0;j<=k;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.1+.14*random()):w,t0=j?random()*.25:0,t1=j?.7+random()*.3:1,p=[];",
+              "  for(let i=0;i<=6;i++){const s=t0+(t1-t0)*i/6-.5,q=o+b*L*(s*s-.25);",
+              "   p.push([x+Math.cos(a)*L*s+nx*q,y+Math.sin(a)*L*s+ny*q,ww*Math.pow(Math.max(0,Math.sin(Math.PI*(.1+.85*i/6))),.6)]);}",
+              "  out.push({points:p,color:j?C(c+(random()<.5?-1:1)):c});}};",
+              "const E=[[0,.45],[.12,.43],[.25,.44],[.38,.415],[.5,.39],[.6,.355],[.7,.305],[.78,.235],[.84,.14],[.93,0]];",
+              "const e=x=>{for(let i=1;i<E.length;i++)if(x<=E[i][0])return E[i-1][1]+(E[i][1]-E[i-1][1])*(x-E[i-1][0])/(E[i][0]-E[i-1][0]);return -.1;};",
+              "const bad=(X,Y)=>Y>.1&&Y>e(X/W)+.006;",
+              "for(let i=0;i<1850;i++){const g=random()*.93,x=g*W,y=random()*.46,d=e(g)+noise(x*7,3)*.015-y;",
+              " if(d<.004)continue;",
+              " const n=noise(x*2.5,y*3.5),m=Math.max(0,1-d/.1),sl=Math.atan((e(g+.03)-e(g-.03))/(.06*W));",
+              " const a=(-.45+n*.95)*(1-m)+sl*m,L=(.1+random()*.14)*(1-.25*m),w=(.018+random()*.022)*(1-.5*m);",
+              " const ux=Math.cos(a)*L*.5,uy=Math.sin(a)*L*.5;",
+              " if(bad(x+ux,y+uy)||bad(x-ux,y-uy))continue;",
+              " S(x,y,a,L,w,C(.3+2.1*g+y*1.9+n*1.1+(random()-.5)*1.1),(random()-.5)*1.1*(1-.7*m),2);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.92,
+            "palette": [
+              "#111826",
+              "#1C2536",
+              "#28334A",
+              "#37435A",
+              "#46536A",
+              "#5E6079",
+              "#7A6E86",
+              "#9A7A86"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const C=v=>Math.max(0,Math.min(7,Math.round(v)));",
+              "const E=[[0,.45],[.12,.43],[.25,.44],[.38,.415],[.5,.39],[.6,.355],[.7,.305],[.78,.235],[.84,.14],[.93,0]];",
+              "const e=x=>{for(let i=1;i<E.length;i++)if(x<=E[i][0])return E[i-1][1]+(E[i][1]-E[i-1][1])*(x-E[i-1][0])/(E[i][0]-E[i-1][0]);return -.1;};",
+              "const B=[[.86,.05,.1],[.78,.13,.1],[.69,.05,.13],[.735,.24,.085],[.57,.17,.12],[.63,.31,.075],[.5,.06,.15],[.47,.25,.125],[.52,.355,.065],[.35,.14,.16],[.36,.32,.115],[.21,.06,.16],[.2,.24,.155],[.25,.38,.085],[.05,.14,.17],[.07,.33,.135]];",
+              "for(const [gx,gy,r] of B){const cx=gx*W,ph=random()*6,A=[];",
+              " for(let i=0;i<88;i++)A.push(.2+.85*Math.sqrt(random()));",
+              " A.sort((a,b)=>a-b);",
+              " for(const rr of A){",
+              "  const sp=rr>.75?3.7:5.6,th=-.85+(random()-.5)*sp,s=Math.cos(th+.85);",
+              "  const da=(.3+random()*.6)*(random()<.5?1:-1),w=r*(.07+.12*random());",
+              "  const sx=(random()-.5)*r*.35*(1.1-rr),sy=(random()-.5)*r*.35*(1.1-rr);",
+              "  const tone=C(.2+gx*1.7+rr*rr*2.7*Math.max(0,s)+gy*1.3-(s<0?.7:0)+(random()-.5)*1.1);",
+              "  for(let j=0;j<3;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.1+.15*random()):w,p=[];",
+              "   for(let i=0;i<=7;i++){const t=i/7,u=th+da*(t-.5);",
+              "    const R=r*rr*(1+.14*Math.abs(Math.sin(u*2.3+ph))+.16*noise(cx*5+Math.cos(u)*1.3,gy*5+Math.sin(u)*1.3))+o;",
+              "    p.push([cx+sx+Math.cos(u)*R*1.3,gy+sy+Math.sin(u)*R*.85,ww*Math.pow(Math.sin(Math.PI*(.08+.86*t)),.6)]);}",
+              "   const cc=j?C(tone+(random()<.5?-1:1)):tone;",
+              "   if(!p.some(q=>q[1]>.15&&q[1]>e(q[0]/W)+.02))out.push({points:p,color:cc});}}}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.5,
+            "palette": [
+              "#28334A",
+              "#37435A",
+              "#4C5069",
+              "#5E6079",
+              "#6E6480",
+              "#85748A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const E=[[0,.45],[.12,.43],[.25,.44],[.38,.415],[.5,.39],[.6,.355],[.7,.305],[.78,.235],[.84,.14],[.93,0]];",
+              "const e=x=>{for(let i=1;i<E.length;i++)if(x<=E[i][0])return E[i-1][1]+(E[i][1]-E[i-1][1])*(x-E[i-1][0])/(E[i][0]-E[i-1][0]);return -.05;};",
+              "const es=x=>(e(x-.05)+e(x-.025)+e(x)+e(x+.025)+e(x+.05))/5;",
+              "const Q=(g,o,L,w,c,tl)=>{const cs=Math.cos(Math.atan((es(g+.03)-es(g-.03))/(.06*W))),s=random()*60,p=[];",
+              " for(let i=0;i<=9;i++){const t=i/9,X=g+(t-.5)*L*cs/W;p.push([X*W,es(X)+o+tl*(t-.5)*L+noise(X*9,s)*.012,w*Math.pow(Math.sin(Math.PI*(.02+.96*t)),.9)*(.7+.5*random())]);}",
+              " out.push({points:p,color:Math.max(0,Math.min(5,Math.round(c)))});};",
+              "for(let i=0;i<340;i++){const g=-.02+random()*.82,k=noise(g*8,1.7),h=noise(g*13,6.1);if(h<-.25+random()*.3)continue;",
+              " const u=random()*random();",
+              " Q(g,.004+.02*k+u*.055,.04+Math.pow(random(),2)*.18,(.002+random()*.008)*(1-.6*u),1+g+u*2.6+random()*1.4,(random()-.5)*.25);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.92,
+            "palette": [
+              "#1C2536",
+              "#28334A",
+              "#37435A",
+              "#4C5069",
+              "#6E6480",
+              "#85748A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const E=[[0,.45],[.12,.43],[.25,.44],[.38,.415],[.5,.39],[.6,.355],[.7,.305],[.78,.235],[.84,.14],[.93,0]];",
+              "const e=x=>{for(let i=1;i<E.length;i++)if(x<=E[i][0])return E[i-1][1]+(E[i][1]-E[i-1][1])*(x-E[i-1][0])/(E[i][0]-E[i-1][0]);return -.05;};",
+              "const es=x=>(e(x-.05)+e(x-.025)+e(x)+e(x+.025)+e(x+.05))/5;",
+              "const Q=(g,o,L,w,c,tl)=>{const cs=Math.cos(Math.atan((es(g+.03)-es(g-.03))/(.06*W))),s=random()*60,p=[];",
+              " for(let i=0;i<=9;i++){const t=i/9,X=g+(t-.5)*L*cs/W;p.push([X*W,es(X)+o+tl*(t-.5)*L+noise(X*9,s)*.012,w*Math.pow(Math.sin(Math.PI*(.02+.96*t)),.9)*(.7+.5*random())]);}",
+              " out.push({points:p,color:Math.max(0,Math.min(5,Math.round(c)))});};",
+              "for(let i=0;i<560;i++){const g=-.03+random()*.85,k=noise(g*8,1.7),lim=.004+.026*k,u=Math.pow(random(),.8);",
+              " Q(g,-.05+u*(.05+lim),.05+Math.pow(random(),1.6)*.2,(.005+random()*.014)*(1-.65*u),g*1.8+u*1.6+(random()-.5)*1.4,(random()-.5)*.3);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.76,
+            "palette": [
+              "#37435A",
+              "#4C5069",
+              "#6E6480",
+              "#85748A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const K=[[.235,.492,.13,.011,-.03],[.345,.458,.2,.016,-.14],[.465,.454,.09,.006,-.09],[.565,.416,.17,.012,-.22],[.635,.414,.06,.004,-.16],[.4,.492,.075,.004,-.05]];",
+              "for(const [gx,cy,len,th,sl] of K){const N=Math.round(10+len*110),s=random()*60;",
+              " for(let i=0;i<N;i++){const u=random()+random()-1,h=1-u*u,L=len*(.2+.45*random()),x=gx*W+u*len*.42;",
+              "  const y=cy+sl*(x-gx*W)+(random()-.5)*th*1.6*h+noise(x*11,s)*th*.8,w=th*(.1+.4*random())*(.3+.7*h),p=[];",
+              "  for(let j=0;j<=7;j++){const t=j/7,X=x+(t-.5)*L;p.push([X,y+sl*(t-.5)*L+noise(X*16,s+i*.15)*th*.7,w*Math.pow(Math.sin(Math.PI*(.02+.96*t)),.9)]);}",
+              "  out.push({points:p,color:Math.floor(random()*3.99)});}}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.8,
+            "palette": [
+              "#7E6078",
+              "#A8747C",
+              "#BF7462",
+              "#D9824F"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const E=[[0,.45],[.12,.43],[.25,.44],[.38,.415],[.5,.39],[.6,.355],[.7,.305],[.78,.235],[.84,.14],[.93,0]];",
+              "const e=x=>{for(let i=1;i<E.length;i++)if(x<=E[i][0])return E[i-1][1]+(E[i][1]-E[i-1][1])*(x-E[i-1][0])/(E[i][0]-E[i-1][0]);return -.05;};",
+              "const es=x=>(e(x-.05)+e(x-.025)+e(x)+e(x+.025)+e(x+.05))/5;",
+              "for(let i=0;i<230;i++){const g=.43+(random()+random()-1)*.27,k=noise(g*8,1.7);if(noise(g*11,4.2)<-.25+random()*.35)continue;",
+              " const o=.002+.022*k+(random()-.6)*.03,L=.025+Math.pow(random(),1.5)*.1,w=.0012+random()*.0034,tl=(random()-.5)*.3,s=random()*60,p=[];",
+              " for(let j=0;j<=7;j++){const t=j/7,X=g+(t-.5)*L*.96/W;p.push([X*W,es(X)+o+tl*(t-.5)*L+noise(X*9,s)*.01,w*Math.sin(Math.PI*(.02+.96*t))]);}",
+              " const h=1-Math.abs(g-.42)*3.4;out.push({points:p,color:Math.max(0,Math.min(3,Math.round(h*2.1+random()*1.2-.3)))});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "glaze",
+            "region": "lampdark",
+            "color": "#1C2536",
+            "opacity": 0.55,
+            "blend": "multiply",
+            "feather": 0.1
+          }
+        ]
+      },
+      {
+        "id": "far_rain",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "rainband",
+            "color": "#4A546B",
+            "opacity": 0.5,
+            "feather": 0.07
+          },
+          {
+            "op": "script",
+            "opacity": 0.42,
+            "palette": [
+              "#28334A",
+              "#37435A",
+              "#46536A",
+              "#5E6079",
+              "#85748A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "for(let i=0;i<360;i++){const x=(-.07+.31*Math.pow(random(),1.25))*W,y=.35+random()*.12,a=1.24+(random()-.5)*.05;",
+              " const L=Math.min(.08+random()*.17,(.584-y)/Math.sin(a)),w=.0014+random()*random()*.008,p=[];",
+              " for(let j=0;j<=5;j++){const t=j/5;p.push([x+Math.cos(a)*L*t,y+Math.sin(a)*L*t,w*Math.sin(Math.PI*(.05+.9*t))]);}",
+              " out.push({points:p,color:Math.floor(random()*5)});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sea_base",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "sea",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#55697A"
+                },
+                {
+                  "at": 0.2,
+                  "color": "#2B5561"
+                },
+                {
+                  "at": 0.55,
+                  "color": "#1A3A49"
+                },
+                {
+                  "at": 1,
+                  "color": "#121D2D"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#0F1928",
+              "#162236",
+              "#1A3344",
+              "#1F4B57",
+              "#2F5F6A",
+              "#4A6A78",
+              "#6E7488",
+              "#947A84"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],A=[];",
+              "const C=v=>Math.max(0,Math.min(7,Math.round(v)));",
+              "const S=(x,y,a,L,w,c,b,k)=>{const nx=-Math.sin(a),ny=Math.cos(a);",
+              " for(let j=0;j<=k;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.12+.16*random()):w,t0=j?random()*.25:0,t1=j?.7+random()*.3:1,p=[];",
+              "  for(let i=0;i<=6;i++){const s=t0+(t1-t0)*i/6-.5,q=o+b*L*(s*s-.25);",
+              "   p.push([x+Math.cos(a)*L*s+nx*q,y+Math.sin(a)*L*s+ny*q,ww*Math.pow(Math.max(0,Math.sin(Math.PI*(.1+.85*i/6))),.6)]);}",
+              "  out.push({points:p,color:j?C(c+(random()<.5?-1:1)):c});}};",
+              "for(let i=0;i<1600;i++)A.push(Math.pow(random(),1.45));",
+              "A.sort((a,b)=>a-b);",
+              "for(const d of A){const x=random()*W,y=.5745+.43*d,n=noise(x*4,y*12);",
+              " S(x,y,(-.05+n*.3)*Math.min(1,d*5+.05),.03+.16*Math.pow(d,.8)*(.6+random()*.8),.0026+.017*d*(.6+random()*.8),C(5.7-4.3*Math.pow(d,.45)+n*1.4+(random()-.5)*1.5),(random()-.5)*.7*Math.min(1,d*5),2);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.92,
+            "palette": [
+              "#A8747C",
+              "#C4725E",
+              "#E27A3C",
+              "#F0A55A",
+              "#F8CE82"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "for(let i=0;i<460;i++){const u=Math.pow(random(),1.35),y=.5765+.128*u;",
+              " if(random()<u*.72)continue;",
+              " const x=(.42-u*.012+(random()+random()-1)*(.095-.025*u))*W,L=.007+random()*(.018+.028*u),w=.0016+u*.0048*(.5+random()),k=(random()-.5)*.12,p=[];",
+              " for(let j=0;j<=4;j++){const t=j/4;p.push([x+(t-.5)*L,y+(t-.5)*L*k+Math.sin(t*3.1)*w*.4,w*Math.sin(Math.PI*(.08+.86*t))]);}",
+              " out.push({points:p,color:Math.max(0,Math.min(4,Math.round(3.6-u*2.6-Math.abs(x/W-.42)*16+(random()-.5)*1.6)))});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "glaze",
+            "region": "rainmist",
+            "color": "#505870",
+            "opacity": 0.5,
+            "feather": 0.026
+          }
+        ]
+      },
+      {
+        "id": "swells",
+        "ops": [
+          {
+            "op": "script",
+            "palette": [
+              "#0F1928",
+              "#17243A",
+              "#1A3646",
+              "#1F4B57",
+              "#2C6670",
+              "#5A8E92",
+              "#93ABB3",
+              "#CBD7D7"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const SW=[",
+              " [[[-.05,.655],[.08,.64],[.2,.653],[.31,.634],[.43,.656]],.035,130,34,12],",
+              " [[[-.05,.7],[.04,.716],[.2,.682],[.34,.708],[.47,.695]],.065,200,52,18],",
+              " [[[.04,.802],[.16,.79],[.29,.752],[.4,.736],[.56,.742]],.085,290,50,20]];",
+              "SW.forEach(([P,h,N,M,D],k)=>{",
+              " const n=P.length,x0=P[0][0],x1=P[n-1][0];",
+              " const yc=x=>{const g=x/W;let y=g<=x0?P[0][1]:P[n-1][1];",
+              "  for(let i=1;i<n;i++)if(g>P[i-1][0]&&g<=P[i][0]){let t=(g-P[i-1][0])/(P[i][0]-P[i-1][0]);t=t*t*(3-2*t);y=P[i-1][1]+(P[i][1]-P[i-1][1])*t;}",
+              "  return y+noise(x*9,k*4.3)*h*.13+noise(x*26,k*2.1)*h*.05;};",
+              " const env=x=>{const g=x/W,t=Math.max(0,Math.min(1,(g-x0)/.1,(x1-g)/.15));return t*t*(3-2*t);};",
+              " const X=()=>(x0+random()*(x1-x0))*W;",
+              " const F=(x,v,L,sw,w,c)=>{for(let j=0;j<3;j++){const dv=j?(random()-.5)*w/h*.85:0,ww=j?w*(.12+.15*random()):w,p=[];",
+              "  for(let i=0;i<=6;i++){const t=i/6,xx=x+L*(t-.5),vv=Math.max(0,v+dv+sw*(t-.5)+.25*sw*(t-.5)*(t-.5));",
+              "   p.push([xx,yc(xx)+vv*h*env(xx),ww*Math.pow(Math.sin(Math.PI*(.08+.86*t)),.6)]);}",
+              "  out.push({points:p,color:j?Math.max(0,Math.min(5,c+(random()<.5?-1:1))):c});}};",
+              " for(let i=0;i<N*.33;i++){const x=X(),q=env(x);if(q<.2)continue;",
+              "  F(x,.75+random()*.45,h*(1.1+random()*1.3),-.35*random(),h*(.07+.1*random())*q,random()<.7?0:1);}",
+              " for(let i=0;i<N;i++){const x=X(),q=env(x);if(q<.15)continue;const v=random()*.95;",
+              "  const c=Math.max(0,Math.min(5,Math.round(5-5.6*Math.pow(v,.75)+noise(x*8,v*3+k)*1.4+(random()-.5)*1.2)));",
+              "  F(x,v,h*(.6+random()*.9),-.15-.6*v*random(),h*(.05+.09*random())*(.4+.6*q),c);}",
+              " for(let i=0;i<D;i++){const x=X(),q=env(x);if(q<.35||noise(x*6,k*3.1+9)<-.1)continue;",
+              "  const v1=.2+random()*random()*.6,dx=h*(.2+random()*.5),w=h*(.025+.035*random()),p=[];",
+              "  for(let j=0;j<=8;j++){const t=j/8,xx=x-dx*Math.pow(t,1.4)+noise(x*20+t*2,k+i)*h*.05;p.push([xx,yc(xx)+v1*t*h*env(xx),w*(1-t*.9)]);}",
+              "  out.push({points:p,color:random()<.6?5:6});}",
+              " for(let i=0;i<M;i++){const x=X(),q=env(x),g=noise(x*6,k*3.1+9);if(q<.2||g<-.18)continue;",
+              "  const L=h*(.18+random()*.6),oy=(random()*.16-.05)*h,w=h*(.025+.07*random())*(.4+.6*q)*(.7+g),p=[];",
+              "  for(let j=0;j<=8;j++){const t=j/8,xx=x+L*(t-.5);p.push([xx,yc(xx)+oy+noise(xx*30,i*1.3)*h*.05,w*Math.pow(Math.sin(Math.PI*(.05+.92*t)),.8)*(.7+.6*random())]);}",
+              "  out.push({points:p,color:oy>.04*h?6:7});}",
+              "});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#0E1726",
+              "#16273A",
+              "#1A3948",
+              "#1F4B57",
+              "#2D6771",
+              "#50828A",
+              "#87A1AA",
+              "#BFCDCF"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const sm=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};",
+              "const Y=(x,v)=>{const g=x/W,m=.14+.07*v,s=g<m?.21:.2+.04*v,e=(g-m)/s;",
+              " return .955+.1*v-.155*(1-.72*v)*Math.exp(-e*e)-.05*sm((g-.34)/.24)*(1-.3*v)+noise(x*6,v*2+5)*.009+noise(x*19,v*3+1)*.003;};",
+              "const far=g=>random()<(g-.35)/.22;",
+              "const F=(x,v,L,dv,w,c,k)=>{for(let j=0;j<=k;j++){const o=j?(random()-.5)*w*.85:0,ww=j?w*(.12+.16*random()):w,t0=j?random()*.25:0,t1=j?.72+random()*.28:1,p=[];",
+              " for(let i=0;i<=8;i++){const t=t0+(t1-t0)*i/8-.5,xx=x+L*t;p.push([xx,Y(xx,Math.max(0,v+dv*t))+o,ww*Math.pow(Math.sin(Math.PI*(.07+.88*i/8)),.6)]);}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(5,c+(random()<.5?-1:1))):c});}};",
+              "for(let i=0;i<260;i++){const g=-.06+random()*.62;if(far(g))continue;const v=.03+random()*.95;",
+              " F(g*W,v,.12+random()*.12,.05+random()*.12,.016+random()*.014,Math.max(0,Math.min(3,Math.round(2.6-2.9*v+noise(g*9,v*5)*1.3))),2);}",
+              "for(let i=0;i<520;i++){const g=-.06+random()*.62;if(far(g))continue;const v=Math.pow(random(),1.15)*.95,n=noise(g*7+v*2,v*7);",
+              " F(g*W,v+.012,.06+random()*.1,.04+random()*.14,(.007+random()*.012)*(.75+.5*v),Math.max(0,Math.min(5,Math.round(4.5-4.9*Math.pow(v,.62)+n*2.3+(random()-.5)*1.1))),2);}",
+              "const B=(x,v,L,dv,w,c,o)=>{const p=[],s=random()*60;for(let i=0;i<=8;i++){const t=i/8,xx=x+L*(t-.5);p.push([xx,Y(xx,Math.max(0,v+dv*(t-.5)))+o+noise(t*2.2,s)*w*.7,w*Math.pow(Math.max(0,Math.sin(Math.PI*t)),.45)*(.75+.5*random())]);}out.push({points:p,color:c});};",
+              "for(let i=0;i<44;i++){const g=.07+.36*random(),v=.05+Math.pow(random(),1.3)*.5;if(noise(g*10,v*8+3)<-.1)continue;",
+              " let x=g*W,u=v;const m=2+Math.floor(random()*3),w=.0022+random()*.0034;",
+              " for(let j=0;j<m;j++){const L=.016+random()*.034;B(x,u,L,.03,w*(1-.15*j),random()<.62-.5*v?6:5,(random()-.5)*.003);x+=L*.75+.008+random()*.016;u+=.03+random()*.02;}}",
+              "for(let i=0;i<150;i++){const g=-.03+random()*.45,n=noise(g*24,2.3);if(Math.abs(g-.155)<.06||n<.02)continue;",
+              " B(g*W,0,.012+random()*.028,.02,(.0022+random()*.0045)*(.6+n),random()<.6?5:6,.002+(random()-.4)*.009);}",
+              "const M=[];for(let i=0;i<250;i++)M.push([(random()+random()-1),random()]);",
+              "M.sort((a,b)=>b[1]-a[1]);",
+              "for(const [u,q] of M){const g=.155+u*.075,b=Math.exp(-u*u*2.6),n=noise(g*30,7.7);if(n<-.22&&q>.25)continue;",
+              " const th=(.007+.027*b)*(.75+.6*n);",
+              " B(g*W,0,.01+random()*.024,.03+random()*.05,(.0035+random()*.0065)*(.5+.5*b),q<.4?(random()<.72?7:6):q<.72?(random()<.75?6:7):random()<.6?5:6,-.003+q*th);}",
+              "for(let i=0;i<30;i++){const g=.1+random()*.14,x=g*W,y=Y(x,0)+.016+random()*.012,L=.014+random()*.024,w=.0024+random()*.0032,p=[];",
+              " for(let j=0;j<=7;j++){const t=j/7;p.push([x+L*(.35*t+.55*t*t),y+L*(1.05*t-.35*t*t),w*Math.pow(Math.max(0,Math.sin(Math.PI*(.12+.86*t))),.6)]);}",
+              " out.push({points:p,color:random()<.55?5:6});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "headland",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "headland2",
+            "gradient": {
+              "type": "linear",
+              "angle": 40,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#35282D"
+                },
+                {
+                  "at": 0.5,
+                  "color": "#231C21"
+                },
+                {
+                  "at": 1,
+                  "color": "#141217"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#121016",
+              "#1E191E",
+              "#30262B",
+              "#453942",
+              "#56506A",
+              "#6E6480",
+              "#7E5148"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const G=[[1.05,.49],[.92,.505],[.84,.525],[.78,.54],[.7,.552],[.63,.57],[.575,.588],[.55,.602],[.535,.63],[.53,.652],[.507,.67],[.5,.7],[.482,.72],[.476,.76],[.461,.785],[.465,.82],[.5,.832],[.545,.827],[.575,.846],[.62,.839],[.655,.85],[.7,.836],[.745,.852],[.8,.842],[.86,.857],[.92,.846],[1.05,.86]];",
+              "const ins=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;};",
+              "const S=(x,y,a,L,w,c,m,k)=>{const ex=Math.cos(a)*L,ey=Math.sin(a)*L;for(let j=0;j<k;j++){const o=j?(random()-.5)*w*.8:0,ww=j?w*(.12+.16*random()):w,p=[];",
+              " for(let n=0;n<=3;n++){const u=n/3-.5;p.push([x+ex*u-Math.sin(a)*o,y+ey*u+Math.cos(a)*o,ww*[.75,1,.9,.35][n]]);}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(m,c+(random()<.5?-1:1))):c});}};",
+              "for(let i=0,m=0;i<2400&&m<360;i++){const g=.46+.56*random(),y=.56+.3*random(),a=1.55+noise(g*6,y*5)*.8,L=.025+random()*.04,ex=Math.cos(a)*L*.5,ey=Math.sin(a)*L*.5;",
+              " if(!ins(G,g+ex/W,y+ey)||!ins(G,g-ex/W,y-ey))continue;m++;S(g*W,y,a,L,.007+random()*.01,Math.max(0,Math.min(2,Math.round(1+noise(g*9,y*9)*1.6+(random()-.5)))),2,2);}",
+              "const F=[",
+              " [[[.605,.595],[.63,.595],[.622,.65],[.618,.72],[.63,.842],[.572,.844],[.585,.73],[.6,.66]],0,1.62,80],",
+              " [[[.75,.595],[.774,.595],[.768,.66],[.775,.73],[.79,.845],[.752,.85],[.746,.77],[.753,.69]],0,1.5,80],",
+              " [[[.828,.585],[.843,.58],[.838,.66],[.85,.75],[.862,.852],[.84,.85],[.83,.76],[.823,.68]],0,1.46,60],",
+              " [[[.585,.6],[.607,.598],[.6,.66],[.583,.73],[.57,.842],[.53,.83],[.55,.75],[.552,.7],[.575,.655]],1,1.36,80],",
+              " [[[.738,.64],[.751,.6],[.752,.69],[.745,.77],[.754,.85],[.665,.845],[.69,.775],[.697,.715],[.715,.665]],1.1,1.28,150],",
+              " [[[.8,.595],[.828,.588],[.822,.68],[.83,.76],[.84,.847],[.79,.845],[.778,.74],[.79,.7],[.8,.66]],1,1.42,90],",
+              " [[[.95,.71],[1.03,.66],[1.03,.86],[.92,.848],[.935,.8]],.8,1.35,110],",
+              " [[[.9,.57],[1.03,.55],[1.03,.655],[.95,.7],[.915,.69],[.918,.62]],1.5,.95,130],",
+              " [[[.862,.76],[.91,.7],[.95,.715],[.93,.8],[.9,.848],[.87,.85]],1.6,2.15,100],",
+              " [[[.845,.583],[.9,.572],[.915,.62],[.885,.69],[.858,.74],[.845,.7]],2.4,1.72,110],",
+              " [[[.775,.625],[.8,.605],[.797,.66],[.786,.7],[.772,.71]],2.9,2.05,50],",
+              " [[[.7,.595],[.747,.595],[.738,.635],[.715,.66],[.695,.65]],2.6,.72,60],",
+              " [[[.632,.742],[.662,.73],[.69,.722],[.684,.77],[.66,.83],[.637,.842],[.628,.79]],3,1.5,90],",
+              " [[[.5,.705],[.54,.71],[.548,.75],[.52,.82],[.47,.812],[.48,.76],[.485,.725]],2.5,1.8,60],",
+              " [[[.545,.605],[.586,.6],[.573,.655],[.546,.7],[.512,.69],[.511,.672],[.533,.655],[.538,.63]],3.7,1.95,90],",
+              " [[[.63,.595],[.7,.595],[.692,.64],[.668,.69],[.655,.715],[.628,.725],[.622,.66]],4.5,1.84,130]];",
+              "for(const [P,T,A,N] of F){let x0=9,x1=0,y0=9,y1=0;for(const q of P){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1]);}",
+              " for(let i=0,m=0;i<N*6&&m<N;i++){const g=x0+random()*(x1-x0),y=y0+random()*(y1-y0);if(!ins(P,g,y))continue;",
+              "  const a=A+(random()-.5)*.24+noise(g*13,y*9)*.25,L=.016+random()*random()*.05,w=.0045+random()*.009,ex=Math.cos(a)*L*.42,ey=Math.sin(a)*L*.42;",
+              "  if(!ins(P,g+ex/W,y+ey)||!ins(P,g-ex/W,y-ey))continue;m++;",
+              "  const f=(y-y0)/(y1-y0),t=T+noise(g*14,y*12)*1.3+(random()-.5)*1.1-(T>2?f*1.3-.3:0);",
+              "  let c=Math.max(0,Math.min(T<.5?1:5,Math.round(t)));if(T>2.9&&g<.7&&random()<.1)c=6;",
+              "  S(g*W,y,a,L,w,c,5,random()<.5?2:3);}}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.88,
+            "palette": [
+              "#0E0C12",
+              "#5E566E",
+              "#7A6A80",
+              "#8E5A4C",
+              "#C4725E",
+              "#E27A3C"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const K=[[[.624,.727],[.64,.731],[.657,.72],[.67,.704],[.694,.712],[.716,.7]],[[.545,.703],[.56,.709],[.584,.702]],[[.846,.735],[.868,.75],[.905,.703],[.94,.713],[.97,.7]],[[.69,.655],[.716,.664],[.74,.64]],[[.77,.714],[.79,.705],[.817,.718]],[[.664,.6],[.657,.638],[.664,.66],[.652,.7]],[[.9,.6],[.917,.64],[.911,.69]],[[.655,.768],[.67,.76],[.688,.768]],[[.69,.79],[.712,.775],[.742,.785]],[[.556,.63],[.551,.655],[.558,.672]]];",
+              "K.forEach((A,k)=>{const flat=k<5||k===7||k===8,far=A[0][0]>.76;for(let i=0;i<A.length-1;i++){const a=A[i],b=A[i+1];for(let r=0;r<5;r++){",
+              " const t=random()*.45-.05,u=Math.min(1.05,t+.4+random()*.5),o=(random()-.5)*.005,w=(flat?.0024:.0018)+random()*.0032,X=v=>(a[0]+(b[0]-a[0])*v)*W+(flat?0:o),Y=v=>a[1]+(b[1]-a[1])*v+(flat?o:0),m=(t+u)/2;",
+              " out.push({points:[[X(t),Y(t),w*.5],[X(m)+(random()-.5)*.005,Y(m)+(random()-.5)*.004,w],[X(u),Y(u),w*.3]],color:0});",
+              " if(flat&&!far&&r<2)out.push({points:[[X(t),Y(t)-.0055,.0012],[X(m),Y(m)-.006,.0024],[X(m+.12),Y(m+.12)-.005,.0008]],color:r?1:2});}}});",
+              "const E=[[[.552,.606],[.538,.632],[.533,.654],[.512,.672],[.505,.702],[.487,.722]],[[.63,.612],[.624,.65],[.624,.69],[.63,.722]],[[.634,.75],[.63,.785]]];",
+              "E.forEach((A,k)=>{for(let i=0;i<A.length-1;i++){const a=A[i],b=A[i+1];for(let r=0;r<(k?4:8);r++){const t=random()*.75,u=Math.min(1,t+.12+random()*.3),o=random()*random()*.016,w=.0014+random()*.003;",
+              " out.push({points:[[(a[0]+(b[0]-a[0])*t)*W+o,a[1]+(b[1]-a[1])*t,w],[(a[0]+(b[0]-a[0])*(t+u)/2)*W+o+.001,a[1]+(b[1]-a[1])*(t+u)/2,w*.9],[(a[0]+(b[0]-a[0])*u)*W+o,a[1]+(b[1]-a[1])*u,w*.2]],color:o>.006?3:k||random()<.45?4:5});}}});",
+              "for(let i=0;i<26;i++){const g=.55+random()*.12,y=.612+random()*.07;if(g>.585&&g<.632)continue;const L=.008+random()*.016,w=.0012+random()*.002;out.push({points:[[g*W,y,w],[g*W-L*.15,y+L*.5,w],[g*W-L*.3,y+L,w*.2]],color:random()<.6?3:4});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "glaze",
+            "region": "headland2",
+            "opacity": 0.62,
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#15131A",
+                  "opacity": 0
+                },
+                {
+                  "at": 0.45,
+                  "color": "#15131A",
+                  "opacity": 0
+                },
+                {
+                  "at": 0.7,
+                  "color": "#15131A",
+                  "opacity": 0.55
+                },
+                {
+                  "at": 1,
+                  "color": "#121016",
+                  "opacity": 0.95
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#1A1C1A",
+              "#282A22",
+              "#38382A",
+              "#4B4631",
+              "#685539",
+              "#8C603E",
+              "#443A4A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],A=[];",
+              "const K=[[.545,.604],[.575,.588],[.63,.57],[.7,.552],[.78,.54],[.84,.525],[.92,.505],[1.02,.499]];",
+              "const T=g=>{g=Math.max(.545,Math.min(1.02,g));for(let i=1;i<K.length;i++)if(g<=K[i][0])return K[i-1][1]+(K[i][1]-K[i-1][1])*(g-K[i-1][0])/(K[i][0]-K[i-1][0]);return .499;};",
+              "const dep=g=>.012+.05*Math.min(1,(g-.54)*4);",
+              "for(let i=0;i<330;i++){const g=.555+random()*.46,y=T(g)+.006+random()*dep(g)*.9,L=.03+random()*.05,w=.007+random()*.009,x=g*W;",
+              " const s=(T(g+.03)-T(g-.03))/(.06*W)+(random()-.5)*.25;",
+              " out.push({points:[[x-L/2,y-s*L/2,w*.5],[x,y,w],[x+L/2,y+s*L/2,0]],color:Math.floor(random()*2.6)});}",
+              "for(let i=0;i<1900;i++)A.push(random());",
+              "A.sort((a,b)=>a-b);",
+              "for(const d of A){const g=.548+random()*.46,x=g*W,n=noise(x*7,d*4),y=T(g)+d*dep(g)+.002+n*.004;",
+              " const h=(.01+random()*.018)*(1+n*.5),l=h*(.7+random()*.9),w=.0016+random()*.0026,p=[];",
+              " for(let j=0;j<=4;j++){const t=j/4;p.push([x+l*Math.pow(t,1.7),y-h*t*(1-.18*t),w*(1-t)]);}",
+              " let c=Math.max(0,Math.min(4,Math.round(1.3+n*1.8+(random()-.5)*2.2)));if(random()<.05)c=6;if(d<.35&&random()<.1)c=5;",
+              " out.push({points:p,color:c});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "lamp_air",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "beambed",
+            "color": "#28334A",
+            "opacity": 0.34,
+            "feather": 0.055
+          },
+          {
+            "op": "glaze",
+            "region": "halowide",
+            "opacity": 0.4,
+            "blend": "screen",
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#F6BC74",
+                  "opacity": 0.95
+                },
+                {
+                  "at": 0.22,
+                  "color": "#E6A878",
+                  "opacity": 0.66
+                },
+                {
+                  "at": 0.42,
+                  "color": "#C49088",
+                  "opacity": 0.38
+                },
+                {
+                  "at": 0.62,
+                  "color": "#A08498",
+                  "opacity": 0.18
+                },
+                {
+                  "at": 0.82,
+                  "color": "#857C9C",
+                  "opacity": 0.06
+                },
+                {
+                  "at": 1,
+                  "color": "#7A7898",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "beamA",
+            "opacity": 0.22,
+            "blend": "screen",
+            "feather": 0.02,
+            "gradient": {
+              "type": "linear",
+              "angle": 180,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFE0A4",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.2,
+                  "color": "#FFDDAA",
+                  "opacity": 0.74
+                },
+                {
+                  "at": 0.42,
+                  "color": "#F8D8B4",
+                  "opacity": 0.45
+                },
+                {
+                  "at": 0.64,
+                  "color": "#ECD0BC",
+                  "opacity": 0.21
+                },
+                {
+                  "at": 0.82,
+                  "color": "#DCC8C4",
+                  "opacity": 0.06
+                },
+                {
+                  "at": 0.93,
+                  "color": "#D0C4C8",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "beamB",
+            "opacity": 0.25,
+            "blend": "screen",
+            "feather": 0.012,
+            "gradient": {
+              "type": "linear",
+              "angle": 180,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFE2A8",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.2,
+                  "color": "#FFDFAE",
+                  "opacity": 0.74
+                },
+                {
+                  "at": 0.42,
+                  "color": "#F8DAB6",
+                  "opacity": 0.45
+                },
+                {
+                  "at": 0.64,
+                  "color": "#ECD2BE",
+                  "opacity": 0.21
+                },
+                {
+                  "at": 0.82,
+                  "color": "#DCC8C4",
+                  "opacity": 0.06
+                },
+                {
+                  "at": 0.93,
+                  "color": "#D0C4C8",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "beamC",
+            "opacity": 0.28,
+            "blend": "screen",
+            "feather": 0.008,
+            "gradient": {
+              "type": "linear",
+              "angle": 180,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFE8B4",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.2,
+                  "color": "#FFE3B4",
+                  "opacity": 0.74
+                },
+                {
+                  "at": 0.42,
+                  "color": "#F8DCBA",
+                  "opacity": 0.45
+                },
+                {
+                  "at": 0.64,
+                  "color": "#ECD4C0",
+                  "opacity": 0.21
+                },
+                {
+                  "at": 0.82,
+                  "color": "#DCC8C4",
+                  "opacity": 0.06
+                },
+                {
+                  "at": 0.93,
+                  "color": "#D0C4C8",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "halo",
+            "opacity": 0.7,
+            "blend": "screen",
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFDC94",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.25,
+                  "color": "#FAC47C",
+                  "opacity": 0.66
+                },
+                {
+                  "at": 0.5,
+                  "color": "#E2A27A",
+                  "opacity": 0.32
+                },
+                {
+                  "at": 0.75,
+                  "color": "#B88C8C",
+                  "opacity": 0.1
+                },
+                {
+                  "at": 1,
+                  "color": "#8A7A94",
+                  "opacity": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "lighthouse",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "towershade",
+            "color": "#14141C",
+            "opacity": 0.55,
+            "feather": 0.018
+          },
+          {
+            "op": "fill",
+            "region": "hutchimney",
+            "color": "#3B2F38"
+          },
+          {
+            "op": "fill",
+            "region": "hutwall",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#C79A86"
+                },
+                {
+                  "at": 0.3,
+                  "color": "#9A8C9A"
+                },
+                {
+                  "at": 1,
+                  "color": "#5E607A"
+                }
+              ]
+            }
+          },
+          {
+            "op": "stroke",
+            "region": "hutwall",
+            "dir": "horizontal",
+            "length": "short",
+            "width": "fine",
+            "density": "medium",
+            "palette": [
+              "#A79AA2",
+              "#7C7890",
+              "#B5958C"
+            ],
+            "opacity": 0.5
+          },
+          {
+            "op": "fill",
+            "region": "hutroof",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#6A4440"
+                },
+                {
+                  "at": 0.4,
+                  "color": "#3E3038"
+                },
+                {
+                  "at": 1,
+                  "color": "#262230"
+                }
+              ]
+            }
+          },
+          {
+            "op": "stroke",
+            "region": "hutroof",
+            "dir": "horizontal",
+            "length": "short",
+            "width": "fine",
+            "density": "medium",
+            "palette": [
+              "#54404A",
+              "#2C2630",
+              "#7A5048"
+            ],
+            "opacity": 0.55
+          },
+          {
+            "op": "fill",
+            "region": "hutwindow",
+            "color": "#262230"
+          },
+          {
+            "op": "fill",
+            "region": "hutdoor",
+            "color": "#2E2730"
+          },
+          {
+            "op": "fill",
+            "region": "tower",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#E8A272"
+                },
+                {
+                  "at": 0.2,
+                  "color": "#ECCFAC"
+                },
+                {
+                  "at": 0.45,
+                  "color": "#D2C2BA"
+                },
+                {
+                  "at": 0.7,
+                  "color": "#8E88A0"
+                },
+                {
+                  "at": 1,
+                  "color": "#4C506C"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#E79660",
+              "#EFB988",
+              "#EDD8BA",
+              "#D8CAC2",
+              "#B0A4AE",
+              "#8A849E",
+              "#666886",
+              "#474B66"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const l=y=>.669-(y-.258)/.306*.0115,r=y=>.711+(y-.258)/.306*.0115;",
+              "for(let i=0;i<620;i++){const u=.04+random()*.92,y=.272+random()*.29,L=.022+random()*.07,y1=Math.min(.563,y+L),w=.0018+random()*.0042;",
+              " const e=Math.min(u,1-u)*.055*1.33;",
+              " const c=Math.max(0,Math.min(7,Math.round(-.3+u*7.4+noise(u*5,y*9)*1.2+(random()-.5)*1.1))),p=[];",
+              " for(let j=0;j<=4;j++){const t=j/4,yy=y+(y1-y)*t;p.push([(l(yy)+(r(yy)-l(yy))*u)*W,yy,Math.min(w,e*1.6)*[.7,1,1,.8,.2][j]]);}",
+              " out.push({points:p,color:c});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.55,
+            "palette": [
+              "#F3C795",
+              "#C8B9B8",
+              "#5C5E7C"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "for(const y of [.312,.405,.505]){const k=(y-.258)/.306*.0115;",
+              " for(let i=0;i<3;i++){const a=.6705-k+i*.0142,b=a+.0118+k*.6*(i>0?1:.6);",
+              "  out.push({points:[[a*W,y+i%2*.0008,.0016],[(a+b)/2*W,y+.0015,.0022],[b*W,y+.0006,.0008]],color:i});}}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "fill",
+            "region": "win1",
+            "color": "#2A2632"
+          },
+          {
+            "op": "fill",
+            "region": "win2",
+            "color": "#2A2632"
+          },
+          {
+            "op": "fill",
+            "region": "corbel",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#8A5A4C"
+                },
+                {
+                  "at": 0.3,
+                  "color": "#40343C"
+                },
+                {
+                  "at": 1,
+                  "color": "#1E1D28"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "deck",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#6E4640"
+                },
+                {
+                  "at": 0.2,
+                  "color": "#2C262E"
+                },
+                {
+                  "at": 1,
+                  "color": "#17171F"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "lampwall",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#7A5248"
+                },
+                {
+                  "at": 0.4,
+                  "color": "#35282B"
+                },
+                {
+                  "at": 1,
+                  "color": "#1C1C26"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "glass",
+            "gradient": {
+              "type": "radial",
+              "cx": 0.69,
+              "cy": 0.21,
+              "rx": 0.024,
+              "ry": 0.03,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFF4CF"
+                },
+                {
+                  "at": 0.5,
+                  "color": "#FBD98C"
+                },
+                {
+                  "at": 1,
+                  "color": "#E59A48"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "cap",
+            "gradient": {
+              "type": "linear",
+              "angle": 0,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#7A4A40"
+                },
+                {
+                  "at": 0.28,
+                  "color": "#35282E"
+                },
+                {
+                  "at": 1,
+                  "color": "#15161F"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#17161D",
+              "#2A2430",
+              "#A8664A",
+              "#E8B07C"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const l=(a,b,c,d,w,k)=>out.push({points:[[a*W,b,w],[(a+c)/2*W,(b+d)/2,w],[c*W,d,w]],color:k});",
+              "l(.677,.188,.677,.234,.0026,0);l(.703,.188,.703,.234,.0026,0);l(.6835,.188,.6835,.234,.0013,1);l(.6965,.188,.6965,.234,.0013,1);",
+              "l(.6595,.226,.7205,.226,.002,0);l(.6595,.2365,.7205,.2365,.0012,0);",
+              "for(let i=0;i<=10;i++){const x=.6598+i*.00604;l(x,.226,x,.248,i%5===0?.0022:.0012,0);}",
+              "l(.69,.162,.69,.147,.0018,0);l(.6718,.1895,.7082,.1895,.0024,0);",
+              "l(.6595,.248,.668,.248,.0012,2);l(.6745,.1805,.6805,.173,.0014,2);l(.6595,.2255,.665,.2255,.001,2);",
+              "l(.6853,.35,.6853,.37,.001,3);l(.6852,.45,.6852,.473,.001,3);l(.732,.5185,.7435,.4945,.0016,2);",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#1A1C1A",
+              "#282A22",
+              "#38382A",
+              "#4B4631",
+              "#685539",
+              "#8C603E"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],A=[];",
+              "for(let i=0;i<560;i++)A.push(random());",
+              "A.sort((a,b)=>a-b);",
+              "for(const d of A){const g=.635+random()*.185,x=g*W,b=g<.728?.561:.561-(g-.728)*.09;",
+              " const n=noise(x*11,d*3),y=b+d*.02,h=(.008+random()*.014)*(1+n*.6),q=h*(.6+random()*.9),w=.0018+random()*.0026,p=[];",
+              " for(let j=0;j<=4;j++){const t=j/4;p.push([x+q*Math.pow(t,1.7),y-h*t*(1-.18*t),w*(1-t)]);}",
+              " out.push({points:p,color:g<.665&&random()<.16?5:Math.max(0,Math.min(4,Math.round(1.2+n*1.8+(random()-.5)*2)))});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "lamp_light",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "tower",
+            "opacity": 0.5,
+            "blend": "multiply",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#D8B49A",
+                  "opacity": 0.5
+                },
+                {
+                  "at": 0.3,
+                  "color": "#B8A6B4",
+                  "opacity": 0.7
+                },
+                {
+                  "at": 1,
+                  "color": "#A898AE",
+                  "opacity": 0.9
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "halosmall",
+            "opacity": 0.7,
+            "blend": "screen",
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFEDB8",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.5,
+                  "color": "#F8C468",
+                  "opacity": 0.5
+                },
+                {
+                  "at": 1,
+                  "color": "#E27A3C",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "opacity": 0.85,
+            "palette": [
+              "#FFD98A",
+              "#E9A050",
+              "#B8683E"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const l=(a,b,c,d,w,k)=>out.push({points:[[a*W,b,w*.4],[(a+c)/2*W,(b+d)/2,w],[c*W,d,w*.3]],color:k});",
+              "l(.6735,.1888,.7065,.1888,.0013,1);l(.679,.1886,.701,.1886,.0011,0);",
+              "l(.6615,.2475,.7185,.2475,.0015,1);l(.674,.2473,.706,.2473,.0014,0);",
+              "l(.6625,.2262,.6765,.2262,.001,1);l(.7035,.2262,.7175,.2262,.001,1);",
+              "l(.6655,.2375,.677,.2375,.0009,2);l(.703,.2375,.7145,.2375,.0009,2);",
+              "l(.677,.259,.703,.259,.0012,2);",
+              "return out;"
+            ]
+          },
+          {
+            "op": "fill",
+            "region": "core2",
+            "opacity": 1,
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#FFFDF0",
+                  "opacity": 1
+                },
+                {
+                  "at": 0.5,
+                  "color": "#FFF3C4",
+                  "opacity": 0.98
+                },
+                {
+                  "at": 0.78,
+                  "color": "#FFE39A",
+                  "opacity": 0.6
+                },
+                {
+                  "at": 1,
+                  "color": "#FFD27A",
+                  "opacity": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "breaking_wave",
+        "ops": [
+          {
+            "op": "glaze",
+            "region": "mistB",
+            "opacity": 0.3,
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#8DA1AD",
+                  "opacity": 0.8
+                },
+                {
+                  "at": 0.5,
+                  "color": "#8398A6",
+                  "opacity": 0.42
+                },
+                {
+                  "at": 1,
+                  "color": "#7A8F9E",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "glaze",
+            "region": "mistA",
+            "opacity": 0.24,
+            "gradient": {
+              "type": "radial",
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#8499A6",
+                  "opacity": 0.85
+                },
+                {
+                  "at": 0.5,
+                  "color": "#7A8F9E",
+                  "opacity": 0.45
+                },
+                {
+                  "at": 1,
+                  "color": "#6E8494",
+                  "opacity": 0
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "opacity": 0.86,
+            "palette": [
+              "#1C4350",
+              "#24545F",
+              "#336C76",
+              "#4F818B",
+              "#7597A1",
+              "#9BB1B9"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],A=[],PR=[.15,.6,.9,1,1,.95,.85,.5];",
+              "const K=[[.18,.784],[.24,.768],[.29,.752],[.36,.741],[.42,.743],[.47,.757],[.54,.788],[.7,.83]];",
+              "const yc=g=>{for(let i=1;i<K.length;i++)if(g<=K[i][0]){let t=(g-K[i-1][0])/(K[i][0]-K[i-1][0]);return K[i-1][1]+(K[i][1]-K[i-1][1])*t;}return .83;};",
+              "for(let i=0;i<210;i++)A.push(.255+.22*Math.pow(random(),.75));",
+              "A.sort((a,b)=>a-b);",
+              "for(const g of A){const v=Math.pow(random(),1.2)*.062+.002,L=.05+random()*.085,w=(.004+random()*.01)*(.55+1.6*Math.min(.3,g-.2)),n=noise(g*9,v*40),c=Math.max(0,Math.min(5,Math.round((g-.27)*25-v*34+n*1.3+(random()-.5)*1.3+.6)));",
+              " for(let j=0;j<3;j++){const o=j?(random()-.5)*w*.8:0,ww=j?w*(.14+.16*random()):w,p=[];",
+              " for(let i=0;i<8;i++){const t=i/7,q=g+(t-.5)*L/W,k=Math.max(0,Math.min(1,(q-.3)/.18));p.push([q*W,yc(q)+v*(1-.55*k*k)-.012*k*t*t+o,ww*PR[i]*(.85+.3*random())]);}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(5,c+(random()<.5?-1:1))):c});}}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.68,
+            "palette": [
+              "#3B5262",
+              "#4F6777",
+              "#667E8D",
+              "#7E95A2",
+              "#95A9B3"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],PR=[.6,.92,1,1,.96,.86,.72,.45],DK=[.3,0,0,.3,1.1];",
+              "const P=[[.452,.768,-.25,.044,.02,.04,.5,.88],[.47,.772,-.2,.094,.02,.05,3.2,.74],[.494,.78,-.1,.18,.022,.055,2.49,.53],[.52,.787,-.045,.13,.018,.05,1.57,.5],[.548,.792,-.012,.08,.016,.045,5,.5]];",
+              "const M=(k,u)=>Math.sin(6.1*u+P[k][6])*.6+Math.sin(13.3*u+2.3*P[k][6])*.4;",
+              "const at=(k,u,s,h)=>{const p=P[k];return [p[0]*W+u*p[4]+(p[2]+u*p[5])*s,p[1]-4*p[3]*h*(1-.5*u*u)*(1+.16*M(k,u))*s*(1-s)];};",
+              "const torn=(k,u,s)=>s>.2&&Math.sin(u*8.7+P[k][6]*3.1+s*3)*.5+Math.sin(u*4.1-s*9+P[k][6])*.5<-.75+s*1.1;",
+              "const span=(k,u,s,h,L)=>{const p=P[k],v=Math.hypot(p[2]+u*p[5],4*p[3]*h*(1-2*s)),d=Math.min(.3,L/v)/2;return [Math.max(.01,s-d),Math.min(p[7]+.07*M(k,u+2),s+d)];};",
+              "const Q=(k,u,h,s0,s1,w,c,b,m)=>{const q=random()*60;for(let j=0;j<=b;j++){const du=j?(random()-.5)*w*.8/(P[k][4]+P[k][5]*s0):0,o=j?(random()-.5)*w*.5:0,ww=j?w*(.14+.2*random()):w,p=[];",
+              " for(let i=0;i<8;i++){const t=i/7,z=at(k,u+du,s0+(s1-s0)*t,h);p.push([z[0]+noise(q,t*2.5)*w*.4,z[1]+o,ww*PR[i]*(.8+.4*random())]);}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(m,c+(random()<.5?-1:1))):c});}};",
+              "[46,84,100,74,26].forEach((N,k)=>{const H=[];for(let i=0;i<N;i++)H.push(.5+.5*Math.sqrt(random()));H.sort((a,b)=>a-b);",
+              " for(const h of H){const u=(random()*2-1)*.92,s=.03+P[k][7]*Math.pow(random(),.9);if(torn(k,u,s))continue;const L=(.036+random()*.042)*(1-.35*s),[a,b]=span(k,u,s,h,L);if(b-a<.05)continue;",
+              "  Q(k,u,h,a,b,L*(.24+.15*random())*(1.05-.5*s),Math.max(0,Math.min(4,Math.round(1.7+(h-.78)*3.2-.95*u+M(k,u+1)*.7+(random()-.5)-DK[k]))),2,4);}});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.84,
+            "palette": [
+              "#41596A",
+              "#587080",
+              "#748B98",
+              "#90A5AF",
+              "#ACBDC4",
+              "#C6D2D5"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],PR=[.55,.9,1,1,.95,.85,.7,.42],DK=[.3,0,0,.3,1.3];",
+              "const P=[[.452,.768,-.25,.044,.02,.04,.5,.88],[.47,.772,-.2,.094,.02,.05,3.2,.74],[.494,.78,-.1,.18,.022,.055,2.49,.53],[.52,.787,-.045,.13,.018,.05,1.57,.5],[.548,.792,-.012,.08,.016,.045,5,.5]];",
+              "const M=(k,u)=>Math.sin(6.1*u+P[k][6])*.6+Math.sin(13.3*u+2.3*P[k][6])*.4;",
+              "const at=(k,u,s,h)=>{const p=P[k];return [p[0]*W+u*p[4]+(p[2]+u*p[5])*s,p[1]-4*p[3]*h*(1-.5*u*u)*(1+.16*M(k,u))*s*(1-s)];};",
+              "const torn=(k,u,s)=>s>.2&&Math.sin(u*8.7+P[k][6]*3.1+s*3)*.5+Math.sin(u*4.1-s*9+P[k][6])*.5<-.72+s*1.1;",
+              "const span=(k,u,s,h,L)=>{const p=P[k],v=Math.hypot(p[2]+u*p[5],4*p[3]*h*(1-2*s)),d=Math.min(.26,L/v)/2;return [Math.max(.01,s-d),Math.min(p[7]+.03+.08*M(k,u+2),s+d)];};",
+              "const Q=(k,u,h,s0,s1,w,c,b,m)=>{const q=random()*60;for(let j=0;j<=b;j++){const du=j?(random()-.5)*w*.8/(P[k][4]+P[k][5]*s0):0,o=j?(random()-.5)*w*.5:0,ww=j?w*(.14+.2*random()):w,p=[];",
+              " for(let i=0;i<8;i++){const t=i/7,z=at(k,u+du,s0+(s1-s0)*t,h);p.push([z[0]+noise(q,t*3)*w*.5,z[1]+o,ww*PR[i]*(.7+.6*random())]);}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(m,c+(random()<.5?-1:1))):c});}};",
+              "[66,130,175,130,40].forEach((N,k)=>{const H=[];for(let i=0;i<N;i++)H.push(.45+.57*Math.sqrt(random()));H.sort((a,b)=>a-b);",
+              " for(const h of H){const u=(random()*2-1)*.97,s=.03+(P[k][7]+.02)*Math.pow(random(),.85);if(torn(k,u,s))continue;const L=(.016+Math.pow(random(),1.5)*.046)*(1-.3*s),[a,b]=span(k,u,s,h,L);if(b-a<.03)continue;",
+              "  Q(k,u,h,a,b,L*(.15+.17*random()),Math.max(0,Math.min(5,Math.round(2.3+(h-.8)*4-1.35*u+M(k,u+1)*.95+(random()-.5)*1.1-DK[k]))),random()<.6?1:0,5);}});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.88,
+            "palette": [
+              "#B7C6CB",
+              "#CBD7D9",
+              "#E2EAE8",
+              "#D9B39A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],PR=[.5,.9,1,.95,.9,.8,.65,.4];",
+              "const P=[[.452,.768,-.25,.044,.02,.04,.5,.88],[.47,.772,-.2,.094,.02,.05,3.2,.74],[.494,.78,-.1,.18,.022,.055,2.49,.53],[.52,.787,-.045,.13,.018,.05,1.57,.5]];",
+              "const M=(k,u)=>Math.sin(6.1*u+P[k][6])*.6+Math.sin(13.3*u+2.3*P[k][6])*.4;",
+              "const at=(k,u,s,h)=>{const p=P[k];return [p[0]*W+u*p[4]+(p[2]+u*p[5])*s,p[1]-4*p[3]*h*(1-.5*u*u)*(1+.16*M(k,u))*s*(1-s)];};",
+              "const torn=(k,u,s)=>s>.2&&Math.sin(u*8.7+P[k][6]*3.1+s*3)*.5+Math.sin(u*4.1-s*9+P[k][6])*.5<-.7+s*1.1;",
+              "[22,58,90,56].forEach((N,k)=>{for(let i=0;i<N;i++){const u=-.95+1.05*Math.pow(random(),1.25),h=.8+.23*random(),s=.04+P[k][7]*random();if(torn(k,u,s)||M(k,u*1.3+3)<-.15)continue;",
+              " const p=P[k],L=.012+Math.pow(random(),1.6)*.034,v=Math.hypot(p[2]+u*p[5],4*p[3]*h*(1-2*s)),d=Math.min(.2,L/v)/2,w=L*(.13+.13*random()),q=random()*60,r=random(),z=[];",
+              " for(let j=0;j<8;j++){const t=j/7,g=at(k,u,Math.max(.01,s-d)+2*d*t,h);z.push([g[0]+noise(q,t*3)*w*.6,g[1],w*PR[j]*(.6+.8*random())]);}",
+              " out.push({points:z,color:s>.28&&r<.16?3:r<.28?2:r<.62?1:0});}});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.86,
+            "palette": [
+              "#7B929E",
+              "#9AAEB7",
+              "#B9C8CC",
+              "#D6E0DF",
+              "#D9B39A"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const P=[[.452,.768,-.25,.044,.02,.04,.5,.88],[.47,.772,-.2,.094,.02,.05,3.2,.74],[.494,.78,-.1,.18,.022,.055,2.49,.53],[.52,.787,-.045,.13,.018,.05,1.57,.5],[.548,.792,-.012,.08,.016,.045,5,.5]];",
+              "const M=(k,u)=>Math.sin(6.1*u+P[k][6])*.6+Math.sin(13.3*u+2.3*P[k][6])*.4;",
+              "const at=(k,u,s,h)=>{const p=P[k];return [p[0]*W+u*p[4]+(p[2]+u*p[5])*s,p[1]-4*p[3]*h*(1-.5*u*u)*(1+.16*M(k,u))*s*(1-s)];};",
+              "const pk=()=>{const r=random();return r<.1?0:r<.36?1:r<.74?2:r<.94?3:4;};",
+              "const ok=z=>z[1]>.566&&z[1]<.748&&z[0]<.56*W;",
+              "for(let i=0;i<46;i++){const k=1+Math.floor(random()*2.6),u=random()*1.5-.95,h=.72+.3*random(),s=P[k][7]-.03+random()*.16,d=.05+random()*.07,w=.0014+random()*.0024,p=[],q=random()*60;",
+              " if(!ok(at(k,u,s,h)))continue;for(let j=0;j<=5;j++){const z=at(k,u,s+d*j/5,h);p.push([z[0]+noise(q,j*.6)*.003,z[1],w*(.6+.7*random())]);}out.push({points:p,color:Math.floor(random()*2.7)});}",
+              "for(let i=0;i<74;i++){const k=pk(),u=-.92+.34*Math.floor(random()*6)+(random()-.5)*.16,h=.94+.16*random(),s=P[k][7]-.12+random()*.24,z=at(k,u,s,h);if(!ok(z))continue;",
+              " const r=.0028+random()*random()*.0062,a=Math.atan2(-4*P[k][3]*h*(1-2*s),P[k][2]+u*P[k][5]),c=Math.floor(random()*3.1),n=2+Math.floor(random()*2);",
+              " for(let j=0;j<n;j++){const e=a+(random()-.5)*1.7,l=r*(1+random()*1.3),x=z[0]+(random()-.5)*r*1.3,y=z[1]+(random()-.5)*r*1.3,w=r*(.45+.5*random());out.push({points:[[x-Math.cos(e)*l/2,y-Math.sin(e)*l/2,w*.6],[x+(random()-.5)*r*.4,y+(random()-.5)*r*.4,w],[x+Math.cos(e)*l/2,y+Math.sin(e)*l/2,w*.45]],color:Math.max(0,c-(j?1:0))});}}",
+              "for(let i=0;i<250;i++){const k=pk(),u=-.95+.38*Math.floor(random()*5.6)+(random()+random()-1)*.14,h=.93+.34*Math.pow(random(),1.4),s=P[k][7]*.5+random()*(P[k][7]*.5+.22),z=at(k,u,s,h);z[0]+=(random()-.5)*.012;z[1]+=(random()-.5)*.012;if(!ok(z))continue;",
+              " const r=.0011+Math.pow(random(),3.4)*.0052,a=Math.atan2(-4*P[k][3]*h*(1-2*s),P[k][2]+u*P[k][5]),l=r*(.7+random()*.9),e=random();",
+              " out.push({points:[[z[0]-Math.cos(a)*l/2,z[1]-Math.sin(a)*l/2,r*.75],[z[0],z[1],r],[z[0]+Math.cos(a)*l/2,z[1]+Math.sin(a)*l/2,r*.6]],color:e<.08?4:e<.3?3:e<.66?2:e<.88?1:0});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.88,
+            "palette": [
+              "#486172",
+              "#647C8B",
+              "#849AA6",
+              "#A3B6BD",
+              "#BFCDD1",
+              "#D9E2E1",
+              "#F1F5F2"
+            ],
+            "code": [
+              "const W=canvas.w,out=[],PR=[.5,.85,1,1,.95,.85,.7,.4];",
+              "const K=[[.36,.75],[.42,.755],[.47,.769],[.52,.786],[.57,.806]];",
+              "const yc=g=>{for(let i=1;i<K.length;i++)if(g<=K[i][0])return K[i-1][1]+(K[i][1]-K[i-1][1])*(g-K[i-1][0])/(K[i][0]-K[i-1][0]);return .806;};",
+              "const B=(x,y,a,l,w,c,k,b)=>{const q=random()*60;for(let j=0;j<=b;j++){const p=[],o=j?(random()-.5)*w*.8:0,ww=j?w*(.15+.2*random()):w;let X=x-Math.cos(a)*l/2-Math.sin(a)*o,Y=y-Math.sin(a)*l/2+Math.cos(a)*o;",
+              " for(let i=0;i<8;i++){const e=a+k*(i/7-.5)+noise(q,i*.55)*.9;p.push([X,Y,ww*PR[i]*(.65+.7*random())]);X+=Math.cos(e)*l/7;Y+=Math.sin(e)*l/7;}",
+              " out.push({points:p,color:j?Math.max(0,Math.min(5,c+(random()<.5?-1:1))):c});}};",
+              "const thin=g=>g>.505&&random()<(g-.505)*17||g<.41&&random()<(.41-g)*14;",
+              "const fl=(g,o)=>-.35+(g-.45)*5+noise(g*24,o*34)*1.5;",
+              "for(let i=0;i<88;i++){const g=.365+.185*random();if(thin(g))continue;const o=(random()+random()-1)*.024+.002,L=.02+random()*.03;B(g*W,yc(g)+o,fl(g,o),L,L*(.26+.16*random()),Math.max(0,Math.min(4,Math.round(2.3-o*48+noise(g*20,o*40)*1.6+(random()-.5)))),(random()-.5)*1.4,2);}",
+              "for(let i=0;i<215;i++){const g=.36+.195*random();if(thin(g))continue;const o=(random()+random()-1)*.027,L=.009+Math.pow(random(),1.5)*.032,I=Math.exp(-Math.pow((g-.465)/.045,2));B(g*W,yc(g)+o,fl(g,o)+(random()-.5)*.7,L,L*(.17+.18*random()),Math.max(0,Math.min(5,Math.round(2.4+I*1.3-o*46+noise(g*26,o*50)*1.7+(random()-.5)*1.2))),(random()-.5)*2,random()<.5?1:0);}",
+              "for(let i=0;i<120;i++){const g=.462+(random()+random()-1)*.056,o=-.004+(random()+random()-1)*.021;if(noise(g*30,o*50)<-.12)continue;const L=.008+Math.pow(random(),1.6)*.026;B(g*W,yc(g)+o,fl(g,o)+(random()-.5)*.8,L,L*(.16+.18*random()),random()<.5?6:random()<.7?5:4,(random()-.5)*2,0);}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.8,
+            "palette": [
+              "#5A7181",
+              "#7B929E",
+              "#9DB0B8",
+              "#BCCACD",
+              "#D3DDDC"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "for(let i=0;i<34;i++){let g=.522+.056*Math.pow(random(),1.2),x=g*W,y=.698+random()*.075+(g-.52)*.5;const m=2+Math.floor(random()*3),w=.0014+random()*.0026;",
+              " for(let j=0;j<m;j++){const L=.009+random()*.02,a=1.72+(random()-.5)*.5;if(y+L>.832)break;out.push({points:[[x,y,w*.6],[x+Math.cos(a)*L*.5+(random()-.5)*.003,y+L*.5,w],[x+Math.cos(a)*L,y+L,w*.5]],color:Math.max(0,Math.min(3,Math.round(2.3-(g-.52)*34+(random()-.5)*1.6)))});x+=Math.cos(a)*L;y+=L+.004+random()*.012;}}",
+              "const F=[[.485,.806,.085,.008,.12],[.37,.784,.07,.006,-.05],[.318,.774,.055,.004,-.1],[.515,.824,.06,.005,.05],[.548,.818,.045,.006,.1],[.352,.802,.06,.004,.02],[.45,.834,.07,.005,.02],[.29,.792,.04,.003,-.05],[.395,.818,.05,.004,.05]];",
+              "for(const [cx,cy,len,th,sl] of F){const N=Math.round(7+len*220);for(let i=0;i<N;i++){const u=random()+random()-1,h=1-u*u,L=len*(.18+.4*random())*W,x=(cx+u*len*.5)*W,s=random()*60,w=.0011+random()*random()*th*.65,p=[],y=cy+(x-cx*W)*sl+(random()+random()-1)*th*1.3*h;",
+              " for(let j=0;j<=8;j++){const t=j/8;p.push([x+L*(t-.5),y+L*(t-.5)*sl+noise(s,t*2.6)*th*.9,w*[.3,.8,1,.7,.9,1,.8,.7,.3][j]*(.6+.8*random())]);}",
+              " out.push({points:p,color:Math.max(0,Math.min(4,Math.round(1.3+(cx>.42?.9:0)+random()*2-(cy>.815?.7:0))))});}}",
+              "for(let i=0;i<30;i++){const g=.38+random()*.15,x=g*W,y=.772+(g-.38)*.18+random()*.012,L=.028+random()*.045,d=g<.45?-1:random()<.5?-1:1,w=.0012+random()*.002,s=random()*60,p=[];",
+              " for(let j=0;j<=7;j++){const t=j/7;p.push([x+d*L*t,y+L*(.55*t-.25*t*t)+noise(s,t*3)*.004,w*(.6+.7*random())*(1-.5*t)]);}out.push({points:p,color:1+Math.floor(random()*2.4)});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "front_rocks",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "rockE",
+            "color": "#19161D"
+          },
+          {
+            "op": "fill",
+            "region": "rockD",
+            "color": "#19161D"
+          },
+          {
+            "op": "fill",
+            "region": "rockA",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#2A2630"
+                },
+                {
+                  "at": 1,
+                  "color": "#111118"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "rockB",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#29242E"
+                },
+                {
+                  "at": 1,
+                  "color": "#111118"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "rockC",
+            "color": "#17151C"
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#0E0E14",
+              "#19161D",
+              "#272029",
+              "#35282B",
+              "#3A4256",
+              "#525A72",
+              "#706882",
+              "#8A6468"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const K=[",
+              " [[[1.03,.885],[.96,.858],[.92,.866],[.89,.89],[.84,.9],[.81,.926],[.76,.945],[.735,1.03],[1.03,1.03]],[[.955,.862],[.862,.899],[.79,.938],[.99,.93]],640],",
+              " [[[.555,1.03],[.575,.945],[.61,.915],[.64,.906],[.665,.878],[.695,.875],[.72,.905],[.745,.94],[.775,.97],[.79,1.03]],[[.685,.879],[.625,.915],[.735,.945]],460],",
+              " [[[.415,1.03],[.435,.968],[.468,.944],[.495,.95],[.525,.976],[.55,1.03]],[[.477,.948],[.515,.98]],170],",
+              " [[[.4,.805],[.415,.778],[.434,.764],[.45,.78],[.47,.802],[.462,.816],[.42,.817]],[[.435,.767]],90],",
+              " [[[.34,.852],[.355,.828],[.374,.82],[.392,.842],[.396,.856],[.36,.862]],[[.371,.823]],70]];",
+              "K.forEach(([G,P,N],z)=>{",
+              " const ins=(x,y)=>{let c=false;for(let i=0,j=G.length-1;i<G.length;j=i++){const a=G[i],b=G[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;};",
+              " let x0=9,x1=0,y0=9,y1=0;for(const q of G){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1]);}",
+              " let m=0;const sc=z>2?.55:1;",
+              " for(let i=0;i<N*4&&m<N;i++){const g=x0+random()*(x1-x0),y=y0+random()*(y1-y0);if(!ins(g,y))continue;",
+              "  let b=P[0],bd=9;for(const q of P){const d=Math.hypot((g-q[0])*W,(y-q[1])*1.2)+(y<q[1]?.05:0);if(d<bd){bd=d;b=q;}}",
+              "  const th=Math.atan2(y-b[1]+.012,(g-b[0])*W)+noise(g*9,y*9)*.18,k=Math.floor((th+3.2)/.52),mid=(k+.5)*.52-3.2;",
+              "  const lf=Math.cos(mid)<-.1,hs=((k*53+z*17+Math.round(b[0]*100)*7)%5)/4;",
+              "  const tone=(lf?3.6+hs*2.2:.5+hs*2.3)-bd*7+(random()-.5)*1.3;",
+              "  const a=mid+(random()-.5)*.22,L=(.018+random()*.04)*sc,w=(.005+random()*.009)*sc,ex=Math.cos(a)*L*.5,ey=Math.sin(a)*L*.5;",
+              "  if(!ins(g+ex/W,y+ey)||!ins(g-ex/W,y-ey))continue;m++;",
+              "  const c=Math.max(0,Math.min(lf&&random()<.08?7:6,Math.round(tone)));",
+              "  for(let j=0;j<3;j++){const o=j?(random()-.5)*w*.8:0,ww=j?w*(.1+.14*random()):w,p=[];",
+              "   for(let n=0;n<=3;n++){const u=n/3-.5;p.push([g*W+ex*2*u-Math.sin(a)*o,y+ey*2*u+Math.cos(a)*o,ww*[.75,1,.9,.3][n]]);}",
+              "   out.push({points:p,color:j?Math.max(0,Math.min(6,c+(random()<.5?-1:1))):c});}}",
+              "});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.9,
+            "palette": [
+              "#8E5A4C",
+              "#C4725E",
+              "#E27A3C",
+              "#8FA6AE"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const R=[[.919,.869,.892,.891],[.888,.894,.845,.902],[.838,.904,.812,.928],[.806,.931,.764,.948],[.759,.951,.742,.99],[.664,.882,.642,.907],[.637,.91,.612,.918],[.607,.921,.579,.947],[.577,.952,.567,.985],[.466,.948,.438,.97],[.434,.768,.417,.78],[.415,.784,.404,.803],[.373,.824,.357,.831]];",
+              "for(const [a,b,c,d] of R)for(let i=0;i<5;i++){const t=random()*.8,u=Math.min(1,t+.12+random()*.3),o=random()*random()*.012,w=.0012+random()*.0028;",
+              " const X=v=>(a+(c-a)*v)*W+o*.5,Y=v=>b+(d-b)*v+o;",
+              " out.push({points:[[X(t),Y(t),w],[X((t+u)/2),Y((t+u)/2)+.0008,w],[X(u),Y(u),0]],color:o>.005?0:random()<.5?2:1});}",
+              "for(let i=0;i<46;i++){const g=i%2?.67+random()*.05:.87+random()*.12,y=(i%2?.885:.875)+random()*.03,L=.008+random()*.016;",
+              " out.push({points:[[g*W,y,.0012],[g*W+L*.5,y+L*.3,.0016],[g*W+L,y+L*.7,0]],color:i%5?0:3});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.9,
+            "palette": [
+              "#566B79",
+              "#7F97A3",
+              "#A3B7BD",
+              "#BFCDCE",
+              "#D3DEDC"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const P=[",
+              " [[[.45,.822],[.5,.834],[.56,.846],[.63,.846],[.7,.843],[.78,.848],[.85,.853],[.93,.852],[1.02,.858]],240,.008,3.4],",
+              " [[[.722,1],[.748,.94],[.8,.922],[.832,.895],[.885,.884]],85,.006,3.4],",
+              " [[[.548,1],[.566,.942],[.603,.908],[.636,.9]],70,.006,3.2],",
+              " [[[.405,1],[.427,.962],[.465,.936],[.5,.942],[.535,.975],[.553,1]],64,.007,2.3],",
+              " [[[.388,.81],[.41,.822],[.44,.825],[.477,.812]],70,.005,3.2],",
+              " [[[.325,.856],[.352,.866],[.38,.867],[.41,.855]],50,.005,2.4]];",
+              "for(const [A,N,sp,tn] of P){const at=t=>{const f=Math.max(0,Math.min(.9999,t))*(A.length-1),i=Math.floor(f),u=f-i;return [A[i][0]+(A[i+1][0]-A[i][0])*u,A[i][1]+(A[i+1][1]-A[i][1])*u];};",
+              " for(let i=0;i<N;i++){const t=random(),l=(.03+random()*.12)*4/(A.length-1),o=(random()+random()-1)*sp,s=random()*60,w=.0012+random()*random()*.0068,p=[];",
+              "  if(noise(t*7+A[0][0]*9,3.3)<-.22)continue;",
+              "  for(let j=0;j<=8;j++){const q=j/8,z=at(t+l*(q-.5));p.push([z[0]*W+o*.5+noise(q*2.2,s)*.005,z[1]+o+noise(s,q*2.6)*.007,w*Math.pow(Math.sin(Math.PI*(.04+.93*q)),.7)*(.55+random()*.8)]);}",
+              "  out.push({points:p,color:Math.max(0,Math.min(4,Math.round(1.1+random()*(tn-.1))))});}}",
+              "for(let i=0;i<48;i++){const x=(.55+random()*.42)*W,y=.853+random()*.04,L=.03+random()*.06,s=random()*60,w=.0014+random()*.0026,p=[];",
+              " if(x/W>.65&&x/W<.725&&y>.868||x/W>.88&&y>.858||x/W>.79&&y>.885)continue;",
+              " for(let j=0;j<=8;j++){const q=j/8;p.push([x-L*(q-.5),y+(q-.5)*L*.03+noise(q*2.2,s)*.007,w*Math.sin(Math.PI*(.05+.9*q))]);}",
+              " out.push({points:p,color:Math.floor(random()*3)});}",
+              "for(let i=0;i<34;i++){const x=(.4+random()*.15)*W,y=.836+random()*.085,L=.022+random()*.04,s=random()*60,w=.002+random()*.003,p=[];",
+              " for(let j=0;j<=8;j++){const q=j/8;p.push([x+L*(q-.5),y-(q-.5)*L*.2+noise(q*1.8,s)*.006,w*Math.pow(Math.max(0,Math.sin(Math.PI*q)),.5)]);}",
+              " out.push({points:p,color:Math.floor(random()*2.3)});}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cliff_foot",
+        "ops": [
+          {
+            "op": "fill",
+            "region": "jutA",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#2A242C"
+                },
+                {
+                  "at": 1,
+                  "color": "#121117"
+                }
+              ]
+            }
+          },
+          {
+            "op": "fill",
+            "region": "jutB",
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#211C24"
+                },
+                {
+                  "at": 1,
+                  "color": "#0F0E14"
+                }
+              ]
+            }
+          },
+          {
+            "op": "script",
+            "palette": [
+              "#0F0E14",
+              "#1B181F",
+              "#2B252D",
+              "#3E3B4A",
+              "#545A70",
+              "#8E5A4C",
+              "#C4725E"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const K=[[[[.576,.868],[.584,.836],[.597,.813],[.61,.806],[.624,.829],[.643,.844],[.652,.868],[.62,.877]],.61,.806,0,150],[[[.742,.869],[.753,.852],[.769,.844],[.784,.823],[.799,.83],[.811,.853],[.827,.867],[.79,.878]],.786,.823,1,130]];",
+              "for(const [P,px,py,dk,N] of K){const ins=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;};",
+              " for(let i=0,m=0;i<N*5&&m<N;i++){const g=px-.045+random()*.09,y=py+random()*.07;if(!ins(g,y))continue;const lit=g<px+(y-py)*.22+noise(y*40,px)*.006,a=(lit?2.05:.98)+(random()-.5)*.35,L=.01+random()*.02,w=.0035+random()*.006,ex=Math.cos(a)*L/2,ey=Math.sin(a)*L/2;",
+              "  if(!ins(g+ex/W,y+ey)||!ins(g-ex/W,y-ey))continue;m++;const c=Math.max(0,Math.min(4,Math.round((lit?3.5:1.1)-dk*.8-(y-py)*22+(random()-.5)*1.5)));",
+              "  out.push({points:[[g*W-ex,y-ey,w*.7],[g*W,y,w],[g*W+ex,y+ey,w*.35]],color:c});out.push({points:[[g*W-ex+w*.2,y-ey,w*.2],[g*W+ex+w*.2,y+ey,w*.12]],color:Math.min(4,c+1)});}}",
+              "for(let i=0;i<9;i++){const t=random()*.8,x=.609-.024*t,y=.809+.026*t,L=.006+random()*.008;out.push({points:[[x*W,y,.0022],[x*W-L*.6,y+L*.7,.001]],color:random()<.5?5:6});}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.82,
+            "palette": [
+              "#4C6170",
+              "#6B8290",
+              "#8DA3AD",
+              "#AFC0C5",
+              "#C9D5D5"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const V=[[.57,.036,.012],[.664,.03,.011],[.712,.012,.014],[.738,.026,.007],[.834,.038,.01],[.884,.012,.012],[.952,.022,.013]];",
+              "for(const [cx,ht,sp] of V){const N=Math.round(12+ht*900),by=.846+(cx-.57)*.022;for(let i=0;i<N;i++){const f=Math.pow(random(),1.3),d=(random()+random()-1)*sp*(1.25-.7*f),x=(cx+d-.004*f)*W,y=by-ht*f*(1-Math.min(.8,Math.abs(d)/sp*.7)),a=1.62+(random()-.5)*.8,L=.006+random()*.014,w=(.0014+random()*random()*.0042)*(1.1-.5*f);",
+              "  if(noise(x*40,y*30)<-.22)continue;const e=Math.min(.008,L);",
+              "  out.push({points:[[x-Math.cos(a)*L/2,y-Math.sin(a)*L/2,w*.55],[x+(random()-.5)*.003,y,w],[x+Math.cos(a)*L/2,Math.min(by+.006,y+Math.sin(a)*e),w*.5]],color:Math.max(0,Math.min(4,Math.round(3.1-f*1.7-(cx-.57)*3+(random()-.5)*1.7)))});}}",
+              "const P=[[[[.57,.86],[.588,.873],[.62,.88],[.645,.874],[.662,.86]],62],[[[.734,.862],[.757,.874],[.79,.882],[.816,.874],[.836,.86]],54]];",
+              "for(const [A,N] of P){const at=t=>{const f=Math.max(0,Math.min(.9999,t))*(A.length-1),i=Math.floor(f),u=f-i;return [A[i][0]+(A[i+1][0]-A[i][0])*u,A[i][1]+(A[i+1][1]-A[i][1])*u];};",
+              " for(let i=0;i<N;i++){const t=random(),l=.08+random()*.22,o=(random()+random()-1)*.006,s=random()*60,w=.0012+random()*random()*.0052,p=[];if(noise(t*6,A[0][0]*9)<-.25)continue;",
+              "  for(let j=0;j<=8;j++){const z=at(t+l*(j/8-.5));p.push([z[0]*W+noise(j*.28,s)*.005,z[1]+o+noise(s,j*.33)*.006,w*[.3,.8,1,.7,.95,1,.8,.6,.3][j]*(.6+random()*.7)]);}",
+              "  out.push({points:p,color:Math.max(0,Math.min(4,Math.round(1.4+random()*2.2-(A[0][0]>.7?.6:0))))});}}",
+              "return out;"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wind_and_finish",
+        "ops": [
+          {
+            "op": "script",
+            "opacity": 0.6,
+            "palette": [
+              "#2C6670",
+              "#4A7F88",
+              "#5F5C78",
+              "#7A6E88"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const D=(x,y,L,s,w,c)=>{const p=[],b=(random()-.5)*.3;for(let j=0;j<=6;j++){const q=j/6-.5;p.push([x+L*q,y+L*q*s+b*L*(q*q-.25),w*Math.pow(Math.sin(Math.PI*(.06+.88*j/6)),.6)]);}out.push({points:p,color:c});};",
+              "for(let i=0;i<56;i++){const x=random()*.34*W,y=.595+random()*.14,d=(y-.57)/.43;D(x,y,.02+d*.08*(.5+random()),-.05,.0018+d*.006*random(),2+Math.floor(random()*2));}",
+              "for(let i=0;i<26;i++){const g=.02+random()*.36,v=random(),e=(g-.17)/.21,y=.955-.13*Math.exp(-e*e)+.03+v*.09;if(y>.985)continue;",
+              " D(g*W,y,.04+random()*.06,(g-.17)*2.2*Math.exp(-e*e)+.02,.003+random()*.005,random()<.5?2:random()<.6?3:Math.floor(random()*2));}",
+              "return out;"
+            ]
+          },
+          {
+            "op": "script",
+            "opacity": 0.62,
+            "palette": [
+              "#8FA6AF",
+              "#A9BDC2",
+              "#C9D5D4"
+            ],
+            "code": [
+              "const W=canvas.w,out=[];",
+              "const K=[[.165,.797,.05,.034,46],[.2,.682,.035,.024,42],[.31,.634,.03,.014,22]];",
+              "K.forEach(([cx,cy,sx,L0,N],k)=>{for(let i=0;i<N;i++){const u=random()+random()-1,x=(cx+u*sx)*W,y=cy+u*u*L0*.5-random()*L0*.12,L=L0*(.25+random()*.8),a=-.2-random()*.3,c=k?Math.floor(random()*3):Math.floor(random()*1.6),p=[];",
+              " if(i%2===0){const d=L*(.5+random()),r=.0009+random()*random()*.0028,X=x+d,Y=y+Math.sin(a)*d*.8;for(let j=0;j<=6;j++){const t=j/6;p.push([X+r*1.3*(t-.5),Y,r*Math.pow(Math.max(0,Math.sin(Math.PI*t)),.5)]);}out.push({points:p,color:c});continue;}",
+              " const w=.0012+random()*.0022;for(let j=0;j<=5;j++){const t=j/5;p.push([x+L*t,y+Math.sin(a)*L*t+L*.22*t*t,w*(1-t)]);}",
+              " out.push({points:p,color:c});}});",
+              "return out;"
+            ]
+          },
+          {
+            "op": "stroke",
+            "region": "rockA",
+            "dir": "diagonal",
+            "length": "short",
+            "width": "medium",
+            "density": "low",
+            "palette": [
+              "#1F4B57",
+              "#2C6670"
+            ],
+            "opacity": 0.2,
+            "feather": 0.03
+          },
+          {
+            "op": "stroke",
+            "region": "rockB",
+            "dir": "diagonal",
+            "length": "short",
+            "width": "medium",
+            "density": "low",
+            "palette": [
+              "#1F4B57",
+              "#2C6670"
+            ],
+            "opacity": 0.2,
+            "feather": 0.03
+          },
+          {
+            "op": "glaze",
+            "opacity": 0.5,
+            "blend": "multiply",
+            "gradient": {
+              "type": "radial",
+              "cx": 0.56,
+              "cy": 0.45,
+              "rx": 0.98,
+              "ry": 0.8,
+              "stops": [
+                {
+                  "at": 0,
+                  "color": "#1C2536",
+                  "opacity": 0
+                },
+                {
+                  "at": 0.6,
+                  "color": "#1C2536",
+                  "opacity": 0
+                },
+                {
+                  "at": 0.85,
+                  "color": "#1C2536",
+                  "opacity": 0.4
+                },
+                {
+                  "at": 1,
+                  "color": "#141A28",
+                  "opacity": 0.85
+                }
+              ]
+            }
+          },
+          {
+            "op": "noise",
+            "strength": 0.045
+          }
+        ]
+      }
+    ]
+  },
+  "drawnSha256": "38d153e65bc93a36dcc68d8e2769c204a7133b87eb5f14d54c2d012d32062dbc",
+  "models": {
+    "planner": "claude-opus-5-6-workflow",
+    "painter": "claude-opus-5-6-workflow",
+    "critic": "claude-opus-5-6-workflow"
+  },
+  "unmetered": true,
+  "iterations": 6,
+  "paintedOn": "2026-12-29",
+  "gaka": {
+    "version": "0.1.1",
+    "commit": "5efabb091668bd4e35c71cc85d9a3c3dc021e1f4"
+  }
+}
