@@ -34,7 +34,10 @@ jobs:
         with:
           python: "false"
       # Without a Japanese font every letter would be a box. ffmpeg makes the videos.
-      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk ffmpeg
+      # The packages they only recommend are left out: a slow mirror has kept the job from ending.
+      - run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk ffmpeg
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm screens
       - if: always()
