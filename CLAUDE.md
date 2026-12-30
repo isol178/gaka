@@ -40,6 +40,8 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 - 設計の相談や方針決め → `deliberate`。決まった非自明な判断 → `adr`
 - 3ファイル以上の実装に入る前 → `implementation-planning`。新規ファイル → `pattern-anchoring`
 - 原因がすぐ分からない不具合 → `systematic-debugging`。既知の罠は `docs/tips/` に書き足す
+- 文書、コメント、テスト、実装の食い違いを見つけたとき → `canon-adjudication`。片方に合わせて書き換える前に使う
+- 既存の日本語の文章の校正 → `proofread-japanese`
 - サブエージェントに委譲するときはプロンプトに `delegated-task-protocol` を明記する
 
 ## フック（`.claude/settings.json`）
