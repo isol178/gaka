@@ -7,13 +7,15 @@
 | Node.js | 22（`.node-version`） | 22.18 以上。`script` 命令のワーカーを TypeScript のまま起動するため |
 | pnpm | 10.33.2（`packageManager`） | `corepack enable` で自動的に揃う。pnpm 12 は Node 22 同梱の corepack で起動しない（`docs/tips/`） |
 | uv | 最新 | Python 3.13 は uv が取得する（`observer/.python-version`） |
+| ffmpeg | 最新 | なくてもよい。描く過程を動画と GIF に書き出すときと、そのテストだけに使う |
 
 ```bash
-corepack enable
-pnpm bootstrap
+./scripts/setup.sh          # --check を付けると、足りないものを調べるだけ
 ```
 
-`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
+`setup.sh` は上のツールがあるかを調べ、pnpm がなければ `corepack enable` で有効にする。uv と ffmpeg がなければ、Homebrew で入れるかを1つずつ尋ねる。Node.js はバージョン管理ツールの使い方が人によって違うので、入れずに知らせるだけにしている。必要なツールがそろうと `pnpm bootstrap` を実行する。何度実行してもよい。
+
+ツールがそろっていれば、`pnpm bootstrap` だけでもよい。`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
 
 `pnpm fonts` は文字の描画に使う4つのフォント（約16MB）を `packages/renderer/fonts/` に取得する。リポジトリに入れると履歴が重くなるので、git の対象から外している。取得元の版とハッシュ値は `scripts/fetch-fonts.ts` に固定してある。一致しないファイルなら中止する。フォントがないまま文字を描こうとすると、OS のフォントで代用せずにエラーにする。
 

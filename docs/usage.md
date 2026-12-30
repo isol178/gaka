@@ -226,7 +226,7 @@ SVG では文字を輪郭に変える。粒子（`noise`）は入らず、輪郭
 
 ### 描く過程の動画と GIF
 
-描き始めから完成までを、1筆ずつ描き足す動画にできる。動画の作成には [ffmpeg](https://ffmpeg.org/) を使うので、先に入れておく（Mac では `brew install ffmpeg`）。ほかの機能は `ffmpeg` がなくても使える。
+描き始めから完成までを、1筆ずつ描き足す動画にできる。動画の作成には [ffmpeg](https://ffmpeg.org/) を使うので、先に入れておく（`./scripts/setup.sh` が、なければ入れるかを尋ねる。Mac では `brew install ffmpeg` でも入る）。ほかの機能は `ffmpeg` がなくても使える。
 
 ```bash
 pnpm gaka export runs/<時刻> --format mp4

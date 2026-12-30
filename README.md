@@ -8,14 +8,15 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 
 ## クイックスタート
 
-必要なもの: Node.js 22（22.18 以上、`.node-version`）、[uv](https://docs.astral.sh/uv/)、corepack（pnpm は `packageManager` で固定）
+Node.js 22.18 以上を入れてから、次を実行する。
 
 ```bash
-corepack enable
-pnpm bootstrap      # 依存とフォント（約16MB）の取得、git フックの導入
+./scripts/setup.sh  # 足りないツールの確認、依存とフォント（約16MB）の取得、git フックの導入
 pnpm check          # CI と同じ検査一式
 pnpm eval:offline   # モデルを呼ばない評価（決定的・リプレイ）
 ```
+
+`setup.sh` は、[uv](https://docs.astral.sh/uv/)（必須）と `ffmpeg`（動画と GIF の書き出しだけに使う）がなければ、Homebrew で入れるかを1つずつ尋ねる。`--check` を付けると、足りないものを調べるだけで何も変えない。
 
 実モデルで1枚描く（API の料金が発生する）:
 
