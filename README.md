@@ -44,6 +44,7 @@ API キーを使わず、Claude Code のプランの使用量で描くことも�
 | 途中で指示を出す、前の版に戻す | `pnpm gaka note` | [描いている途中の操作](docs/usage.md#描いている途中の操作) |
 | ブラウザから描く、履歴を見る、絵を評価する | `pnpm gaka serve` | [ブラウザの画面](docs/usage.md#ブラウザの画面) |
 | PNG、JPEG、SVG に書き出す | `pnpm gaka export` | [画像の書き出し](docs/usage.md#画像の書き出し) |
+| 描く過程を MP4、GIF に書き出す（`ffmpeg` が必要） | `pnpm gaka export --format mp4` | [描く過程の動画と GIF](docs/usage.md#描く過程の動画と-gif) |
 | 途中の版から新しく描き直す | `pnpm gaka paint --from` | [途中の版からの分岐](docs/usage.md#途中の版からの分岐) |
 
 ## ドキュメント

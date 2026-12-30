@@ -269,6 +269,9 @@ export const APP_STYLE = `${TOKENS}
   .export fieldset { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
   .export fieldset .meta { flex-basis: 100%; margin: 0; }
   .export .field input { width: 8rem; }
+  .making { display: grid; gap: var(--s2); margin-top: var(--s3); }
+  .making p { margin: 0; }
+  .making progress { width: min(480px, 100%); accent-color: var(--accent); }
   .preview img { max-width: min(480px, 100%); }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
   .feedback { display: grid; gap: var(--s3); }

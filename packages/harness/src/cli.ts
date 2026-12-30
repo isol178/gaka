@@ -4,6 +4,8 @@
 //        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
 //        pnpm gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W
 //          | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]
+//        pnpm gaka export <runDir> --format mp4|gif [--version N] [--whole] [--long-side PX]
+//          [--out file]   (how it was painted, as a video; needs ffmpeg)
 //        pnpm gaka note [runDir] "<text>"   (an instruction for the next revision of a running paint)
 //        pnpm gaka note [runDir] --base N ["<text>"]   (paint the next revision from iteration N)
 //        pnpm gaka paint --from runs/<time>/iter-03.json [--note "..."] ...   (branch from a version)
@@ -23,8 +25,14 @@ import {
   exampleFromRun,
   writeExample,
 } from "./examples.ts";
-import { exportImage, loadVersion } from "./export.ts";
-import { exportFileName } from "./export-plan.ts";
+import { exportImage, loadVersion, loadVersionsUpTo } from "./export.ts";
+import {
+  ExportError,
+  exportFileName,
+  isVideo,
+  type VideoFormat,
+  videoSize,
+} from "./export-plan.ts";
 import { loadProfiles } from "./model/profiles.ts";
 import { appendNote, appendRewind, noteInbox } from "./notes.ts";
 import type { ObservationCondition } from "./observe.ts";
@@ -57,6 +65,7 @@ import {
 } from "./run.ts";
 import { newestRun, startWatchServer } from "./serve/server.ts";
 import { type LargeChange, runSession, SessionError, type SessionRecord } from "./session.ts";
+import { hasFfmpeg, NO_FFMPEG, planVideo, writeVideo } from "./video.ts";
 
 /** gaka export's own options. Width and height have no default here, unlike for gaka paint. */
 const EXPORT_OPTIONS = {
@@ -69,6 +78,9 @@ const EXPORT_OPTIONS = {
   json: { type: "boolean" },
   /** For the pages' preview: the long side of the picture, made small after it is drawn. */
   fit: { type: "string" },
+  /** For a video: every version up to this one, and its size. */
+  whole: { type: "boolean" },
+  "long-side": { type: "string" },
 } as const;
 
 const { values, positionals } = parseArgs({
@@ -118,6 +130,54 @@ const { values, positionals } = parseArgs({
     dir: { type: "string" },
   },
 });
+
+/** gaka export --format mp4|gif: how a version was painted, or every version up to it. */
+async function exportVideo(
+  runDir: string,
+  format: VideoFormat,
+  opts: {
+    version: number | undefined;
+    longSide: number | undefined;
+    whole: boolean;
+    out: string | undefined;
+    json: boolean;
+  },
+): Promise<void> {
+  if (!hasFfmpeg()) throw new ExportError(NO_FFMPEG);
+  const { version, painting } = loadVersion(runDir, opts.version);
+  const size = videoSize(painting.canvas, opts.longSide);
+  const versions = opts.whole ? loadVersionsUpTo(runDir, version) : [{ version, painting }];
+  const plan = planVideo(
+    versions.map((v) => v.painting),
+    { given: versions.length > 1 && versions[0]?.version === 0 },
+  );
+  const name = exportFileName(basename(resolve(runDir)), version, size, format, {
+    whole: opts.whole,
+  });
+  const out = opts.out ?? join(runDir, "exports", name);
+  mkdirSync(dirname(out), { recursive: true });
+  // Stopped, it takes ffmpeg and the unfinished file with it.
+  const stop = new AbortController();
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
+  let told = -1;
+  const onFrame = (frame: number, of: number) => {
+    const percent = Math.floor((100 * frame) / of);
+    if (percent === told) return;
+    told = percent;
+    // A line of its own each time for the local pages, which show it; on a terminal, one line.
+    if (opts.json) console.log(JSON.stringify({ percent }));
+    else if (process.stderr.isTTY) process.stderr.write(`\r描いています ${percent}%`);
+  };
+  try {
+    await writeVideo(plan, { format, size, out, signal: stop.signal, onFrame });
+  } catch (err) {
+    if (stop.signal.aborted) throw new ExportError("書き出しを取りやめました");
+    throw err;
+  } finally {
+    if (!opts.json && process.stderr.isTTY) process.stderr.write("\n");
+  }
+  console.log(opts.json ? JSON.stringify({ file: out, name, format }) : out);
+}
 
 if (positionals[0] === "recap") {
   const runDir = positionals[1];
@@ -198,12 +258,34 @@ if (positionals[0] === "export") {
   const runDir = positionals[1];
   if (runDir === undefined) {
     console.error(
-      "usage: gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]",
+      "usage: gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]\n" +
+        "       gaka export <runDir> --format mp4|gif [--version N] [--whole] [--long-side PX] [--out file]",
     );
     process.exit(2);
   }
   const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
   try {
+    if (opts.format !== undefined && isVideo(opts.format)) {
+      const { format } = opts;
+      const images = ["scale", "width", "height", "quality", "transparent", "omit", "fit"] as const;
+      const wrong = images.filter((o) => opts[o] !== undefined);
+      if (wrong.length > 0) {
+        throw new ExportError(
+          `動画と GIF では ${wrong.map((o) => `--${o}`).join("、")} を使えません。大きさは --long-side で指定してください`,
+        );
+      }
+      await exportVideo(runDir, format, {
+        version: num(opts.version),
+        longSide: num(opts["long-side"]),
+        whole: opts.whole === true,
+        out: opts.out,
+        json: opts.json === true,
+      });
+      process.exit(0);
+    }
+    if (opts.whole || opts["long-side"] !== undefined) {
+      throw new ExportError("--whole と --long-side は、動画と GIF だけで使えます");
+    }
     const { version, painting } = loadVersion(runDir, num(opts.version));
     const format = (opts.format ?? "png") as ImageFormat;
     const scale = num(opts.scale);

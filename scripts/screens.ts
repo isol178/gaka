@@ -3,7 +3,15 @@
 // widths in light and dark, and checks what a picture alone does not show: that nothing is wider
 // than the window, that the focus moves to the heading of a new page, and that the keyboard is
 // enough (docs/plans/web-ui-refresh.md, P4). It also follows a run as it is painted (P6). The pictures are to look at; they decide nothing (D9).
-import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -13,6 +21,7 @@ import { type Browser, chromium, type Page } from "playwright";
 import { drawExample, type Example, loadExamples } from "../packages/harness/src/examples.ts";
 import { galleryOrder, galleryPage } from "../packages/harness/src/gallery.ts";
 import {
+  hasFfmpeg,
   type IterationRecord,
   type Progress,
   type SessionRecord,
@@ -341,6 +350,16 @@ const SCREENS: Screen[] = [
     title: "アトリエ（書き出し）",
     path: `${runPath(BRANCHED)}/export`,
     ready: ".export img",
+  },
+  {
+    name: "atelier-export-video",
+    title: "アトリエ（動画の書き出し）",
+    path: `${runPath(FINISHED)}/export`,
+    ready: ".export",
+    prepare: async (page) => {
+      await page.locator(".export").getByLabel("MP4").check();
+      await page.getByText("できあがる動画").or(page.getByText("brew install")).waitFor();
+    },
   },
   {
     name: "atelier-blind",
@@ -813,6 +832,35 @@ async function checkExport(browser: Browser, url: string): Promise<void> {
   await close();
 }
 
+/** A video is made on the page: how far it is, stopping it, and the file that is saved (P8). */
+async function checkVideo(browser: Browser, url: string): Promise<void> {
+  // A computer without ffmpeg can take the pictures all the same; CI installs it.
+  if (!hasFfmpeg() && process.env.CI === undefined) {
+    console.log("ffmpeg がないので、動画の書き出しは確かめません");
+    return;
+  }
+  const screen = SCREENS.find((s) => s.name === "atelier-export-video") as Screen;
+  const { page, close } = await open(browser, url, screen, 390, "light");
+  await page.getByLabel("最初の版からここまで").check();
+  const make = page.locator(".export").getByRole("button", { name: "書き出す" });
+  await make.click();
+  const cancel = page.getByRole("button", { name: "取り消す" });
+  expect(await cancel.evaluate((e) => e === document.activeElement), "取り消す has no focus");
+  await page.locator(".making progress[value]").waitFor();
+  await cancel.click();
+  await make.waitFor();
+  expect((await page.locator(".making").count()) === 0, "a stopped video is still being made");
+  const saved = page.waitForEvent("download");
+  await make.click();
+  const file = await saved;
+  const name = file.suggestedFilename();
+  expect(/-v3-whole-\d+x\d+\.mp4$/.test(name), `the video is saved as ${name}`);
+  const bytes = statSync(await file.path()).size;
+  expect(bytes > 10_000 && bytes < 2_000_000, `the video has ${bytes} bytes`);
+  await page.getByRole("link", { name: "もう一度保存する" }).waitFor();
+  await close();
+}
+
 /** How long a history of many runs takes until its first picture shows, on a server just started. */
 async function timeHistory(browser: Browser, root: string, count: number): Promise<string> {
   const runsDir = join(root, "many");
@@ -1017,6 +1065,7 @@ try {
   for (const [name, check] of [
     ["phone", checkPhone],
     ["export", checkExport],
+    ["video", checkVideo],
   ] as const)
     await check(browser, server.url).catch((err: unknown) =>
       problems.push(`${name}: ${String(err).split("\n")[0]}`),
@@ -1035,7 +1084,7 @@ try {
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
       ...[time, live].filter((line) => line !== ""),
       found.length === 0
-        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、書き出しの縮小表示に問題はありません。`
+        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、書き出しの縮小表示、動画の書き出しに問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );

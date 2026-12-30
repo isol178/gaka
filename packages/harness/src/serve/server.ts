@@ -14,12 +14,13 @@ import { appendUiFeedback, MAX_FEEDBACK_CHARS } from "../feedback.ts";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
-import { exportInfo, runExport } from "./export-route.ts";
+import { type ExportFile, exportInfo, runExport } from "./export-route.ts";
 import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./feedback-route.ts";
 import { imageSize, type KeptFile, KeptFiles } from "./kept-files.ts";
 import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
 import { findRun, isAbandoned, RUN_FILE, Runs, runTime } from "./runs.ts";
 import { APP_STYLE } from "./style.ts";
+import { type VideoNews, Videos, videoInfo } from "./video-route.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -149,6 +150,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
     : undefined;
   const kept = new KeptFiles(opts.cacheDir);
+  const videos = new Videos();
   const runs = new Runs(opts.runsDir, kept);
   const examplesDir = opts.examplesDir ?? EXAMPLES_DIR;
   const readExamples = exampleReader(examplesDir);
@@ -190,6 +192,14 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
         if (res.headersSent) res.destroy();
         else send(500, "text/plain", "internal error");
       });
+    };
+    const sendDownload = (file: ExportFile) => {
+      res.writeHead(200, {
+        "content-type": file.type,
+        "cache-control": "no-store",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      });
+      res.end(file.data);
     };
     const sendFile = (file: string) => {
       if (!existsSync(file)) return send(404, "text/plain", "not found");
@@ -372,7 +382,9 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       });
     }
     const exportRoute =
-      /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview)$/.exec(path);
+      /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview|video|video-info)$/.exec(
+        path,
+      );
     if (exportRoute !== null) {
       const [, name = "", number = "", what] = exportRoute;
       const dir = findRun(opts.runsDir, segment(name));
@@ -386,29 +398,45 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
           return json(404, { error: message(err) });
         }
       }
-      const preview = what === "preview";
+      if (what === "video-info") {
+        try {
+          return json(200, videoInfo(dir, Number(number)));
+        } catch (err) {
+          return json(404, { error: message(err) });
+        }
+      }
       // A page that moved on (another version, other settings) closes the request: stop drawing.
       const stop = new AbortController();
       res.on("close", () => {
         if (!res.writableEnded) stop.abort();
       });
+      if (what === "video") {
+        res.writeHead(200, {
+          "content-type": "application/x-ndjson; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        const tell = (news: VideoNews) => {
+          if (!res.destroyed) res.write(`${JSON.stringify(news)}\n`);
+        };
+        return later(
+          videos.make(dir, Number(number), query, tell, stop.signal).then(() => res.end()),
+        );
+      }
+      const preview = what === "preview";
       runExport(dir, Number(number), query, preview, stop.signal)
         .then((file) => {
-          res.writeHead(200, {
-            "content-type": file.type,
-            "cache-control": "no-store",
-            ...(preview
-              ? {}
-              : {
-                  "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
-                }),
-          });
-          res.end(file.data);
+          if (preview) return send(200, file.type, file.data);
+          sendDownload(file);
         })
         .catch((err: unknown) => {
           if (!res.headersSent && !stop.signal.aborted) json(400, { error: message(err) });
         });
       return;
+    }
+    if (path.startsWith("/api/videos/")) {
+      const file = videos.file(segment(path.slice("/api/videos/".length)));
+      if (file === undefined) return json(404, { error: "動画が見つかりません" });
+      return sendDownload(file);
     }
     if (path.startsWith("/api/runs/")) {
       const name = segment(path.slice("/api/runs/".length));
@@ -466,6 +494,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       kept.close();
       await Promise.all([
         paints?.close(),
+        videos.close(),
         new Promise<void>((resolve) => server.close(() => resolve())),
       ]);
     },

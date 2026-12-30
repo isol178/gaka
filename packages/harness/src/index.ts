@@ -34,3 +34,4 @@ export * from "./style.ts";
 export * from "./usage.ts";
 export * from "./version.ts";
 export * from "./version-read.ts";
+export * from "./video.ts";
