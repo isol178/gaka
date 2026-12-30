@@ -90,18 +90,18 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
 末尾が `-workflow` のプロファイルは、API を呼ばずに依頼をファイルに書き出し、応答が置かれるのを待つ。応答は、Claude Code の workflow（`.claude/workflows/gaka-paint.js`）が、依頼1件につき1つのサブエージェントに書かせる。検証、再試行、描画、比較は、ほかのプロファイルと同じくハーネスが行う。料金の代わりに、Claude Code のプランの使用量を使う。
 
 1. Claude Code の `/config` で Dynamic workflows を有効にする
-2. 端末で描き始める。Planner は、省くと Painter と同じプロファイルになる
+2. ターミナルで描き始める。Planner は、省くと Painter と同じプロファイルになる
 
    ```sh
    pnpm gaka paint --auto --iterations 3 --brief "..." \
      --painter claude-haiku-5-5-workflow --critic claude-haiku-5-5-workflow
    ```
 
-   役ごとに別のモデルにできる。例えば `--planner claude-haiku-5-5-workflow --painter claude-opus-5-6-workflow` とすると、Painter だけを Opus 5.6 が受け持つ
+   役割ごとに別のモデルにできる。例えば `--planner claude-haiku-5-5-workflow --painter claude-opus-5-6-workflow` とすると、Painter だけを Opus 5.6 が受け持つ
 
-3. 端末に出た `/gaka-paint <mailbox フォルダ>` を、同じリポジトリで開いた Claude Code で実行する
+3. ターミナルに出た `/gaka-paint <mailbox フォルダ>` を、同じリポジトリで開いた Claude Code で実行する
 
-`pnpm gaka serve` の「描き始める」画面からも始められる。すべての役で末尾が `-workflow` のモデルを選ぶと、予算の上限なしで始まり、同じコマンドがアトリエに出る。
+`pnpm gaka serve` の「描き始める」画面からも始められる。すべての役割で末尾が `-workflow` のモデルを選ぶと、予算の上限なしで始まり、同じコマンドがアトリエに出る。
 
 - トークン数を受け取れないので、使用量と費用は「記録なし」になる。`--budget-usd` は使えず、終わりは `--iterations` で決める
 - サブエージェントには Claude Code 側の指示と `CLAUDE.md` も渡るので、API で描いた絵と同じ条件にはならない。モデルの比較には使わない

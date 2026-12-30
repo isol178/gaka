@@ -41,11 +41,11 @@
 
 - **Olaf Zimmermann, "How to create ADRs — and how not to" (2023)**
   - 関連: "How to review ADRs — and how not to"
-  - メタファー、パターン、アンチパターン、チェックリスト。本スキルの `antipatterns.md` の元ネタ。
+  - メタファー、パターン、アンチパターン、チェックリスト。本スキルの `antipatterns.md` の出典。
 
 - **AWS Architecture Blog, "Master architecture decision records (ADRs): Best practices for effective decision-making" (2025)**
   - URL: https://aws.amazon.com/blogs/architecture/master-architecture-decision-records-adrs-best-practices-for-effective-decision-making/
-  - 200+ ADR の実装経験から: readout meeting style、cross-functional だが lean な参加者、centralize storage、insist on highest standards。
+  - 200+ ADR の実装経験から: readout meeting style、cross-functional だが少人数の参加者、centralize storage、insist on highest standards。
 
 ---
 

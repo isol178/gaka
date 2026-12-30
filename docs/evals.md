@@ -19,7 +19,7 @@ pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライ�
 
 - `results.jsonl`: 1ケース（ライブでは1回の実行）につき1行
 - `summary.json`: 合否の集計と、ライブ評価のセルごとの平均
-- `cassettes/<suite>/<case>/<変種>.json`: ライブ評価で各役が返した応答（リプレイ用カセット）
+- `cassettes/<suite>/<case>/<変種>.json`: ライブ評価で各役割が返した応答（リプレイ用カセット）
 - `sessions/<suite>/<case>/<変種>/`: ライブ評価の各版の絵と `session.json`
 - `report.md`: 人が読むための表。CI ではジョブサマリーに貼られる
 
@@ -32,7 +32,7 @@ pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライ�
 | `schema` | deterministic | ディレクトリ内の DSL がすべて有効（または無効）か |
 | `render-determinism` | deterministic | 同じ DSL を2回描いてピクセルが一致するか |
 | `metrics` | deterministic | 観察指標（明度・彩度・エッジ密度など）が範囲内か |
-| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`budgetUsd` で予算での停止（単価のある `scripted-priced` を役に指定する）、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`maxLayers` と `maxOps` で絵の大きさの上限を付けられる。`expect.changedLayersLast` で最後の反復で描き直したレイヤーを、`expect.finalLayers` で完成した絵のレイヤーの並びを、`expect.painterImagesLast` で描き手に見せた画像を検査できる。`compare` で前の版との比較を有効にし（Critic の応答に、描き直し1回につき2件を足す）、`expect.comparisonLast` で結果を検査できる |
+| `replay-session` | replay | カセットでループを回し、状態・反復回数・再試行・最終スコア・画像トークン・見せた画像を検査。`targetScore` で目標点での停止、`budgetUsd` で予算での停止（単価のある `scripted-priced` を役割に指定する）、`from`（と `note`）で途中の版からの分岐、`notes` で途中で入った指示、`style` で画風メモ、`planReviews`（と `expect.planRounds`）で計画の承認も試せる。`maxLayers` と `maxOps` で絵の大きさの上限を付けられる。`expect.changedLayersLast` で最後の反復で描き直したレイヤーを、`expect.finalLayers` で完成した絵のレイヤーの並びを、`expect.painterImagesLast` で描き手に見せた画像を検査できる。`compare` で前の版との比較を有効にし（Critic の応答に、描き直し1回につき2件を足す）、`expect.comparisonLast` で結果を検査できる |
 | `live-session` | live | 描き手と批評役の組 × 観察条件 × 繰り返しの行列を回す |
 | `critic-probe` | live | 構図の問題を入れた絵（または問題のない絵）を実モデルの Critic に1回見せ、`problem` に挙げた観点の指摘が出るかを記録する。絵は描かない |
 
@@ -52,7 +52,7 @@ pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライ�
 
 ### 実モデルの応答をカセットにする
 
-`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りは `stopReason`、呼び出しの失敗は `error` として残るので、リプレイでも同じところで止まる。
+`pnpm gaka paint` は `runs/<時刻>/cassette.json` に、ライブ評価は結果フォルダの `cassettes/` に、各役割の応答とトークン数をそのまま残す。追加の料金はかからない。拒否や出力上限での打ち切りは `stopReason`、呼び出しの失敗は `error` として残るので、リプレイでも同じところで止まる。
 
 面白い挙動（再試行、拒否、計画どおりでないレイヤーなど）が出た実行は、カセットを `evals/cassettes/` にコピーし、`description` を書き直して `replay.json` にケースを足すと CI で守れるようになる。`gaka paint` は標準で前の版との比較をするので、`--no-compare` を付けずに描いた実行のケースには `"compare": true` を付ける。付けないと、比較の応答が次の講評として読まれて止まる。
 
@@ -63,7 +63,7 @@ pnpm eval:live --suite evals/suites/live-haiku.json --max-cost-usd 2  # ライ�
 | スイート | 中身 |
 |---|---|
 | `live-mvp` | コンセプトの MVP 比較。大小のモデルの組み合わせ（Opus / Haiku / Gemini）× 観察条件 A/B/C |
-| `live-haiku` | 安価なベンチマーク。全役を Claude Haiku 5.5 にし、Planner あり・なし × 観察条件 A/B/C を各3回。採点役は `live-mvp` と比べられるよう Claude Opus 5.5 のまま。1回まるごとで約 1 ドル（`config/models` の単価からの見積もり） |
+| `live-haiku` | 安価なベンチマーク。全役割を Claude Haiku 5.5 にし、Planner あり・なし × 観察条件 A/B/C を各3回。採点役は `live-mvp` と比べられるよう Claude Opus 5.5 のまま。1回まるごとで約 1 ドル（`config/models` の単価からの見積もり） |
 | `live-composition-probes` | `evals/probes/` の13枚を Critic に3回ずつ見せる。灯台と舟の絵に4種類の問題を1つずつ入れた8枚、元の2枚、意図して対称・余白・平面にした3枚 |
 | `live-composition-effect` | 4つのお題を、構図の講評なし、構図の講評あり、さらに Planner の要件ありの3通りで描く。人が一対比較する |
 
