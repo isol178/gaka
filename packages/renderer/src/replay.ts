@@ -99,6 +99,23 @@ export class BrushReplay {
     if (same < begun) this.restart(same);
   }
 
+  /**
+   * Goes to where the first `count` replayed ops are on the canvas, all at once. Forward it paints
+   * only what is missing; back it has to begin again. At the last one everything above them is there
+   * too, so the picture is whole.
+   */
+  seek(count: number): void {
+    let to = 0;
+    for (let left = count; to < this.end; to++) {
+      if (this.units[to]?.replayed && left-- <= 0) break;
+    }
+    if (this.pen !== undefined || to < this.painted) this.restart(to);
+    else {
+      this.paint(this.painted, to);
+      this.painted = to;
+    }
+  }
+
   /** Paints the next frame. Returns what it painted, or undefined when nothing is left. */
   next(): Stroke | undefined {
     const unit = this.units[this.painted];

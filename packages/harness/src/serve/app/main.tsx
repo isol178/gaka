@@ -40,6 +40,7 @@ import {
   usd,
   versionsOf,
 } from "./model.ts";
+import { Picture } from "./picture.tsx";
 import { ask, BUSY_MS, type Connection, followConnection, IDLE_MS, poll } from "./poll.ts";
 import {
   Badge,
@@ -68,13 +69,15 @@ type Route =
   | { page: "atelier"; run: string; exporting: boolean }
   | { page: "compare"; runs: [string, string] }
   | { page: "examples" }
+  | { page: "example"; id: string }
   | { page: "start"; example?: string; from?: { run: string; iteration: number } };
 
 function routeOf(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   if (parts[0] === "runs" && parts[1])
     return { page: "atelier", run: parts[1], exporting: parts[2] === "export" };
-  if (parts[0] === "examples") return { page: "examples" };
+  if (parts[0] === "examples")
+    return parts[1] ? { page: "example", id: parts[1] } : { page: "examples" };
   if (parts[0] === "start") {
     if (parts[1] === "example" && parts[2]) return { page: "start", example: parts[2] };
     const iteration = Number(parts[3]);
@@ -144,7 +147,7 @@ function ConnectionLine() {
 const NAV: { href: string; name: string; pages: Route["page"][] }[] = [
   { href: "#/", name: "履歴", pages: ["history", "atelier", "compare"] },
   { href: "#/start", name: "描き始める", pages: ["start"] },
-  { href: "#/examples", name: "作例", pages: ["examples"] },
+  { href: "#/examples", name: "作例", pages: ["examples", "example"] },
 ];
 
 function App() {
@@ -179,6 +182,7 @@ function App() {
         {route.page === "compare" && <Compare runs={route.runs} />}
         {route.page === "history" && <History />}
         {route.page === "examples" && <Examples />}
+        {route.page === "example" && <ExampleDetail key={route.id} id={route.id} />}
         {route.page === "start" && (
           <Start
             key={`${route.example ?? ""}/${route.from?.run ?? ""}/${route.from?.iteration ?? ""}`}
@@ -366,12 +370,7 @@ function CompareColumn({ name }: { name: string }) {
         <a href={runHref(name)}>{s.brief ?? name}</a>
       </h2>
       {s.image !== null && (
-        <img
-          class="large"
-          src={fileUrl(name, s.image)}
-          alt={`${s.brief ?? name} の絵`}
-          {...(s.imageSize ?? {})}
-        />
+        <Picture src={fileUrl(name, s.image)} alt={`${s.brief ?? name} の絵`} size={s.imageSize} />
       )}
       <p class="meta">
         {stateLabel(s.state)}・点数 {s.finalScore ?? "記録なし"}・反復 {s.iterations ?? "記録なし"}
@@ -437,6 +436,10 @@ function useOrigin(detail: RunDetail | undefined, parentName: string | null) {
   return parent === null ? undefined : origin === undefined ? null : origin;
 }
 
+/** The painting of a version, with every line of its scripts. */
+const paintingOf = async (run: string, file: string): Promise<Painting> =>
+  (await getJson<IterationRecord>(fileUrl(run, file))).painting;
+
 function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const { value: detail, error } = usePolled<RunDetail>(
     `/api/runs/${encodeURIComponent(run)}`,
@@ -486,6 +489,13 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
         : s.image !== null
           ? fileUrl(run, s.image)
           : undefined;
+  // A version that is finished can be painted once more; the one being painted still changes.
+  const still =
+    shown !== undefined
+      ? `${iterFile(shown)}.json`
+      : s.running
+        ? undefined
+        : s.image?.replace(/\.png$/, ".json");
   const maxIterations = progress?.maxIterations;
   return (
     <section class="atelier" aria-labelledby="atelier-title">
@@ -509,7 +519,14 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
       {blind && <p class="meta">比べ終わるまで、絵と版の一覧、講評、点数は隠しています。</p>}
       <figure class="picture" hidden={blind}>
         {picture !== undefined ? (
-          <img src={picture} alt={shown !== undefined ? `反復 ${shown} の絵` : "最新の絵"} />
+          <Picture
+            key={still ?? "latest"}
+            src={picture}
+            alt={
+              shown !== undefined ? `反復 ${shown} の絵` : s.running ? "最新の絵" : "完成とした絵"
+            }
+            {...(still !== undefined ? { painting: () => paintingOf(run, still) } : {})}
+          />
         ) : (
           <p>まだ絵がありません</p>
         )}
@@ -1148,7 +1165,7 @@ function BlindCompare(props: {
     if (ok) setChosen(picked);
   };
   const image = (v: number, side: string) => (
-    <img src={fileUrl(props.run, `${iterFile(v)}.png`)} alt={`${side}の版`} />
+    <Picture src={fileUrl(props.run, `${iterFile(v)}.png`)} alt={`${side}の版`} />
   );
   return (
     <div class="blind">
@@ -1221,13 +1238,40 @@ function UiFeedbackForm() {
 
 type ExampleCard = Omit<Example, "painting">;
 
-/** Worked examples of briefs, each a real run, with what it cost. Choosing one only fills in the start screen. */
+interface ExampleList {
+  examples: ExampleCard[];
+  errors: { file: string; error: string }[];
+}
+
+const exampleHref = (id: string) => `#/examples/${encodeURIComponent(id)}`;
+const exampleUrl = (id: string, what: string) => `/api/examples/${encodeURIComponent(id)}/${what}`;
+
+/** What an example is and what it cost, on the list and on its own page. */
+function ExampleFacts({ example: e }: { example: ExampleCard }) {
+  return (
+    <>
+      <p class="meta">
+        {EXAMPLE_CATEGORIES[e.category]}・{e.canvas.width}×{e.canvas.height}・反復 {e.iterations}{" "}
+        回・
+        {e.unmetered
+          ? "費用は記録なし（Claude Code のプラン内で描いた）"
+          : `費用の目安 ${usd(e.costUsd)}`}
+      </p>
+      <p>{e.brief}</p>
+      <p class="meta">
+        {e.models.planner !== undefined ? `Planner ${e.models.planner}・` : ""}Painter{" "}
+        {e.models.painter}・Critic {e.models.critic}
+      </p>
+      <p class="meta">
+        Gaka {versionLabel(e.gaka)}・{e.paintedOn}
+      </p>
+    </>
+  );
+}
+
+/** Worked examples of briefs, each a real run. */
 function Examples() {
-  const { value, error } = usePolled<{
-    examples: ExampleCard[];
-    errors: { file: string; error: string }[];
-  }>("/api/examples", once);
-  const [chosen, setChosen] = useState<ExampleCard | undefined>(undefined);
+  const { value, error } = usePolled<ExampleList>("/api/examples", once);
   useEffect(() => {
     document.title = "お題の作例 - Gaka";
   }, []);
@@ -1238,7 +1282,7 @@ function Examples() {
     <section aria-labelledby="examples-title">
       <Title id="examples-title">お題の作例</Title>
       <p class="meta">
-        どれも実際に描いた絵です。費用は記録した単価からの目安で、同じお題でも毎回変わります。
+        どれも実際に描いた絵です。費用は記録した単価からの目安で、同じお題でも毎回変わります。絵を選ぶと、拡大や描く様子の再生ができます。
       </p>
       {value.errors.map((e) => (
         <p class="warn" key={e.file}>
@@ -1252,41 +1296,67 @@ function Examples() {
           {value.examples.map((e) => (
             <li key={e.id}>
               <article class="panel">
-                <img
-                  loading="lazy"
-                  src={`/api/examples/${encodeURIComponent(e.id)}/image?size=${CARD}`}
-                  alt={`${e.title} の作例`}
-                  width={e.canvas.width}
-                  height={e.canvas.height}
-                />
-                <h2>{e.title}</h2>
-                <p class="meta">
-                  {EXAMPLE_CATEGORIES[e.category]}・{e.canvas.width}×{e.canvas.height}・反復{" "}
-                  {e.iterations} 回・
-                  {e.unmetered
-                    ? "費用は記録なし（Claude Code のプラン内で描いた）"
-                    : `費用の目安 ${usd(e.costUsd)}`}
-                </p>
-                <p>{e.brief}</p>
-                <p class="meta">
-                  {e.models.planner !== undefined ? `Planner ${e.models.planner}・` : ""}Painter{" "}
-                  {e.models.painter}・Critic {e.models.critic}
-                </p>
-                <p class="meta">
-                  Gaka {versionLabel(e.gaka)}・{e.paintedOn}
-                </p>
+                <a href={exampleHref(e.id)}>
+                  <img
+                    loading="lazy"
+                    src={`${exampleUrl(e.id, "image")}?size=${CARD}`}
+                    alt=""
+                    width={e.canvas.width}
+                    height={e.canvas.height}
+                  />
+                  <h2>{e.title}</h2>
+                </a>
+                <ExampleFacts example={e} />
                 <p class="buttons">
                   <ButtonLink href={`#/start/example/${encodeURIComponent(e.id)}`}>
                     このお題で描き始める
                   </ButtonLink>
-                  <Button onClick={() => setChosen(e)}>ターミナル用のコマンドを見る</Button>
                 </p>
               </article>
             </li>
           ))}
         </ul>
       )}
-      {chosen !== undefined && <ExampleStart key={chosen.id} example={chosen} />}
+    </section>
+  );
+}
+
+/** One example, large: to look at closely, to see painted, and to start from. */
+function ExampleDetail({ id }: { id: string }) {
+  const { value, error } = usePolled<ExampleList>("/api/examples", once);
+  const example = value?.examples.find((e) => e.id === id);
+  useEffect(() => {
+    document.title = `${example?.title ?? "お題の作例"} - Gaka`;
+  }, [example?.title]);
+  if (value === undefined) {
+    return error === undefined ? <Loading /> : <Failed>作例を読み込めません（{error}）</Failed>;
+  }
+  if (example === undefined) return <Failed>この作例は見つかりません</Failed>;
+  return (
+    <section class="example" aria-labelledby="example-title">
+      <figure class="picture">
+        <Picture
+          src={exampleUrl(id, "image")}
+          preview={`${exampleUrl(id, "image")}?size=${CARD}`}
+          alt={`「${example.title}」の絵`}
+          size={{ width: example.canvas.width, height: example.canvas.height }}
+          painting={() => getJson<Painting>(exampleUrl(id, "painting"))}
+        />
+      </figure>
+      <div>
+        <Title id="example-title">{example.title}</Title>
+        <ExampleFacts example={example} />
+        <p class="buttons">
+          <ButtonLink kind="main" href={`#/start/example/${encodeURIComponent(id)}`}>
+            このお題で描き始める
+          </ButtonLink>
+          <ButtonLink href="#/examples">作例の一覧へ</ButtonLink>
+        </p>
+        <details class="panel">
+          <summary>ターミナル用のコマンドを見る</summary>
+          <ExampleStart example={example} />
+        </details>
+      </div>
     </section>
   );
 }

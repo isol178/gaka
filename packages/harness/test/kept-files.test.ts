@@ -210,13 +210,16 @@ describe("pictures of the worked examples", () => {
     expect(isWebp(await bytes(a))).toBe(true);
     expect(await bytes(b)).toBeTruthy();
     const tag = a.headers.get("etag");
-    expect(s.kept()).toHaveLength(1);
-    const made = statSync(join(cacheDir, "images", s.kept()[0] ?? "")).mtimeMs;
+    // The picture, and the painting with its lines that every size of it is drawn from.
+    const pictures = () => s.kept().filter((f) => f.endsWith(".webp"));
+    expect(pictures()).toHaveLength(1);
+    expect(s.kept()).toHaveLength(2);
+    const made = statSync(join(cacheDir, "images", pictures()[0] ?? "")).mtimeMs;
 
     const other = await serve(tempDir(), { examplesDir, cacheDir });
     const same = await other.get(path);
     expect(same.headers.get("etag")).toBe(tag);
-    expect(statSync(join(cacheDir, "images", s.kept()[0] ?? "")).mtimeMs).toBe(made);
+    expect(statSync(join(cacheDir, "images", pictures()[0] ?? "")).mtimeMs).toBe(made);
 
     writeExample(example("lake", "#993333"), examplesDir);
     const changed = await s.get(path, tag);
@@ -237,10 +240,24 @@ describe("pictures of the worked examples", () => {
     );
     const drawnSha256 = createHash("sha256").update(JSON.stringify(lines)).digest("hex");
     writeExample({ ...e, drawnSha256 }, examplesDir);
-    const s = await serve(tempDir(), { examplesDir });
+    const cacheDir = tempDir();
+    const s = await serve(tempDir(), { examplesDir, cacheDir });
     const whole = await bytes(await s.get("/api/examples/rain/image"));
     const { png } = renderPainting(await drawExample({ ...e, drawnSha256 }));
     expect(whole.equals(png)).toBe(true);
+    // The lines were kept with the picture, so a page that replays it need not wait for them again.
+    const kept = () => s.kept().filter((f) => f.endsWith(".json"));
+    expect(kept()).toHaveLength(1);
+    const replayed = async () => {
+      const res = await s.get("/api/examples/rain/painting");
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual(drawn.value);
+    };
+    await replayed();
+    // Also when nobody has looked at the picture yet.
+    rmSync(join(cacheDir, "images", kept()[0] ?? ""));
+    await replayed();
+    expect((await s.get("/api/examples/none/painting")).status).toBe(404);
   });
 
   it("are drawn again when the renderer changes", () => {

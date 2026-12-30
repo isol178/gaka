@@ -26,6 +26,8 @@ const CHILDREN = 3;
  * pictures meanwhile, so one child always stays free for these.
  */
 const EXAMPLES = 2;
+/** The jobs that run the scripts of a worked example. */
+const isExample = (job: KeptJob) => job.kind === "example" || job.kind === "painting";
 /** How long a child waits for another job before it ends and gives its memory back. */
 const IDLE_MS = 30_000;
 
@@ -116,8 +118,21 @@ export class KeptFiles {
   example(file: string, hash: string, size: ImageSize | undefined): KeptFile {
     const renderer = rendererHash();
     const tag = sha256("example", hash, renderer, String(size));
-    const work: Work = { kind: "example", file, hash, ...(size !== undefined ? { size } : {}) };
+    const lines = this.path("images", sha256("painting", hash), "json");
+    const work: Work = {
+      kind: "example",
+      file,
+      hash,
+      lines,
+      ...(size !== undefined ? { size } : {}),
+    };
     return this.kept(tag, size === undefined ? "png" : "webp", renderer, work);
+  }
+
+  /** The painting of a worked example with the lines of its scripts, which its file leaves out. */
+  examplePainting(file: string, hash: string): KeptFile {
+    const tag = sha256("painting", hash);
+    return this.kept(tag, "json", "", { kind: "painting", file, hash });
   }
 
   /**
@@ -138,8 +153,13 @@ export class KeptFiles {
     for (const w of this.waiting.splice(0)) w.stop(new Error("the server is closing"));
   }
 
+  private path(folder: "runs" | "images", tag: string, ext: string): string {
+    return join(this.dir, folder, `${tag}.${ext}`);
+  }
+
   private kept(tag: string, ext: "png" | "webp" | "json", renderer: string, work: Work): KeptFile {
-    const out = join(this.dir, ext === "json" ? "runs" : "images", `${tag}.${ext}`);
+    const folder = work.kind === "head" || work.kind === "record" ? "runs" : "images";
+    const out = this.path(folder, tag, ext);
     const data = async (gone?: AbortSignal) => {
       if (!existsSync(out)) {
         const making =
@@ -209,7 +229,7 @@ export class KeptFiles {
   private hasRoom(job: KeptJob): boolean {
     const busy = [...this.children].flatMap((c) => c.job ?? []);
     if (busy.length >= CHILDREN) return false;
-    return job.kind !== "example" || busy.filter((j) => j.kind === "example").length < EXAMPLES;
+    return !isExample(job) || busy.filter(isExample).length < EXAMPLES;
   }
 
   /** A child for a job that has this renderer loaded ("" for any), once there is room for it. */
@@ -260,7 +280,9 @@ export class KeptFiles {
     // Small pictures first: they are quick, and a list of them is on a page someone looks at.
     const next =
       this.waiting.find((w) => w.job.kind === "shrink") ??
-      this.waiting.find((w) => w.job.kind !== "example") ??
+      this.waiting.find((w) => !isExample(w.job)) ??
+      // Someone has pressed the button to replay it.
+      this.waiting.find((w) => w.job.kind === "painting" && this.hasRoom(w.job)) ??
       this.waiting.find((w) => this.hasRoom(w.job));
     if (next === undefined) return;
     this.waiting.splice(this.waiting.indexOf(next), 1);

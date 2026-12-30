@@ -127,7 +127,27 @@ export const APP_STYLE = `${TOKENS}
   .no-image { display: grid; place-items: center; width: 120px; height: 90px; background: var(--paper);
     font-size: var(--t1); }
   .side-by-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
-  img.large, .picture img { box-shadow: var(--shadow); }
+  .picture-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); justify-items: start; }
+  .picture-box > canvas, .enlarge { box-shadow: var(--shadow); }
+  .picture-box > canvas { display: block; max-width: 100%; height: auto; }
+  .enlarge { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
+  .enlarge img { display: block; background-size: cover; }
+  .player { display: grid; grid-template-columns: auto auto minmax(6rem, 1fr) auto; width: 100%;
+    gap: var(--s2) var(--s4); align-items: center; }
+  .player .speed { display: flex; gap: var(--s2); align-items: center; font-size: var(--t1); }
+  .player select { min-height: 2.5rem; padding: 0 var(--s2); background: var(--surface);
+    border: 1px solid var(--edge); border-radius: var(--radius); }
+  .player input { width: 100%; min-height: 2.5rem; accent-color: var(--accent); }
+  .player .meta { font-variant-numeric: tabular-nums; }
+  .enlarged { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0;
+    padding: 0; border: 0; color: var(--ink); background: var(--paper); }
+  .enlarged[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .enlarged::backdrop { background: var(--paper); }
+  .enlarged .buttons { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+  .stage { display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: grab;
+    user-select: none; -webkit-user-select: none; }
+  .stage:active { cursor: grabbing; }
+  .enlarged .stage img { max-width: none; border: 0; }
 
   .atelier { display: grid; gap: var(--s4) var(--s5); align-items: start;
     grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
@@ -193,10 +213,16 @@ export const APP_STYLE = `${TOKENS}
     grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); }
   .examples article { display: grid; gap: var(--s1); height: 100%; align-content: start; }
   .examples img { width: 100%; display: block; }
+  .examples article > a { color: var(--ink); text-decoration: none; }
+  .examples article > a:hover h2 { text-decoration: underline; }
   .examples h2 { margin: var(--s2) 0 0; }
   .examples p { margin: 0; }
   .examples .buttons { margin-top: var(--s2); }
-  .example-start { margin-top: var(--s5); display: grid; gap: var(--s3); max-width: 48rem; }
+  .example { display: grid; gap: var(--s5); align-items: start;
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
+  .example > .picture { grid-area: auto; }
+  .example > div > .buttons { margin: var(--s4) 0; }
+  .example-start { display: grid; gap: var(--s3); }
   .example-start pre { margin: 0; background: var(--surface); border: 1px solid var(--line);
     border-radius: var(--radius); padding: var(--s3); white-space: pre-wrap; word-break: break-all; }
 
@@ -211,7 +237,9 @@ export const APP_STYLE = `${TOKENS}
   @media (max-width: 900px) {
     .atelier { grid-template-columns: minmax(0, 1fr);
       grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
-    .side-by-side { grid-template-columns: minmax(0, 1fr); }
+    .side-by-side, .example { grid-template-columns: minmax(0, 1fr); }
+    .player { grid-template-columns: auto minmax(0, 1fr); }
+    .player input { grid-column: 1 / -1; }
     .blind .side-by-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
     .ui-feedback { margin-left: 0; }
   }`;
