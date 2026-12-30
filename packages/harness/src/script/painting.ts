@@ -1,7 +1,7 @@
 // Script ops as part of a painting: running them, and keeping their lines away from the models.
 import type { Layer, Op, Painting, ScriptOp } from "@gaka/dsl";
 import { deriveSeed } from "@gaka/renderer";
-import { runScript } from "./run.ts";
+import { runScript, type ScriptResult } from "./run.ts";
 
 const mapOps = (layer: Layer, change: (op: Op) => Op): Layer => ({
   ...layer,
@@ -45,23 +45,36 @@ export const previewOp = (op: unknown): unknown =>
   (op as { op?: unknown } | null)?.op === "script" ? { ...(op as object), drawn: NOTHING } : op;
 
 /**
- * Runs the scripts that have no lines yet, one after the other: those of layers a revision left
- * alone keep theirs. Each has the seed of its place in the painting, like the strokes of any op.
+ * Runs the scripts that have no lines yet: those of layers a revision left alone keep theirs. Each
+ * has the seed of its place in the painting, like the strokes of any op, so the order they run in
+ * changes nothing. One runs at a time unless `parallel` says more: side by side they are slower,
+ * and a script of a model near the time limit could fail for it.
  */
 export async function drawScripts(
   p: Painting,
+  { parallel = 1 }: { parallel?: number } = {},
 ): Promise<{ ok: true; value: Painting } | { ok: false; errors: string[] }> {
+  const waiting = p.layers.flatMap((layer, li) =>
+    layer.ops.flatMap((op, oi) =>
+      op.op === "script" && op.drawn === undefined ? [{ op, layer, li, oi }] : [],
+    ),
+  );
+  const results = new Map<string, ScriptResult>();
+  const next = async () => {
+    for (let job = waiting.shift(); job !== undefined; job = waiting.shift()) {
+      const seed = deriveSeed(p.canvas.seed, job.layer.id, job.oi);
+      results.set(`${job.li}/${job.oi}`, await runScript(job.op, p.canvas, seed));
+    }
+  };
+  await Promise.all(Array.from({ length: parallel }, next));
   const errors: string[] = [];
   const layers: Layer[] = [];
   for (const [li, layer] of p.layers.entries()) {
     const ops: Op[] = [];
     for (const [oi, op] of layer.ops.entries()) {
-      if (op.op !== "script" || op.drawn !== undefined) {
-        ops.push(op);
-        continue;
-      }
-      const r = await runScript(op, p.canvas, deriveSeed(p.canvas.seed, layer.id, oi));
-      if (r.ok) ops.push({ ...op, drawn: r.drawn as NonNullable<ScriptOp["drawn"]> });
+      const r = results.get(`${li}/${oi}`);
+      if (op.op !== "script" || r === undefined) ops.push(op);
+      else if (r.ok) ops.push({ ...op, drawn: r.drawn as NonNullable<ScriptOp["drawn"]> });
       else errors.push(`/layers/${li}/ops/${oi}/code: ${r.error}`);
     }
     layers.push({ ...layer, ops });

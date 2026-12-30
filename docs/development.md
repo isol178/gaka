@@ -24,7 +24,7 @@ pnpm bootstrap
 | `pnpm check` | CI と同じ検査一式（生成した型が最新か、Biome、tsc、Vitest、Ruff、mypy、pytest、ADR、フック、ワークフロー） |
 | `pnpm check:fast` | Biome、tsc、Ruff だけ |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | TypeScript のテスト |
-| `pnpm test:examples` | お題の作例をすべて描けるか確かめる。時間がかかるので、普段のテストには含めない。CI では作例、DSL、レンダラーを変えたときと、リリースの PR で実行する |
+| `pnpm test:examples` | お題の作例をすべて描けるか、スクリプトの線が保存したときと同じかを確かめる。時間がかかるので、普段のテストには含めない。CI では作例、DSL、レンダラーを変えたときと、リリースの PR で実行する |
 | `pnpm py:test` / `pnpm py:lint` / `pnpm py:typecheck` | Python（observer）の検査 |
 | `pnpm fonts` | 文字の描画に使うフォントを取得（取得済みなら何もしない） |
 | `pnpm gen` | DSL スキーマから TS の型を再生成 |
@@ -35,8 +35,9 @@ pnpm bootstrap
 | `pnpm gaka replay --case <replay のケース id>` | カセットを間隔を空けて再生し、`runs/` に実行として残す。モデルは呼ばないので料金はかからない。見守りページや WebUI を試すときに使う。`--interval-ms` で間隔（標準は 1500）、`--cassette <ファイル> --brief "..."` で任意のカセット。`--iterations` `--retries` `--image-budget` `--budget-usd` などはケースの設定より優先し、使わないオプションはエラーにする。途中で終わると終了コード 1 |
 | `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く |
 | `pnpm gaka export runs/<時刻> [--format png\|jpeg\|svg] [--scale 2]` | 実行の版を画像に書き出す（`runs/<時刻>/exports/` に保存） |
-| `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行をお題の作例として `config/examples/<id>.json` に保存する。費用と反復回数は実行の記録から取る |
-| `pnpm site:build` | ブラウザ用ギャラリーを `dist/site` に生成 |
+| `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行をお題の作例として `config/examples/<id>.json` に保存する。標準は完成とした版で、`--version <反復>` でほかの版を選べる。費用と反復回数は、版を選んでも実行全体のものを記録から取る。スクリプトの線の座標は省き、計算し直した結果を確かめるハッシュ値を残す |
+| `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
+| `pnpm bundle:check` | レンダラーと DSL の検証をブラウザ用にまとめられるか（Node 専用の import が混ざっていないか）を確かめる |
 | `pnpm adr:new <slug> --title "..."` | ADR の雛形を採番して作る |
 
 ## Git の運用
@@ -54,7 +55,8 @@ pnpm bootstrap
 | `evals-live.yml` | 手動、毎週月曜 | 実モデルでのライブ評価。`live-evals` 環境の秘密情報を使い、結果を成果物として 90 日保存する。手動実行では入力 `suite` と `case` で対象を絞れる |
 | `codeql.yml` | PR、main、毎週 | JS/TS、Python、Actions の静的解析 |
 | `release.yml` | main への push | release-please がリリース PR を作り、マージでタグと CHANGELOG を作る |
-| `pages.yml` | main への push | ブラウザ用ギャラリーを GitHub Pages に公開する（オプトイン） |
+| `examples.yml` | 作例、DSL、レンダラー、ギャラリーを変えた PR、リリースの PR、手動 | 作例をすべて描けるかを確かめる。描いたギャラリーを成果物 `gallery` として 14 日保存するので、マージの前にダウンロードして見られる |
+| `pages.yml` | main への push、手動 | 作例を DSL から描き、[ギャラリー](https://isol178.github.io/gaka/)として GitHub Pages に公開する（オプトイン）。描いた画像はコミットしない |
 
 Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR にする。Actions はコミット SHA で固定している。
 
@@ -62,7 +64,7 @@ Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR に�
 
 1. **ブランチ保護**: `main` で、ステータスチェック `TypeScript (lint, types, tests)`、`Python observer (ruff, mypy, pytest)`、`Evals (deterministic + replay)`、`Repo hygiene (workflows, hooks, ADRs, commits)` を必須にする
 2. **ライブ評価**: Settings → Environments で `live-evals` を作り、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`（必要なら `OPENAI_API_KEY`）を登録する。必要なら実行前の承認者を設定する。週1回の定期実行はリポジトリ変数 `LIVE_EVALS_SCHEDULED=true` を設定したときだけ動く（1回あたり既定で最大 5 USD）
-3. **Pages（任意）**: Settings → Pages の Source を「GitHub Actions」にし、リポジトリ変数 `PAGES_ENABLED=true` を設定する
+3. **Pages（任意）**: Settings → Pages の Source を「GitHub Actions」にし、リポジトリ変数 `PAGES_ENABLED=true` を設定する。次に main が変わったときに公開される。すぐに公開するときは、Actions の Pages で「Run workflow」を押す。README の作例の画像は Pages から読み込むので、初回の公開が終わるまでは表示されない
 4. **release-please**: Settings → Actions → General で「Allow GitHub Actions to create and approve pull requests」を有効にする。さらに、contents と pull-requests の書き込み権限を持つ fine-grained PAT（または GitHub App のトークン）を `RELEASE_PLEASE_TOKEN` として登録する。既定の `GITHUB_TOKEN` で作られた PR では他のワークフローが起動しないため、1. の必須チェックがいつまでも揃わず、リリース PR をマージできない
 
 ## Claude Code
