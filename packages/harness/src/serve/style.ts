@@ -218,7 +218,7 @@ export const APP_STYLE = `${TOKENS}
   /* As large as fits in the window with the line above and the buttons below it. */
   .atelier .enlarge, .atelier .with-marks, .atelier .picture-box > canvas {
     max-width: min(100%, calc(var(--ratio, 10) * max(16rem, 100dvh - 14rem))); }
-  .roles { grid-column: 1 / -1; display: grid; align-items: start; gap: var(--s4) var(--s5);
+  .roles { margin-top: var(--s5); display: grid; align-items: start; gap: var(--s4) var(--s5);
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .cycle { list-style: none; margin: 0 0 var(--s2); padding: 0; display: flex; flex-wrap: wrap;
     gap: var(--s2); align-items: center; }
@@ -269,6 +269,9 @@ export const APP_STYLE = `${TOKENS}
   .export fieldset { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
   .export fieldset .meta { flex-basis: 100%; margin: 0; }
   .export .field input { width: 8rem; }
+  .making { display: grid; gap: var(--s2); margin-top: var(--s3); }
+  .making p { margin: 0; }
+  .making progress { width: min(480px, 100%); accent-color: var(--accent); }
   .preview img { max-width: min(480px, 100%); }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
   .feedback { display: grid; gap: var(--s3); }

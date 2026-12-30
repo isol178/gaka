@@ -1,8 +1,15 @@
-import type { Op, Painting } from "@gaka/dsl";
+import type { Op, Painting, ScriptOp } from "@gaka/dsl";
 import { type Ctx2D, renderPartial, scriptPen } from "./render.ts";
 
 /** How many points of a script op's lines one frame paints, so that a frame takes about 15 ms. */
 const FRAME_POINTS = 1000;
+
+/** How many lines of a script op one frame paints: they differ in length, but mostly not by much. */
+function linesInFrame(op: ScriptOp): number {
+  const lines = op.drawn ?? [];
+  const points = lines.reduce((n, l) => n + (l.length - 1) / 3, 0);
+  return Math.ceil((lines.length * FRAME_POINTS) / points) || 1;
+}
 
 /** What a frame painted: an op or a part of it, or without `op` a whole layer that did not change. */
 export interface Stroke {
@@ -40,6 +47,25 @@ function unitsOf(p: Painting, layers: readonly string[]): Unit[] {
       return { layer: l.id, op, what, key, replayed: replayed.has(l.id) };
     }),
   );
+}
+
+/** How many frames a BrushReplay of these layers has, worked out without painting any. */
+export function replayFrames(p: Painting, layers: readonly string[]): number {
+  const units = unitsOf(p, layers);
+  const first = units.findIndex((u) => u.replayed);
+  if (first < 0) return 0;
+  let frames = 0;
+  let whole: string | undefined;
+  for (const { replayed, layer, what } of units.slice(first)) {
+    if (replayed) {
+      frames +=
+        what.op === "script"
+          ? Math.max(1, Math.ceil((what.drawn?.length ?? 0) / linesInFrame(what)))
+          : 1;
+    } else if (layer !== whole) frames++;
+    whole = replayed ? undefined : layer;
+  }
+  return frames;
 }
 
 /**
@@ -129,10 +155,7 @@ export class BrushReplay {
     }
     if (unit.what.op === "script") {
       this.pen ??= scriptPen(this.ctx, unit.what, this.p.canvas);
-      // Lines have different numbers of points, but those of one op are mostly alike.
-      const lines = unit.what.drawn ?? [];
-      const points = lines.reduce((n, l) => n + (l.length - 1) / 3, 0);
-      const last = this.pen(Math.ceil((lines.length * FRAME_POINTS) / points) || 1);
+      const last = this.pen(linesInFrame(unit.what));
       if (last) {
         this.pen = undefined;
         this.painted++;

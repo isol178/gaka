@@ -1,12 +1,22 @@
 // The part of the atelier that exports a version (docs/plans/web-ui.md, P7). Runs in the browser.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
+import {
+  ExportError,
+  exportSize,
+  type ImageFormat,
+  isVideo,
+  VIDEO_FORMATS,
+  type VideoFormat,
+} from "../../export-plan.ts";
 import type { ExportInfo } from "../export-route.ts";
 import { getJson } from "./load.ts";
 import { ButtonLink, Check, Field } from "./ui.tsx";
+import { VideoExport } from "./video.tsx";
 
-const FORMAT_NOTE: Record<ImageFormat, string> = {
+const FORMAT_NOTE: Record<ImageFormat | VideoFormat, string> = {
+  mp4: "描く過程の動画。音声はありません",
+  gif: "描く過程の動画。MP4 を貼れない場所に。色が256色に減り、ファイルは MP4 の3〜7倍になります",
   png: "保存や加工に。画質は落ちません。JPEG より大きなファイルになります",
   jpeg: "共有や投稿に。ファイルが小さく、細かい筆致がわずかに粗くなります。背景は透過できません",
   svg: "ベクター編集ソフトでの加工に。数 MB になることがあります",
@@ -80,7 +90,7 @@ export function ExportPanel(props: {
   /** Whether this is what the page is for now: not while a question waits for the person. */
   main: boolean;
 }) {
-  const [format, setFormat] = useState<ImageFormat>("png");
+  const [format, setFormat] = useState<ImageFormat | VideoFormat>("png");
   const [mode, setMode] = useState<"scale" | "width" | "height">("scale");
   const [scale, setScale] = useState(1);
   const [pixels, setPixels] = useState("");
@@ -167,29 +177,8 @@ export function ExportPanel(props: {
     setOmit(on && omit.length === 0 ? firstOmit(info.layers) : []);
     if (on && format === "jpeg") setFormat("png");
   };
-  return (
-    <details
-      ref={box}
-      class="export panel"
-      open={open}
-      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary>反復 {props.version} を書き出す</summary>
-      <fieldset>
-        <legend>形式</legend>
-        {info.formats.map((f) => (
-          <Check
-            key={f}
-            name="format"
-            checked={format === f}
-            disabled={f === "jpeg" && transparent}
-            onChange={() => setFormat(f)}
-          >
-            {f.toUpperCase()}
-          </Check>
-        ))}
-        <p class="meta">{FORMAT_NOTE[format]}</p>
-      </fieldset>
+  const image = (
+    <>
       <fieldset>
         <legend>大きさ</legend>
         <Field label="指定方法">
@@ -293,6 +282,42 @@ export function ExportPanel(props: {
             <li key={p}>{p}</li>
           ))}
         </ul>
+      )}
+    </>
+  );
+  return (
+    <details
+      ref={box}
+      class="export panel"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary>反復 {props.version} を書き出す</summary>
+      <fieldset>
+        <legend>形式</legend>
+        {[...info.formats, ...VIDEO_FORMATS].map((f) => (
+          <Check
+            key={f}
+            name="format"
+            checked={format === f}
+            disabled={f === "jpeg" && transparent}
+            onChange={() => setFormat(f)}
+          >
+            {f.toUpperCase()}
+          </Check>
+        ))}
+        <p class="meta">{FORMAT_NOTE[format]}</p>
+      </fieldset>
+      {isVideo(format) ? (
+        <VideoExport
+          base={base}
+          canvas={info.canvas}
+          format={format}
+          version={props.version}
+          main={props.main}
+        />
+      ) : (
+        image
       )}
     </details>
   );

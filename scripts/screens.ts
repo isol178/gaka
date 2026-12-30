@@ -3,7 +3,15 @@
 // widths in light and dark, and checks what a picture alone does not show: that nothing is wider
 // than the window, that the focus moves to the heading of a new page, and that the keyboard is
 // enough (docs/plans/web-ui-refresh.md, P4). It also follows a run as it is painted (P6). The pictures are to look at; they decide nothing (D9).
-import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -13,6 +21,7 @@ import { type Browser, chromium, type Page } from "playwright";
 import { drawExample, type Example, loadExamples } from "../packages/harness/src/examples.ts";
 import { galleryOrder, galleryPage } from "../packages/harness/src/gallery.ts";
 import {
+  hasFfmpeg,
   type IterationRecord,
   type Progress,
   type SessionRecord,
@@ -341,6 +350,16 @@ const SCREENS: Screen[] = [
     title: "アトリエ（書き出し）",
     path: `${runPath(BRANCHED)}/export`,
     ready: ".export img",
+  },
+  {
+    name: "atelier-export-video",
+    title: "アトリエ（動画の書き出し）",
+    path: `${runPath(FINISHED)}/export`,
+    ready: ".export",
+    prepare: async (page) => {
+      await page.locator(".export").getByLabel("MP4").check();
+      await page.getByText("できあがる動画").or(page.getByText("brew install")).waitFor();
+    },
   },
   {
     name: "atelier-blind",
@@ -785,6 +804,32 @@ async function checkPhone(browser: Browser, url: string): Promise<void> {
   }
 }
 
+/** On a wide window the picture stays in view beside its controls, and never lies over the records. */
+async function checkWide(browser: Browser, url: string): Promise<void> {
+  for (const name of ["atelier", "atelier-running"]) {
+    const screen = SCREENS.find((s) => s.name === name) as Screen;
+    const { page, close } = await open(browser, url, screen, 1440, "light");
+    // Every way down the page, as a person scrolls it.
+    const found = await page.evaluate(async () => {
+      const rect = (selector: string) =>
+        (document.querySelector(selector) as Element).getBoundingClientRect();
+      let covered = 0;
+      let stayed = false;
+      for (let y = 0; y <= document.body.scrollHeight; y += 100) {
+        scrollTo(0, y);
+        await new Promise((done) => requestAnimationFrame(done));
+        const [picture, records] = [rect("figure.picture"), rect(".roles")];
+        covered = Math.max(covered, picture.bottom - records.top);
+        stayed ||= scrollY > 200 && picture.top > 0;
+      }
+      return { covered: Math.round(covered), stayed, room: rect(".side").height > 900 };
+    });
+    expect(found.covered <= 0, `${name}: the picture lies ${found.covered}px over the records`);
+    expect(found.stayed || !found.room, `${name}: the picture does not stay beside its controls`);
+    await close();
+  }
+}
+
 /** Coming to export leads to its form, and a number typed digit by digit is drawn once (P7). */
 async function checkExport(browser: Browser, url: string): Promise<void> {
   const path = `${runPath(FINISHED)}/export`;
@@ -810,6 +855,35 @@ async function checkExport(browser: Browser, url: string): Promise<void> {
   );
   await page.locator('.preview img:not([hidden])[src*="width=1200"]').waitFor();
   expect(drawn.join() === "1200", `typing 1200 draws the widths ${drawn.join(", ")}`);
+  await close();
+}
+
+/** A video is made on the page: how far it is, stopping it, and the file that is saved (P8). */
+async function checkVideo(browser: Browser, url: string): Promise<void> {
+  // A computer without ffmpeg can take the pictures all the same; CI installs it.
+  if (!hasFfmpeg() && process.env.CI === undefined) {
+    console.log("ffmpeg がないので、動画の書き出しは確かめません");
+    return;
+  }
+  const screen = SCREENS.find((s) => s.name === "atelier-export-video") as Screen;
+  const { page, close } = await open(browser, url, screen, 390, "light");
+  await page.getByLabel("最初の版からここまで").check();
+  const make = page.locator(".export").getByRole("button", { name: "書き出す" });
+  await make.click();
+  const cancel = page.getByRole("button", { name: "取り消す" });
+  expect(await cancel.evaluate((e) => e === document.activeElement), "取り消す has no focus");
+  await page.locator(".making progress[value]").waitFor();
+  await cancel.click();
+  await make.waitFor();
+  expect((await page.locator(".making").count()) === 0, "a stopped video is still being made");
+  const saved = page.waitForEvent("download");
+  await make.click();
+  const file = await saved;
+  const name = file.suggestedFilename();
+  expect(/-v3-whole-\d+x\d+\.mp4$/.test(name), `the video is saved as ${name}`);
+  const bytes = statSync(await file.path()).size;
+  expect(bytes > 10_000 && bytes < 2_000_000, `the video has ${bytes} bytes`);
+  await page.getByRole("link", { name: "もう一度保存する" }).waitFor();
   await close();
 }
 
@@ -1016,7 +1090,9 @@ try {
   );
   for (const [name, check] of [
     ["phone", checkPhone],
+    ["wide", checkWide],
     ["export", checkExport],
+    ["video", checkVideo],
   ] as const)
     await check(browser, server.url).catch((err: unknown) =>
       problems.push(`${name}: ${String(err).split("\n")[0]}`),
@@ -1035,7 +1111,7 @@ try {
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
       ...[time, live].filter((line) => line !== ""),
       found.length === 0
-        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、書き出しの縮小表示に問題はありません。`
+        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、広い画面で絵が残る範囲、書き出しの縮小表示、動画の書き出しに問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );

@@ -7,13 +7,15 @@
 | Node.js | 22（`.node-version`） | 22.18 以上。`script` 命令のワーカーを TypeScript のまま起動するため |
 | pnpm | 10.33.2（`packageManager`） | `corepack enable` で自動的に揃う。pnpm 12 は Node 22 同梱の corepack で起動しない（`docs/tips/`） |
 | uv | 最新 | Python 3.13 は uv が取得する（`observer/.python-version`） |
+| ffmpeg | 最新 | なくてもよい。描く過程を動画と GIF に書き出すときと、そのテストだけに使う |
 
 ```bash
-corepack enable
-pnpm bootstrap
+./scripts/setup.sh          # --check を付けると、足りないものを調べるだけ
 ```
 
-`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
+`setup.sh` は上のツールがあるかを調べ、pnpm がなければ `corepack enable` で有効にする。uv と ffmpeg がなければ、Homebrew で入れるかを1つずつ尋ねる。Node.js はバージョン管理ツールの使い方が人によって違うので、入れずに知らせるだけにしている。必要なツールがそろうと `pnpm bootstrap` を実行する。何度実行してもよい。
+
+ツールがそろっていれば、`pnpm bootstrap` だけでもよい。`pnpm bootstrap` は `pnpm install`、`pnpm fonts`、`uv sync --project observer`、`lefthook install` を順に実行する。
 
 `pnpm fonts` は文字の描画に使う4つのフォント（約16MB）を `packages/renderer/fonts/` に取得する。リポジトリに入れると履歴が重くなるので、git の対象から外している。取得元の版とハッシュ値は `scripts/fetch-fonts.ts` に固定してある。一致しないファイルなら中止する。フォントがないまま文字を描こうとすると、OS のフォントで代用せずにエラーにする。
 
@@ -38,7 +40,7 @@ pnpm bootstrap
 | `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行をお題の作例として `config/examples/<id>.json` に保存する。標準は完成とした版で、`--version <反復>` でほかの版を選べる。費用と反復回数は、版を選んでも実行全体のものを記録から取る。スクリプトの線の座標は省き、計算し直した結果を確かめるハッシュ値を残す |
 | `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
 | `pnpm bench:serve [--runs 200] [--script-every 10] [--old-records]` | `gaka serve` の速さを測る。一時フォルダに試験用の実行を作り、一覧、詳細、画像の時間と容量、その間に別のリクエストが待つ時間を表にする。`--script-every` は `script` 命令で大きくなった絵を混ぜる間隔で、0 なら混ぜない。`--old-records` は、`script` の線を数値ごとに改行していた以前の形式で記録を書く。モデルは呼ばない |
-| `pnpm screens [--out dist/screens] [--runs 200]` | `gaka serve` の全画面を Chromium で開き、3つの幅で、明るい配色と暗い配色の画像を `dist/screens/` に保存する。`index.html` を開くと並べて見られる。横のはみ出し、見出しへのフォーカス、キーボードでの操作に問題があれば失敗する。応答が少しずつ届く実行も作り、描き足した絵が正しいことを確かめ、画面に出るまでの時間を測る。画像の見た目では合否を決めない。初回は `pnpm exec playwright install chromium` でブラウザを入れる。CI では画面かレンダラーを変えた PR で実行し、画像を成果物 `screens` に残す。モデルは呼ばない |
+| `pnpm screens [--out dist/screens] [--runs 200]` | `gaka serve` の全画面を Chromium で開き、3つの幅で、明るい配色と暗い配色の画像を `dist/screens/` に保存する。`index.html` を開くと並べて見られる。横のはみ出し、見出しへのフォーカス、キーボードでの操作に問題があれば失敗する。応答が少しずつ届く実行も作り、描き足した絵が正しいことを確かめ、画面に出るまでの時間を測る。動画の書き出しも確かめる（手元に `ffmpeg` がなければ省く）。画像の見た目では合否を決めない。初回は `pnpm exec playwright install chromium` でブラウザを入れる。CI では画面かレンダラーを変えた PR で実行し、画像を成果物 `screens` に残す。モデルは呼ばない |
 | `pnpm bundle:check` | レンダラーと DSL の検証をブラウザ用にまとめられるか（Node 専用の import が混ざっていないか）を確かめる |
 | `pnpm adr:new <slug> --title "..."` | ADR の雛形を `YYYYMMDD-<slug>.md` の名前で作る |
 

@@ -27,6 +27,9 @@ jobs:
         run: pnpm exec biome ci .
       - name: Typecheck
         run: pnpm typecheck
+      # Only for the tests of video exports; gaka works without it.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Unit tests with coverage
         run: pnpm test:coverage
       - name: Browser bundle builds (renderer stays DOM/Node-agnostic)

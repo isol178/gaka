@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ImageSize } from "../image-size.ts";
 import type { RunDetail } from "../runs.ts";
+import type { VideoNews } from "../video-route.ts";
 import { ask, BUSY_MS, poll } from "./poll.ts";
 
 export const iterFile = (index: number) => `iter-${String(index).padStart(2, "0")}`;
@@ -32,6 +33,40 @@ export async function postJson(
     return { ok: false, error: error ?? `${res.status}` };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Has the server make a video, and tells how far it is, in percent. Gives where the file is, or why
+ * there is none; closing the request with the signal stops the work.
+ */
+export async function makeVideo(
+  url: string,
+  onPercent: (percent: number) => void,
+  signal: AbortSignal,
+): Promise<{ url: string; bytes: number } | { error: string }> {
+  try {
+    const res = await fetch(url, { signal });
+    if (!res.ok || res.body === null) {
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      return { error: error ?? `${res.status}` };
+    }
+    const reader = res.body.getReader();
+    const text = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return { error: "サーバーとの接続が途中で切れました" };
+      const lines = (rest + text.decode(value, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        const news = JSON.parse(line) as VideoNews;
+        if (!("percent" in news)) return news;
+        onPercent(news.percent);
+      }
+    }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
   }
 }
 

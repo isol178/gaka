@@ -151,3 +151,16 @@ export function loadVersion(
   const it = JSON.parse(readFileSync(file, "utf8")) as IterationRecord;
   return { version: wanted, painting: it.painting };
 }
+
+/**
+ * The pictures of a run one after another, up to a version: how the painting came to be. A branched
+ * run begins with the picture it started from, which it did not paint, when that can be found.
+ */
+export function loadVersionsUpTo(
+  runDir: string,
+  version: number,
+): { version: number; painting: Painting }[] {
+  return exportableVersions(runDir)
+    .filter((v) => v <= version)
+    .map((v) => loadVersion(runDir, v));
+}

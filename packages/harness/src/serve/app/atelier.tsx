@@ -253,22 +253,23 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
             />
           )}
         </div>
-        <div class="roles" hidden={blind}>
-          <div class="about">
-            <RoleDiagram
-              working={working}
-              running={s.running}
-              hasPlanner={hasPlanner}
-              selected={role}
-              onSelect={setRole}
-            />
-            <UsageTable usage={usage.filter((u) => role === undefined || u.role === role)} />
-            {detail.record?.gaka !== undefined && !s.running && (
-              <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
-            )}
-          </div>
-          <Messages messages={messages.filter((m) => role === undefined || m.role === role)} />
+      </div>
+      {/* Outside the grid above: a picture that stays in view leaves it only at the end of its grid. */}
+      <div class="roles" hidden={blind}>
+        <div class="about">
+          <RoleDiagram
+            working={working}
+            running={s.running}
+            hasPlanner={hasPlanner}
+            selected={role}
+            onSelect={setRole}
+          />
+          <UsageTable usage={usage.filter((u) => role === undefined || u.role === role)} />
+          {detail.record?.gaka !== undefined && !s.running && (
+            <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
+          )}
         </div>
+        <Messages messages={messages.filter((m) => role === undefined || m.role === role)} />
       </div>
     </section>
   );

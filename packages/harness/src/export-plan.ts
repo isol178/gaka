@@ -11,6 +11,17 @@ export const SCALES = [1, 2, 4] as const;
 
 export const FORMATS: readonly ImageFormat[] = ["png", "jpeg", "svg"];
 
+/** What shows the painting being made (docs/plans/web-ui-refresh.md, P8). */
+export type VideoFormat = "mp4" | "gif";
+
+export const VIDEO_FORMATS: readonly VideoFormat[] = ["mp4", "gif"];
+
+export const isVideo = (format: string): format is VideoFormat =>
+  (VIDEO_FORMATS as readonly string[]).includes(format);
+
+/** The long side of a video unless another is asked for. */
+export const VIDEO_LONG_SIDE = 640;
+
 export interface ExportRequest {
   format: ImageFormat;
   /** Either a scale, or the width or the height in pixels; the other side keeps the aspect ratio. */
@@ -63,6 +74,22 @@ export function exportSize(
   return size;
 }
 
+/**
+ * The size of a video of the painting. It is never larger than the painting, and both sides are
+ * even, which H.264 needs, so the aspect ratio can be off by a pixel.
+ */
+export function videoSize(
+  canvas: { width: number; height: number },
+  longSide = VIDEO_LONG_SIDE,
+): { width: number; height: number } {
+  if (!(Number.isInteger(longSide) && longSide >= 16)) {
+    throw new ExportError("動画の長い辺は 16 以上の整数で指定してください");
+  }
+  const k = Math.min(1, longSide / Math.max(canvas.width, canvas.height));
+  const even = (v: number) => Math.max(2, 2 * Math.round((v * k) / 2));
+  return { width: even(canvas.width), height: even(canvas.height) };
+}
+
 /** Every op of the layers kept, with the ops painted inside letters. */
 function opsOf(p: Painting, omit: readonly string[]): Op[] {
   return p.layers
@@ -103,9 +130,17 @@ export function svgLosses(p: Painting, omit: readonly string[] = []): string[] {
   return losses;
 }
 
-const EXTENSION: Record<ImageFormat, string> = { png: "png", jpeg: "jpg", svg: "svg" };
+const EXTENSION: Record<ImageFormat | VideoFormat, string> = {
+  png: "png",
+  jpeg: "jpg",
+  svg: "svg",
+  mp4: "mp4",
+  gif: "gif",
+};
 
-export const MIME: Record<ImageFormat, string> = {
+export const MIME: Record<ImageFormat | VideoFormat, string> = {
+  mp4: "video/mp4",
+  gif: "image/gif",
   png: "image/png",
   jpeg: "image/jpeg",
   svg: "image/svg+xml",
@@ -116,6 +151,8 @@ export interface ExportNameParts {
   transparent?: boolean;
   omit?: readonly string[];
   quality?: number;
+  /** A video of every version up to this one. */
+  whole?: boolean;
 }
 
 /**
@@ -126,7 +163,7 @@ export function exportFileName(
   run: string,
   version: number,
   size: { width: number; height: number },
-  format: ImageFormat,
+  format: ImageFormat | VideoFormat,
   parts: ExportNameParts = {},
 ): string {
   const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]+/g, "_");
@@ -134,5 +171,6 @@ export function exportFileName(
   const clear = parts.transparent ? "-transparent" : "";
   const without = omit.length > 0 ? `-without-${omit.join("+")}` : "";
   const quality = format === "jpeg" && parts.quality !== undefined ? `-q${parts.quality}` : "";
-  return `${run}-v${version}-${size.width}x${size.height}${clear}${without}${quality}.${EXTENSION[format]}`;
+  const whole = parts.whole ? "-whole" : "";
+  return `${run}-v${version}${whole}-${size.width}x${size.height}${clear}${without}${quality}.${EXTENSION[format]}`;
 }

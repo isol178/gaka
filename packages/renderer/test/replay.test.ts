@@ -5,7 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { describe, expect, it } from "vitest";
 import { registerFonts, renderPainting } from "../src/node.ts";
 import type { Ctx2D } from "../src/render.ts";
-import { BrushReplay, type Stroke } from "../src/replay.ts";
+import { BrushReplay, replayFrames, type Stroke } from "../src/replay.ts";
 
 const FIXTURES = new URL("../../dsl/test/fixtures/valid/", import.meta.url);
 
@@ -225,5 +225,19 @@ describe("a brush replay of a reply that is still arriving", () => {
     brush.update(structuredClone(p), idsOf(p));
     expect(finish(brush).filter((x) => x.layer === "grass")).toHaveLength(3);
     expect(s.hash()).toBe(renderPainting(p).pixelHash);
+  });
+});
+
+describe("replayFrames", () => {
+  it.each([
+    ["every layer", (p: Painting) => idsOf(p)],
+    ["one layer, with others above it", (p: Painting) => idsOf(p).slice(1, 2)],
+    ["no layer", () => []],
+  ])("counts the frames there will be: %s", (_, layers) => {
+    for (const p of [load(), withLines(1), withLines(0.5, drawn.slice(0, 3)), withLines(1, [])]) {
+      expect(replayFrames(p, layers(p))).toBe(
+        finish(new BrushReplay(sheet(p).ctx, p, layers(p))).length,
+      );
+    }
   });
 });
