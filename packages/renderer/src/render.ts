@@ -712,29 +712,49 @@ function taperedLine(ctx: Ctx2D, line: readonly number[], unit: number): void {
   ctx.fill();
 }
 
-/** Draws what the code of a script op returned. The code itself is never run here (ADR 0008). */
-function scriptLines(ctx: Ctx2D, op: ScriptOp, canvas: Painting["canvas"]): void {
+/**
+ * Draws what the code of a script op returned, a number of lines at a time: each call paints the
+ * next `count` lines and says whether those were the last. However they are divided, the picture
+ * ends the same. The code itself is never run here (ADR 0008).
+ */
+export function scriptPen(
+  ctx: Ctx2D,
+  op: ScriptOp,
+  canvas: Painting["canvas"],
+): (count: number) => boolean {
   const { drawn, palette, opacity = 1 } = op;
   if (drawn === undefined) throw new Error("a script op has not been run: 'drawn' is missing");
-  const unit = Math.min(canvas.width, canvas.height);
-  const draw = (to: Ctx2D) => {
-    for (const line of drawn) {
-      to.fillStyle = palette[line[0] ?? 0] ?? palette[0];
-      taperedLine(to, line, unit);
+  const { width, height } = canvas;
+  const unit = Math.min(width, height);
+  // On a sheet of its own, so that lines that overlap do not add up.
+  const sheet = opacity === 1 ? undefined : newSheet(width, height);
+  /** What the see-through lines are laid over, kept only while more of them are to come. */
+  let under: { data: Uint8ClampedArray } | undefined;
+  let next = 0;
+  return (count) => {
+    const from = next;
+    next = Math.min(drawn.length, from + count);
+    const draw = (to: Ctx2D) => {
+      for (const line of drawn.slice(from, next)) {
+        to.fillStyle = palette[line[0] ?? 0] ?? palette[0];
+        taperedLine(to, line, unit);
+      }
+    };
+    const last = next === drawn.length;
+    ctx.save();
+    if (sheet === undefined) {
+      ctx.globalAlpha = 1;
+      draw(ctx);
+    } else {
+      draw(sheet.ctx);
+      if (under !== undefined) ctx.putImageData(under, 0, 0);
+      else if (!last) under = ctx.getImageData(0, 0, width, height);
+      ctx.globalAlpha = opacity;
+      ctx.drawImage(sheet.image as never, 0, 0);
     }
+    ctx.restore();
+    return last;
   };
-  ctx.save();
-  if (opacity === 1) {
-    ctx.globalAlpha = 1;
-    draw(ctx);
-  } else {
-    // On a sheet of its own, so that lines that overlap do not add up.
-    const sheet = newSheet(canvas.width, canvas.height);
-    draw(sheet.ctx);
-    ctx.globalAlpha = opacity;
-    ctx.drawImage(sheet.image as never, 0, 0);
-  }
-  ctx.restore();
 }
 
 /** A blank canvas of the same kind as the one being painted. */
@@ -920,7 +940,7 @@ function innerStarts(p: Painting, op: TextOp, seed: number, at: Painting["canvas
 
 function applyOp(ctx: Ctx2D, p: Painting, op: Op, seed: number, own?: Painting["canvas"]): void {
   if (op.op === "script") {
-    scriptLines(ctx, op, p.canvas);
+    scriptPen(ctx, op, p.canvas)(Number.POSITIVE_INFINITY);
     return;
   }
   const rng = createRng(seed);
@@ -967,12 +987,6 @@ export interface RenderOptions {
   ownCanvas?: Painting["canvas"];
 }
 
-/** One op of a painting, named by its layer id and its index in that layer. */
-export interface BrushStep {
-  layer: string;
-  op: number;
-}
-
 /**
  * Renders only the ops for which `shown` is true, in painting order. Because each op keeps the
  * RNG stream of its (layer id, op index), a partial render draws exactly what the full render
@@ -999,28 +1013,4 @@ export function renderPartial(
         applyOp(ctx, p, op, deriveSeed(p.canvas.seed, layer.id, i), opts.ownCanvas);
     });
   }
-}
-
-/** The ops of the given layers in painting order: the steps a brush replay draws one at a time. */
-export function brushSteps(p: Painting, layers: readonly string[]): BrushStep[] {
-  const wanted = new Set(layers);
-  return p.layers
-    .filter((l) => wanted.has(l.id))
-    .flatMap((l) => l.ops.map((_, op) => ({ layer: l.id, op })));
-}
-
-/**
- * Renders frame `count` of a brush replay: every op of the layers not being replayed, plus the
- * first `count` replay steps. Frame 0 shows the replayed layers empty; frame steps.length is the
- * finished painting.
- */
-export function renderReplayFrame(
-  ctx: Ctx2D,
-  p: Painting,
-  steps: readonly BrushStep[],
-  count: number,
-): void {
-  const replayed = new Set(steps.map((s) => s.layer));
-  const done = new Set(steps.slice(0, count).map((s) => `${s.layer}\u0000${s.op}`));
-  renderPartial(ctx, p, (layer, op) => !replayed.has(layer) || done.has(`${layer}\u0000${op}`));
 }

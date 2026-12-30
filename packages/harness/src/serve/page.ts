@@ -1,28 +1,22 @@
 // The watch page (gaka watch): follows a run's progress.json and replays each new render op by op,
 // like streamed text, with the same renderer the harness uses. When the Painter streams, the
-// render grows while it arrives and the replay keeps drawing on. Runs in the browser; no Node imports.
+// render grows while it arrives and the replay keeps painting on. Runs in the browser; no Node imports.
 import type { Painting } from "@gaka/dsl";
-import { type BrushStep, brushSteps, type Ctx2D, FONTS, renderReplayFrame } from "@gaka/renderer";
+import { BrushReplay, type Ctx2D, FONTS, type Stroke } from "@gaka/renderer";
 import { CHECK_LABEL, findingLine, PHASE_LABEL } from "../labels.ts";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
 import { canRewind, versionName } from "../rewind.ts";
 
-/** Time between replay frames. A frame is a full re-render, so this also caps the render rate. */
-const FRAME_MS = 300;
+/** Time from one replay frame to the next: 15 a second. An op that takes longer delays the next one. */
+const FRAME_MS = 1000 / 15;
 const POLL_MS = 700;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("canvas");
 const ctx = canvas.getContext("2d", { willReadFrequently: true }) as unknown as Ctx2D | null;
 
-interface Replay {
-  iteration: number;
-  painting: Painting;
-  steps: BrushStep[];
-  frame: number;
-}
-let replay: Replay | undefined;
+let replay: { iteration: number; brush: BrushReplay } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = "";
 let lastLatest = "";
@@ -38,15 +32,6 @@ function loadFonts(p: Painting): Promise<unknown> | undefined {
     }),
   ).catch((err: unknown) => console.error("gaka watch: cannot load the fonts", err));
   return fonts;
-}
-
-/** True when `next` starts with the first `count` steps of `prev`. */
-function continues(prev: BrushStep[], next: BrushStep[], count: number): boolean {
-  if (next.length < count) return false;
-  for (let i = 0; i < count; i++) {
-    if (prev[i]?.layer !== next[i]?.layer || prev[i]?.op !== next[i]?.op) return false;
-  }
-  return true;
 }
 
 /** The newest estimate of how the eye moves; it is about one iteration's picture. */
@@ -84,44 +69,47 @@ function showGaze(p: Progress): void {
   markGaze();
 }
 
-function draw(r: Replay): void {
-  if (!ctx) return;
-  if (canvas.width !== r.painting.canvas.width) canvas.width = r.painting.canvas.width;
-  if (canvas.height !== r.painting.canvas.height) canvas.height = r.painting.canvas.height;
-  renderReplayFrame(ctx, r.painting, r.steps, r.frame);
-  const step = r.steps[r.frame - 1];
-  $("stroke").textContent =
-    r.steps.length === 0
-      ? ""
-      : `${step ? `${step.layer} の ${step.op + 1} 筆目` : "下地"}（${r.frame}/${r.steps.length}）`;
+function showStroke(brush: BrushReplay, stroke?: Stroke): void {
+  const { painted, of } = brush.progress;
+  const what =
+    stroke === undefined
+      ? "下地"
+      : stroke.op === undefined
+        ? `${stroke.layer}（変更なし）`
+        : `${stroke.layer} の ${stroke.op + 1} 筆目`;
+  $("stroke").textContent = of === 0 ? "" : `${what}（${painted}/${of}）`;
 }
 
 function tick(): void {
   timer = undefined;
-  if (!replay || replay.frame >= replay.steps.length) return;
-  replay.frame += 1;
-  draw(replay);
-  timer = setTimeout(tick, FRAME_MS);
+  if (replay === undefined) return;
+  const from = performance.now();
+  const stroke = replay.brush.next();
+  // Nothing left for now: a reply that is still arriving starts it again.
+  if (stroke === undefined) return;
+  showStroke(replay.brush, stroke);
+  timer = setTimeout(tick, Math.max(0, from + FRAME_MS - performance.now()));
 }
 
-function startReplay(latest: LatestRender): void {
-  const steps = brushSteps(latest.painting, latest.changed);
-  // A streaming Painter sends the same render again with more ops: carry on from the frame
-  // already shown. Anything else (a new iteration, a retried reply) starts over at once.
-  if (
-    replay &&
-    replay.iteration === latest.iteration &&
-    continues(replay.steps, steps, replay.frame)
-  ) {
-    replay.painting = latest.painting;
-    replay.steps = steps;
+function startReplay({ iteration, painting, changed, partial }: LatestRender): void {
+  if (!ctx) return;
+  const { width, height } = painting.canvas;
+  const fits = canvas.width === width && canvas.height === height;
+  // The same iteration again, with more ops of a reply that is arriving or in the words of a second
+  // try: what is painted and still holds stays.
+  if (replay?.iteration === iteration && fits) {
+    replay.brush.update(painting, changed, { partial: partial === true });
     if (timer === undefined) tick();
     return;
   }
-  if (timer !== undefined) clearTimeout(timer);
-  replay = { iteration: latest.iteration, painting: latest.painting, steps, frame: 0 };
+  clearTimeout(timer);
+  if (!fits) Object.assign(canvas, { width, height });
+  replay = {
+    iteration,
+    brush: new BrushReplay(ctx, painting, changed, { partial: partial === true }),
+  };
   markGaze();
-  draw(replay);
+  showStroke(replay.brush);
   timer = setTimeout(tick, FRAME_MS);
 }
 
