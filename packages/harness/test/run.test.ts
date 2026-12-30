@@ -86,6 +86,7 @@ describe("runPaint", () => {
   it("paints to the end and writes the record, the cassette and the recap", async () => {
     const setup = preparePaint(base(), { env: {}, mailboxPollMs: 5 });
     const stop = answerFrom(setup.mailboxDir, "landscape-planned");
+    const atExit = process.listenerCount("exit");
     try {
       const events: string[] = [];
       const result = await runPaint(setup, { onEvent: (e) => events.push(e.type) });
@@ -96,6 +97,8 @@ describe("runPaint", () => {
         expect(existsSync(join(setup.outDir, f))).toBe(true);
       }
       expect(existsSync(join(setup.mailboxDir, "closed"))).toBe(true);
+      // Closed once: the folder may be gone by the time the process ends.
+      expect(process.listenerCount("exit")).toBe(atExit);
     } finally {
       stop();
     }
