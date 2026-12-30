@@ -261,6 +261,7 @@ export async function runPaint(setup: PaintSetup, hooks: PaintHooks = {}): Promi
   if (style) log(`画風メモ: ${style.source}`);
   mkdirSync(outDir, { recursive: true });
   const usesMailbox = setup.unmetered.some(Boolean);
+  const close = () => closeMailbox(setup.mailboxDir);
   if (usesMailbox) {
     try {
       openMailbox(setup.mailboxDir);
@@ -268,7 +269,7 @@ export async function runPaint(setup: PaintSetup, hooks: PaintHooks = {}): Promi
       throw new PaintSetupError(`gaka paint: ${err instanceof Error ? err.message : String(err)}`);
     }
     // However the run ends, so that the workflow does not wait for another request.
-    process.once("exit", () => closeMailbox(setup.mailboxDir));
+    process.once("exit", close);
     log(`Claude Code で次を実行すると進みます: /gaka-paint ${setup.mailboxDir}`);
   }
   const writeProgress = progressWriter(outDir);
@@ -313,7 +314,10 @@ export async function runPaint(setup: PaintSetup, hooks: PaintHooks = {}): Promi
     record = err.record;
     error = err.message;
   } finally {
-    if (usesMailbox) closeMailbox(setup.mailboxDir);
+    if (usesMailbox) {
+      close();
+      process.off("exit", close);
+    }
   }
 
   setup.saveCassette(record.status);
