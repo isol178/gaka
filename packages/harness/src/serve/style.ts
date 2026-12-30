@@ -90,6 +90,8 @@ export const APP_STYLE = `${TOKENS}
     border-radius: var(--radius); }
   legend { padding: 0 var(--s1); font-size: var(--t1); font-weight: 600; }
   summary { cursor: pointer; }
+  /* Not a grid: what is in a details lies in a box of its own, which a gap does not reach. */
+  details > * + * { margin-top: var(--s3); }
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
     padding: var(--s3) var(--s4); }
   .badge { display: inline-block; padding: 0 var(--s2); font-size: var(--t1); color: var(--muted);
@@ -109,7 +111,7 @@ export const APP_STYLE = `${TOKENS}
   .top nav a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
   .ui-feedback { margin-left: auto; font-size: var(--t1); }
   .ui-feedback summary { color: var(--accent); }
-  .ui-feedback[open] { display: grid; gap: var(--s2); width: 18rem; max-width: 100%; }
+  .ui-feedback[open] { width: 18rem; max-width: 100%; }
   .lost { margin: 0; padding: var(--s2) clamp(var(--s4), 4vw, var(--s6)); background: var(--surface);
     border-bottom: 2px solid var(--danger); color: var(--danger); }
   h1:focus { outline-offset: var(--s1); }
@@ -176,7 +178,6 @@ export const APP_STYLE = `${TOKENS}
 
   .export { grid-area: export; }
   .export summary { font-weight: 600; }
-  .export[open] { display: grid; gap: var(--s3); }
   .export fieldset { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
   .export fieldset .meta { flex-basis: 100%; margin: 0; }
   .export .field input { width: 8rem; }
@@ -200,7 +201,7 @@ export const APP_STYLE = `${TOKENS}
     border-radius: var(--radius); padding: var(--s3); white-space: pre-wrap; word-break: break-all; }
 
   .start { max-width: 48rem; }
-  .start form, .start fieldset, .start details[open] { display: grid; grid-template-columns: minmax(0, 1fr);
+  .start form, .start fieldset { display: grid; grid-template-columns: minmax(0, 1fr);
     gap: var(--s4); }
   .start input[type="number"] { max-width: 12rem; }
   .start .source { display: grid; gap: var(--s3); }

@@ -548,7 +548,7 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
     await page.keyboard.type("夜明けの静かな山の湖");
     expect((await page.locator("form textarea").inputValue()) !== "", "the brief takes no keys");
     for (const label of ["Painter", "Critic"]) {
-      const select = page.getByLabel(label, { exact: true });
+      const select = page.locator(".field", { hasText: new RegExp(`^${label}`) }).locator("select");
       const id = await select.locator("option:not([disabled])").nth(1).getAttribute("value");
       await select.selectOption(id ?? "");
     }
