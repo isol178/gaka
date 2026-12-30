@@ -29,33 +29,35 @@ const REST_MS = 400;
  */
 function Preview(props: {
   src: string;
-  clear: boolean;
   /** The choices do not make a picture right now, as while a size is typed: this is of the ones before. */
   waiting: boolean;
 }) {
-  const { src, clear, waiting } = props;
+  const { src, waiting } = props;
   const [next, setNext] = useState(src);
-  const [shown, setShown] = useState<{ src: string; clear: boolean } | undefined>(undefined);
+  const [shown, setShown] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (src === next) return;
     const timer = setTimeout(() => setNext(src), REST_MS);
     return () => clearTimeout(timer);
   }, [src, next]);
-  const drawing = shown?.src !== src && failed !== src;
+  const drawing = shown !== src && failed !== src;
   return (
-    <figure class={shown?.clear ? "preview checker" : "preview"} aria-busy={drawing}>
-      {shown !== undefined && <img src={shown.src} alt="書き出す絵の縮小表示" />}
-      {next !== shown?.src && (
+    <figure
+      class={shown?.includes("transparent=1") ? "preview checker" : "preview"}
+      aria-busy={drawing}
+    >
+      {/* The new one is shown in the element it was loaded in: another would load, and draw, it again. */}
+      {[...new Set([...(shown === undefined ? [] : [shown]), next])].map((one) => (
         <img
-          key={next}
-          src={next}
-          alt=""
-          hidden
-          onLoad={() => setShown({ src: next, clear })}
-          onError={() => setFailed(next)}
+          key={one}
+          src={one}
+          alt="書き出す絵の縮小表示"
+          hidden={one !== shown}
+          onLoad={() => setShown(one)}
+          onError={() => setFailed(one)}
         />
-      )}
+      ))}
       <figcaption>
         <span role="status">
           {waiting
@@ -115,7 +117,7 @@ export function ExportPanel(props: {
       return kept.length === 0 && transparent ? firstOmit(info.layers) : kept;
     });
   }, [layers]);
-  const drawable = useRef<{ src: string; clear: boolean } | undefined>(undefined);
+  const drawable = useRef<string | undefined>(undefined);
   // Someone who comes to export goes to it, once its place on the page is known.
   const box = useRef<HTMLDetailsElement>(null);
   const known = info !== undefined;
@@ -159,7 +161,7 @@ export function ExportPanel(props: {
     for (const l of omit) query.append("omit", l);
   }
   const ready = size !== undefined && problems.length === 0;
-  if (ready) drawable.current = { src: `${base}/preview?${query.toString()}`, clear: transparent };
+  if (ready) drawable.current = `${base}/preview?${query.toString()}`;
   const toggleTransparent = (on: boolean) => {
     setTransparent(on);
     setOmit(on && omit.length === 0 ? firstOmit(info.layers) : []);
@@ -274,7 +276,9 @@ export function ExportPanel(props: {
         </ul>
       )}
       {/* Only while open: each picture is drawn in a child process. */}
-      {open && drawable.current !== undefined && <Preview {...drawable.current} waiting={!ready} />}
+      {open && drawable.current !== undefined && (
+        <Preview src={drawable.current} waiting={!ready} />
+      )}
       {ready ? (
         <ButtonLink
           {...(props.main ? { kind: "main" as const } : {})}
