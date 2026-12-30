@@ -241,6 +241,13 @@ describe("pictures of the worked examples", () => {
     const whole = await bytes(await s.get("/api/examples/rain/image"));
     const { png } = renderPainting(await drawExample({ ...e, drawnSha256 }));
     expect(whole.equals(png)).toBe(true);
+    // A page that replays it gets the same lines, once more and then from what was kept.
+    for (let n = 0; n < 2; n++) {
+      const res = await s.get("/api/examples/rain/painting");
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual(drawn.value);
+    }
+    expect((await s.get("/api/examples/none/painting")).status).toBe(404);
   });
 
   it("are drawn again when the renderer changes", () => {

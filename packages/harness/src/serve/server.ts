@@ -417,6 +417,17 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
         errors,
       });
     }
+    // Its painting with every line, for the page to replay how it was painted.
+    const examplePainting = /^\/api\/examples\/([^/]+)\/painting$/.exec(path);
+    if (examplePainting !== null) {
+      const id = segment(examplePainting[1] ?? "");
+      const hash = readExamples().hashes.get(id);
+      if (hash === undefined) return json(404, { error: "作例が見つかりません" });
+      return sendKept(kept.examplePainting(join(examplesDir, `${id}.json`), hash), (err) => {
+        process.emitWarning(`gaka: cannot read the example ${id}: ${String(err)}`);
+        json(500, { error: "この作例は再生できません" });
+      });
+    }
     const exampleImage = /^\/api\/examples\/([^/]+)\/image$/.exec(path);
     if (exampleImage !== null) {
       const id = segment(exampleImage[1] ?? "");

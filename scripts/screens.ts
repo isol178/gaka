@@ -302,6 +302,27 @@ interface Screen {
 }
 
 const runPath = (run: string) => `/app/#/runs/${run}`;
+/** With script ops and text left out: the page has to get their lines from the server. */
+const EXAMPLE = "/app/#/examples/lighthouse-in-storm";
+
+/** Puts a replay that has begun at two thirds of the picture, where it stays. */
+async function stopReplay(page: Page): Promise<void> {
+  const position = page.getByLabel("再生の位置");
+  await position.waitFor();
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLInputElement>(".player input")?.value) > 0,
+  );
+  await position.evaluate((e) => {
+    const input = e as HTMLInputElement;
+    input.value = String(Math.round((Number(input.max) * 2) / 3));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.getByRole("button", { name: "再生", exact: true }).waitFor();
+}
+
+const enlargedBy = (page: Page) => page.locator(".enlarged .meta").textContent();
+
 const SCREENS: Screen[] = [
   { name: "history", title: "履歴", path: "/app/", ready: ".run" },
   {
@@ -327,6 +348,28 @@ const SCREENS: Screen[] = [
     ready: "h1",
     prepare: (page) => page.getByRole("button", { name: "比べ始める" }).click(),
   },
+  {
+    name: "atelier-replay",
+    title: "アトリエ（描く様子を途中で止めたところ）",
+    path: runPath(FINISHED),
+    ready: ".enlarge",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "描く様子を再生" }).click();
+      await stopReplay(page);
+    },
+  },
+  {
+    name: "atelier-enlarged",
+    title: "アトリエ（拡大した絵）",
+    path: runPath(FINISHED),
+    ready: ".enlarge",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "拡大する", exact: true }).click();
+      for (let n = 0; n < 3; n++)
+        await page.getByRole("button", { name: "拡大", exact: true }).click();
+      expect((await enlargedBy(page)) === "338%", "the button does not enlarge the picture");
+    },
+  },
   { name: "atelier-running", title: "アトリエ（実行中）", path: runPath(RUNNING), ready: "h1" },
   {
     name: "atelier-plan",
@@ -350,12 +393,23 @@ const SCREENS: Screen[] = [
     ready: "article img",
   },
   { name: "examples", title: "作例", path: "/app/#/examples", ready: ".examples li" },
+  { name: "example", title: "作例の詳細", path: EXAMPLE, ready: ".enlarge" },
   {
-    name: "examples-command",
-    title: "作例（ターミナル用のコマンド）",
-    path: "/app/#/examples",
-    ready: ".examples li",
-    prepare: (page) => page.getByRole("button", { name: "ターミナル用の" }).first().click(),
+    name: "example-replay",
+    title: "作例の詳細（描く様子を途中で止めたところ）",
+    path: EXAMPLE,
+    ready: ".enlarge",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "描く様子を再生" }).click();
+      await stopReplay(page);
+    },
+  },
+  {
+    name: "example-command",
+    title: "作例の詳細（ターミナル用のコマンド）",
+    path: EXAMPLE,
+    ready: ".enlarge",
+    prepare: (page) => page.getByText("ターミナル用のコマンドを見る").click(),
   },
   { name: "start", title: "描き始める", path: "/app/#/start", ready: "form" },
   {
@@ -563,6 +617,56 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
       (await page.locator(".version").first().getAttribute("aria-pressed")) === "true",
       "Enter does not choose a version",
     );
+  // Its picture, enlarged and moved with keys, and closed again.
+  if (await press(/^BUTTON 拡大する$/)) {
+    await page.locator(".stage img").evaluate((img) => (img as HTMLImageElement).decode());
+    await page.keyboard.press("+");
+    await page.keyboard.press("ArrowRight");
+    expect((await enlargedBy(page)) === "150%", "+ does not enlarge the picture");
+    await page.keyboard.press("Escape");
+    await page.locator(".enlarged").waitFor({ state: "detached" });
+    const now = await focused(page);
+    expect(now === "BUTTON 拡大する", `after closing the enlarged picture the focus is on: ${now}`);
+  }
+  // From the examples to one of them, and its replay from the first op to the last.
+  await page.locator(".home").focus();
+  if (await press(/^A お題の作例/)) {
+    await heading("お題の作例");
+    if (await press(/^A 嵐/)) {
+      await page.locator(".example .enlarge").waitFor();
+      if (await press(/^BUTTON 描く様子を再生/)) {
+        const position = page.getByLabel("再生の位置");
+        await position.waitFor();
+        const now = await focused(page);
+        expect(now === "BUTTON 止める", `when the replay starts the focus is on: ${now}`);
+        await page.keyboard.press("Enter");
+        await page.getByRole("button", { name: "再生", exact: true }).waitFor();
+        await position.focus();
+        await page.keyboard.press("End");
+        await page.getByRole("button", { name: "もう一度再生" }).waitFor();
+        // The canvas of the page and the picture of the server show the same painting.
+        const apart = await page.evaluate(async () => {
+          const canvas = document.querySelector("canvas");
+          const ctx = canvas?.getContext("2d");
+          if (!canvas || !ctx) return Number.NaN;
+          const image = new Image();
+          image.src = "/api/examples/lighthouse-in-storm/image";
+          await image.decode();
+          const other = document.createElement("canvas");
+          other.width = canvas.width;
+          other.height = canvas.height;
+          const its = other.getContext("2d");
+          its?.drawImage(image, 0, 0);
+          const a = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          const b = its?.getImageData(0, 0, canvas.width, canvas.height).data ?? a;
+          let sum = 0;
+          for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+          return sum / a.length;
+        });
+        expect(apart < 2, `the replay ends ${apart.toFixed(2)} of 255 away from the picture`);
+      }
+    }
+  }
   await close();
 }
 

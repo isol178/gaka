@@ -1,15 +1,13 @@
 // The watch page (gaka watch): follows a run's progress.json and replays each new render op by op,
 // like streamed text, with the same renderer the harness uses. When the Painter streams, the
 // render grows while it arrives and the replay keeps painting on. Runs in the browser; no Node imports.
-import type { Painting } from "@gaka/dsl";
-import { BrushReplay, type Ctx2D, FONTS, type Stroke } from "@gaka/renderer";
+import { BrushReplay, type Ctx2D, type Stroke } from "@gaka/renderer";
 import { CHECK_LABEL, findingLine, PHASE_LABEL } from "../labels.ts";
 import type { PersonNote } from "../notes.ts";
 import type { LatestRender, Progress } from "../progress.ts";
 import { canRewind, versionName } from "../rewind.ts";
+import { FRAME_MS, loadFonts } from "./painting-in-page.ts";
 
-/** Time from one replay frame to the next: 15 a second. An op that takes longer delays the next one. */
-const FRAME_MS = 1000 / 15;
 const POLL_MS = 700;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,19 +18,6 @@ let replay: { iteration: number; brush: BrushReplay } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = "";
 let lastLatest = "";
-
-let fonts: Promise<unknown> | undefined;
-
-/** Loads the fonts the first time a painting has text; without them it is drawn in another font. */
-function loadFonts(p: Painting): Promise<unknown> | undefined {
-  if (!p.layers.some((l) => l.ops.some((o) => o.op === "text"))) return undefined;
-  fonts ??= Promise.all(
-    Object.values(FONTS).map(async ({ family, file }) => {
-      document.fonts.add(await new FontFace(family, `url(fonts/${file})`).load());
-    }),
-  ).catch((err: unknown) => console.error("gaka watch: cannot load the fonts", err));
-  return fonts;
-}
 
 /** The newest estimate of how the eye moves; it is about one iteration's picture. */
 let gaze: Progress["composition"];

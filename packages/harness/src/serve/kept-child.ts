@@ -19,6 +19,7 @@ async function made(job: KeptJob): Promise<Buffer | string> {
   // Two of these processes may draw at once, so each runs half as many scripts side by side as one
   // alone would: a script that has to share the processor for long is stopped.
   const painting = await drawExample(JSON.parse(text) as Example, { parallel: 2 });
+  if (job.kind === "painting") return JSON.stringify(painting);
   const { png } = renderPainting(painting);
   return job.size === undefined ? png : shrinkImage(png, job.size, "webp");
 }

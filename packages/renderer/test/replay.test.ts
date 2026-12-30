@@ -123,6 +123,46 @@ describe("a brush replay", () => {
   );
 });
 
+describe("the position of a brush replay", () => {
+  it("can be set forward and back, and the replay goes on from there", () => {
+    const p = withLines(0.5);
+    const s = sheet(p);
+    const all = p.layers.reduce((n, l) => n + l.ops.length, 0);
+    const brush = new BrushReplay(s.ctx, p, idsOf(p));
+    const at: string[] = [];
+    for (let n = 0; n <= all; n++) {
+      brush.seek(n);
+      expect(brush.progress).toEqual({ painted: n, of: all });
+      at.push(s.hash());
+    }
+    expect(at.at(-1)).toBe(renderPainting(p).pixelHash);
+    // Back, also from the middle of the lines of a script op.
+    const script = p.layers[0]?.ops.length ?? 0;
+    brush.seek(script);
+    brush.next();
+    for (const n of [script, all, 1, script + 1, 0]) {
+      brush.seek(n);
+      expect(s.hash()).toBe(at[n]);
+    }
+    finish(brush);
+    expect(s.hash()).toBe(at.at(-1));
+  });
+
+  it("leaves the layers that are not replayed where they belong", () => {
+    const p = load();
+    const [, target] = p.layers;
+    if (target === undefined) throw new Error("two layers expected");
+    const s = sheet(p);
+    const brush = new BrushReplay(s.ctx, p, [target.id]);
+    const start = s.hash();
+    brush.seek(target.ops.length);
+    expect(brush.done).toBe(true);
+    expect(s.hash()).toBe(renderPainting(p).pixelHash);
+    brush.seek(0);
+    expect(s.hash()).toBe(start);
+  });
+});
+
 describe("a brush replay of a reply that is still arriving", () => {
   it("goes on from what is painted, and waits with the layers above", () => {
     const p = load();

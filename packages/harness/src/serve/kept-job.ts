@@ -5,6 +5,8 @@ export type KeptJob = { id: number; out: string } & (
   | { kind: "shrink"; png: string; size: number }
   /** A worked example: `hash` is the sha256 of the file the server read, in case it changed since. */
   | { kind: "example"; file: string; hash: string; size?: number }
+  /** Its painting instead, with the lines of its scripts, for a page that draws it itself. */
+  | { kind: "painting"; file: string; hash: string }
   /** A session.json as the history needs it, or as a page gets the whole of it (run-head.ts). */
   | { kind: "head"; file: string }
   | { kind: "record"; file: string }
