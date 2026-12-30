@@ -170,7 +170,7 @@ async function ffmpeg(
   if (failure !== undefined) throw failure;
   if (code !== 0) {
     throw new ExportError(
-      said.includes("libx264")
+      /Unknown encoder .*libx264/.test(said)
         ? "この ffmpeg では H.264 の動画を作れません。libx264 の入った ffmpeg を使ってください"
         : `ffmpeg が失敗しました（${said.trim() || `終了コード ${code}`}）`,
     );
