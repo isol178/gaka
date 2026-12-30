@@ -14,8 +14,10 @@ import {
   estimateSpend,
   filterRuns,
   lineageOf,
+  missingLines,
   modelsIn,
   needsBudget,
+  profileNote,
   roleMessages,
   stateLabel,
   usageByRole,
@@ -325,5 +327,34 @@ describe("the start screen", () => {
     expect(
       needsBudget(workflow, { planner: "a", painter: "a-workflow", critic: "b-workflow" }),
     ).toBe(true);
+  });
+});
+
+describe("the models to choose from", () => {
+  const profile = (id: string, more = {}) => ({
+    id,
+    model: id,
+    vision: true,
+    workflow: false,
+    pricing: { inputPerMTok: 4, outputPerMTok: 20 },
+    ...more,
+  });
+
+  it("tells the price and the limits of one apart from its name", () => {
+    expect(profileNote(profile("large"))).toBe("入力 $4・出力 $20（100万トークンあたり）");
+    expect(profileNote(profile("cc", { pricing: null, vision: false }))).toBe(
+      "Claude Code の workflow・画像を見られません",
+    );
+  });
+
+  it("says once what is missing for those that cannot be chosen", () => {
+    const profiles = [
+      profile("a", { missing: "KEY_1" }),
+      profile("b"),
+      profile("c", { missing: "KEY_2" }),
+      profile("d", { missing: "KEY_1" }),
+    ];
+    expect(missingLines(profiles)).toEqual(["KEY_1 が未設定: a、d", "KEY_2 が未設定: c"]);
+    expect(missingLines([profile("b")])).toEqual([]);
   });
 });

@@ -8,20 +8,17 @@ import type { RunDetail, RunSummary } from "../runs.ts";
 import { runHref } from "./address.ts";
 import type { ExampleCard } from "./examples.tsx";
 import { iterFile, once, postJson, smallUrl, usePolled } from "./load.ts";
-import { type ChosenModels, estimateSpend, needsBudget, usd } from "./model.ts";
+import {
+  type ChosenModels,
+  estimateSpend,
+  missingLines,
+  needsBudget,
+  profileNote,
+  usd,
+} from "./model.ts";
 import type { PaintState } from "./paint.tsx";
 import { BUSY_MS } from "./poll.ts";
 import { Button, Check, Failed, Field, Loading, Title } from "./ui.tsx";
-
-/** A model as the start screen lists it: price or workflow, and why it cannot be used. */
-function profileLabel(p: ProfileChoice): string {
-  const price =
-    p.pricing === null
-      ? "Claude Code の workflow"
-      : `入力 $${p.pricing.inputPerMTok}・出力 $${p.pricing.outputPerMTok}（100万トークンあたり）`;
-  const notes = [price, ...(p.vision ? [] : ["画像を見られない"])];
-  return `${p.id}（${notes.join("・")}）${p.missing !== undefined ? `: ${p.missing} が未設定` : ""}`;
-}
 
 function ModelSelect(props: {
   label: string;
@@ -30,21 +27,32 @@ function ModelSelect(props: {
   profiles: ProfileChoice[];
   extra?: { value: string; label: string }[];
 }) {
+  const chosen = props.profiles.find((p) => p.id === props.value);
+  const note = `${props.label}-note`;
   return (
-    <Field label={props.label}>
-      <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
-        {(props.extra ?? [{ value: "", label: "選んでください" }]).map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-        {props.profiles.map((p) => (
-          <option key={p.id} value={p.id} disabled={p.missing !== undefined}>
-            {profileLabel(p)}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <div>
+      <Field label={props.label}>
+        <select
+          value={props.value}
+          aria-describedby={note}
+          onChange={(e) => props.onChange(e.currentTarget.value)}
+        >
+          {(props.extra ?? [{ value: "", label: "選んでください" }]).map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+          {props.profiles.map((p) => (
+            <option key={p.id} value={p.id} disabled={p.missing !== undefined}>
+              {p.id}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p id={note} class="meta">
+        {chosen === undefined ? "" : profileNote(chosen)}
+      </p>
+    </div>
   );
 }
 
@@ -114,6 +122,7 @@ export function Start(props: { example?: string; from?: { run: string; iteration
     );
   }
   const byId = new Map(setup.profiles.map((p) => [p.id, p]));
+  const missing = missingLines(setup.profiles);
   const workflow = (id: string) => byId.get(id)?.workflow === true;
   const branch = props.from;
   const sourceDetail =
@@ -235,6 +244,16 @@ export function Start(props: { example?: string; from?: { run: string; iteration
               { value: "none", label: "使わない" },
             ]}
           />
+          {missing.length > 0 && (
+            <details>
+              <summary>選べないモデル</summary>
+              <ul class="meta">
+                {missing.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          )}
         </fieldset>
         <Field label="反復の上限">
           <input

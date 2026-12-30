@@ -1,6 +1,6 @@
 // The part of the atelier that exports a version (docs/plans/web-ui.md, P7). Runs in the browser.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ExportError, exportSize, type ImageFormat } from "../../export-plan.ts";
 import type { ExportInfo } from "../export-route.ts";
 import { getJson } from "./load.ts";
@@ -18,6 +18,49 @@ const FORMAT_NOTE: Record<ImageFormat, string> = {
  */
 function firstOmit(layers: string[]): string[] {
   return layers.length > 1 && layers[0] !== undefined ? [layers[0]] : [];
+}
+
+/** How long the choices have to rest before a picture is drawn from them. */
+const REST_MS = 400;
+
+/**
+ * The picture as it would be exported. A new one is drawn only once the choices rest, and until it is
+ * there the one before stays: each is drawn in a process of its own.
+ */
+function Preview({ src, clear }: { src: string; clear: boolean }) {
+  const [next, setNext] = useState(src);
+  const [shown, setShown] = useState<{ src: string; clear: boolean } | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (src === next) return;
+    const timer = setTimeout(() => setNext(src), REST_MS);
+    return () => clearTimeout(timer);
+  }, [src, next]);
+  const drawing = shown?.src !== src && failed !== src;
+  return (
+    <figure class={shown?.clear ? "preview checker" : "preview"} aria-busy={drawing}>
+      {shown !== undefined && <img src={shown.src} alt="書き出す絵の縮小表示" />}
+      {next !== shown?.src && (
+        <img
+          key={next}
+          src={next}
+          alt=""
+          hidden
+          onLoad={() => setShown({ src: next, clear })}
+          onError={() => setFailed(next)}
+        />
+      )}
+      <figcaption>
+        <span role="status">
+          {drawing
+            ? "縮小表示を描いています"
+            : failed === src
+              ? "縮小表示を描けませんでした"
+              : "選んだ大きさで描いてから縮めた表示"}
+        </span>
+      </figcaption>
+    </figure>
+  );
 }
 
 export function ExportPanel(props: {
@@ -64,6 +107,14 @@ export function ExportPanel(props: {
       return kept.length === 0 && transparent ? firstOmit(info.layers) : kept;
     });
   }, [layers]);
+  // Someone who comes to export goes to it, once its place on the page is known.
+  const box = useRef<HTMLDetailsElement>(null);
+  const known = info !== undefined;
+  useEffect(() => {
+    if (!props.open || !known) return;
+    box.current?.scrollIntoView({ block: "start" });
+    box.current?.querySelector("summary")?.focus({ preventScroll: true });
+  }, [known]);
   if (info === undefined) {
     return infoError === undefined ? null : (
       <p class="meta export">
@@ -106,6 +157,7 @@ export function ExportPanel(props: {
   };
   return (
     <details
+      ref={box}
       class="export panel"
       open={open}
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
@@ -212,12 +264,7 @@ export function ExportPanel(props: {
         </ul>
       )}
       {/* Only while open: each picture is drawn in a child process. */}
-      {open && ready && (
-        <figure class={transparent ? "preview checker" : "preview"}>
-          <img src={`${base}/preview?${query.toString()}`} alt="書き出す絵の縮小表示" />
-          <figcaption>選んだ大きさで描いてから縮めた表示</figcaption>
-        </figure>
-      )}
+      {open && ready && <Preview src={`${base}/preview?${query.toString()}`} clear={transparent} />}
       {ready ? (
         <ButtonLink
           {...(props.main ? { kind: "main" as const } : {})}

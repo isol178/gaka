@@ -20,7 +20,7 @@ export const PHASE_LABEL: Record<Progress["phase"], string> = {
   defining: "指摘を要件にまとめています",
   painting: "描いています",
   critiquing: "Critic が見ています",
-  choosing_final: "完成とする版をターミナルで尋ねています",
+  choosing_final: "完成とする版の回答を待っています",
   done: "完成",
   max_iterations: "反復の上限で終了",
   target_score: "目標点に到達して終了",

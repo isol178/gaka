@@ -400,7 +400,16 @@ const SCREENS: Screen[] = [
     path: runPath(RUNNING),
     active: VERSION_QUESTION,
     ready: ".question",
-    prepare: (page) => page.getByRole("button", { name: "今すぐ止める…" }).click(),
+    prepare: async (page) => {
+      // Every version to choose from comes with its picture.
+      const shown = await page
+        .locator(".choices img")
+        .evaluateAll((all) =>
+          Promise.all(all.map((i) => (i as HTMLImageElement).decode().then(() => true))),
+        );
+      expect(shown.length === 2, `${shown.length} of 2 versions to choose from have a picture`);
+      await page.getByRole("button", { name: "止める…" }).click();
+    },
   },
   {
     name: "compare",
@@ -727,6 +736,73 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   await close();
 }
 
+/** What the first look at an atelier on a phone holds, and that its line of the state stays (P7). */
+async function checkPhone(browser: Browser, url: string): Promise<void> {
+  const screen = (name: string) => SCREENS.find((s) => s.name === name) as Screen;
+  const height = 844;
+  const box = async (page: Page, selector: string) => {
+    const b = await page.locator(selector).first().boundingBox();
+    if (b === null) throw new Error(`${selector} is not shown`);
+    return { top: Math.round(b.y), bottom: Math.round(b.y + b.height) };
+  };
+  for (const [name, picture] of [
+    ["atelier", ".enlarge img"],
+    ["atelier-running", ".with-marks canvas"],
+    ["atelier-version", ".with-marks canvas"],
+  ] as const) {
+    // As it opens, before anything is pressed.
+    const { prepare: _, ...asOpened } = screen(name);
+    const { page, close } = await open(browser, url, asOpened, 390, "light");
+    const [bar, shown] = [await box(page, ".bar"), await box(page, picture)];
+    expect(bar.bottom <= shown.top, `${name}: the state is not above the picture`);
+    expect(shown.bottom <= height, `${name}: the picture ends at ${shown.bottom} of ${height}px`);
+    if (asOpened.active !== undefined) {
+      const [figure, question] = [await box(page, "figure.picture"), await box(page, ".question")];
+      expect(question.top - figure.bottom < 60, `${name}: the question is not below the picture`);
+      expect(question.top < height, `${name}: the question begins at ${question.top}px`);
+      await page.getByRole("button", { name: "質問へ" }).click();
+      const [line, title] = [await box(page, ".bar"), await box(page, "#question-title")];
+      expect(
+        title.top >= line.bottom && title.top < height / 2,
+        `${name}: 質問へ leads to ${title.top}px`,
+      );
+    }
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(100);
+    const after = await box(page, ".bar");
+    expect(after.top === 0, `${name}: scrolled down, the state is at ${after.top}px`);
+    await close();
+  }
+}
+
+/** Coming to export leads to its form, and a number typed digit by digit is drawn once (P7). */
+async function checkExport(browser: Browser, url: string): Promise<void> {
+  const path = `${runPath(FINISHED)}/export`;
+  const screen: Screen = { name: "export", title: "", path, ready: ".preview img:not([hidden])" };
+  const { page, close } = await open(browser, url, screen, 390, "light");
+  const summary = page.locator(".export summary");
+  const now = await summary.evaluate((e) => ({
+    top: e.getBoundingClientRect().top,
+    focused: e === document.activeElement,
+  }));
+  expect(now.top >= 0 && now.top < 422, `書き出す leads to a page with its form at ${now.top}px`);
+  expect(now.focused, "書き出す does not give the focus to the form");
+  await page.getByLabel("指定方法").selectOption("width");
+  const drawn: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/preview?")) drawn.push(new URL(r.url()).searchParams.get("width") ?? "");
+  });
+  const before = await page.locator(".preview img:not([hidden])").getAttribute("src");
+  await page.getByLabel("幅", { exact: true }).pressSequentially("1200", { delay: 80 });
+  expect(
+    (await page.locator(".preview img:not([hidden])").getAttribute("src")) === before,
+    "the picture before goes away while a size is typed",
+  );
+  await page.locator('.preview img:not([hidden])[src*="width=1200"]').waitFor();
+  expect(drawn.join() === "1200", `typing 1200 draws the widths ${drawn.join(", ")}`);
+  await close();
+}
+
 /** How long a history of many runs takes until its first picture shows, on a server just started. */
 async function timeHistory(browser: Browser, root: string, count: number): Promise<string> {
   const runsDir = join(root, "many");
@@ -928,6 +1004,13 @@ try {
   await checkKeyboard(browser, server.url).catch((err: unknown) =>
     problems.push(`keyboard: ${String(err).split("\n")[0]}`),
   );
+  for (const [name, check] of [
+    ["phone", checkPhone],
+    ["export", checkExport],
+  ] as const)
+    await check(browser, server.url).catch((err: unknown) =>
+      problems.push(`${name}: ${String(err).split("\n")[0]}`),
+    );
   const count = Number(values.runs);
   const time = count > 0 ? await timeHistory(browser, root, count) : "";
   const live = await followRun(browser, root).catch((err: unknown) => {
@@ -942,7 +1025,7 @@ try {
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
       ...[time, live].filter((line) => line !== ""),
       found.length === 0
-        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作に問題はありません。`
+        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、書き出しの縮小表示に問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );

@@ -197,13 +197,29 @@ export const APP_STYLE = `${TOKENS}
   .stage:active { cursor: grabbing; }
   .enlarged .stage img { max-width: none; border: 0; }
 
-  .atelier { display: grid; gap: var(--s4) var(--s5); align-items: start;
-    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "control control" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
-  .status { grid-area: status; } .status p { margin: 0 0 var(--s1); }
-  .picture { grid-area: picture; }
-  .roles { grid-area: roles; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
-  .versions { grid-area: versions; } .note { grid-area: note; }
+  .title { margin-bottom: var(--s2); }
+  .title h1 { margin: 0; }
+  .title.folded h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .unfold { padding: var(--s1) 0; font: inherit; font-size: var(--t1); color: var(--accent); background: none;
+    border: 0; text-decoration: underline; cursor: pointer; }
+  /* Stays at the top of the window. What the keyboard or a link goes to stops below it. */
+  html:has(.bar) { scroll-padding-top: 4.5rem; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3);
+    align-items: center; margin-bottom: var(--s4); padding: var(--s2) 0; background: var(--paper);
+    border-bottom: 1px solid var(--line); }
+  .bar > p { flex: 1 1 0; min-width: 0; min-height: 2.5rem; margin: 0; display: flex; gap: var(--s3);
+    align-items: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bar .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stop-ways { flex-basis: 100%; }
+  .atelier { display: grid; gap: var(--s5); align-items: start;
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
+  .atelier.blind-now { grid-template-columns: minmax(0, 1fr); }
+  .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+  /* As large as fits in the window with the line above and the buttons below it. */
+  .atelier .enlarge, .atelier .with-marks, .atelier .picture-box > canvas {
+    max-width: min(100%, calc(var(--ratio, 10) * max(16rem, 100dvh - 14rem))); }
+  .roles { grid-column: 1 / -1; display: grid; align-items: start; gap: var(--s4) var(--s5);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .cycle { list-style: none; margin: 0 0 var(--s2); padding: 0; display: flex; flex-wrap: wrap;
     gap: var(--s2); align-items: center; }
   .cycle li { display: flex; align-items: center; gap: var(--s2); }
@@ -236,22 +252,26 @@ export const APP_STYLE = `${TOKENS}
   .version img { width: 140px; }
   .note { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: end; }
   .note .meta { grid-column: 1 / -1; margin: 0; }
-  .paint-control { grid-area: control; display: grid; gap: var(--s3); border: 2px solid var(--accent); }
+  .paint-control { display: grid; gap: var(--s3); border: 2px solid var(--accent); }
   .paint-control p { margin: 0; }
   .paint-control code { background: var(--paper); padding: 0 var(--s1); }
   .question { display: grid; gap: var(--s2); }
   .question h2, .question ul, .question ol { margin: 0; }
+  .question h2:focus { outline-offset: var(--s1); }
+  .choices { list-style: none; padding: 0; display: grid; gap: var(--s3);
+    grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); }
+  .choices li { display: grid; gap: var(--s2); align-content: end; }
+  .choices img { display: block; width: 100%; box-shadow: var(--shadow); }
   .swatch { display: inline-block; padding: 0 var(--s2); margin-right: var(--s1); color: #fff;
     text-shadow: 0 0 2px #000; font-size: var(--t1); border: 1px solid var(--edge); }
 
-  .export { grid-area: export; }
   .export summary { font-weight: 600; }
   .export fieldset { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
   .export fieldset .meta { flex-basis: 100%; margin: 0; }
   .export .field input { width: 8rem; }
   .preview img { max-width: min(480px, 100%); }
   .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
-  .feedback { grid-area: feedback; display: grid; gap: var(--s3); }
+  .feedback { display: grid; gap: var(--s3); }
   .feedback h2, .feedback p { margin: 0; }
   .blind { display: grid; gap: var(--s2); border-top: 1px solid var(--line); padding-top: var(--s3); }
   .blind h3 { margin: 0; }
@@ -260,7 +280,6 @@ export const APP_STYLE = `${TOKENS}
   .examples .buttons { margin-top: var(--s2); }
   .example { display: grid; gap: var(--s5); align-items: start;
     grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
-  .example > .picture { grid-area: auto; }
   .example > div > .buttons { margin: var(--s4) 0; }
   .example-start { display: grid; gap: var(--s3); }
   .example-start pre { margin: 0; background: var(--surface); border: 1px solid var(--line);
@@ -272,11 +291,14 @@ export const APP_STYLE = `${TOKENS}
   .start input[type="number"] { max-width: 12rem; }
   .start .source { display: grid; gap: var(--s3); }
   .start .source img { max-width: min(320px, 100%); }
+  .start .field + .meta { min-height: 1.6em; margin: var(--s1) 0 0; }
   .start .cost p:last-child { margin: 0; }
 
+  /* What is chosen beside it changes the picture, which therefore stays in view. */
+  @media (min-width: 901px) { .atelier .picture { position: sticky; top: 4.5rem; } }
   @media (max-width: 900px) {
-    .atelier { grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
+    .atelier, .roles { grid-template-columns: minmax(0, 1fr); }
+    .bar .wide { display: none; }
     .side-by-side, .example { grid-template-columns: minmax(0, 1fr); }
     .player { grid-template-columns: auto minmax(0, 1fr); }
     .player input { grid-column: 1 / -1; }
