@@ -11,6 +11,7 @@
       "!.claude/skills",
       "!**/*.gen.ts",
       "!evals/results",
+      "!config/examples",
       "!dist",
       "!observer",
       "!**/*.md",

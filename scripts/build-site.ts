@@ -3,7 +3,7 @@
 // images are made here and never committed: the repository only keeps the DSL.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { contactSheet, renderPainting, shrinkImage } from "@gaka/renderer/node";
-import { loadExamples } from "../packages/harness/src/examples.ts";
+import { drawExample, loadExamples } from "../packages/harness/src/examples.ts";
 import { galleryOrder, galleryPage } from "../packages/harness/src/gallery.ts";
 
 const outdir = new URL("../dist/site/", import.meta.url);
@@ -17,8 +17,9 @@ mkdirSync(new URL("images/", outdir), { recursive: true });
 
 const paintings = galleryOrder(examples);
 const images: Buffer[] = [];
-for (const { id, painting } of paintings) {
-  const { png } = renderPainting(painting);
+for (const example of paintings) {
+  const { id } = example;
+  const { png } = renderPainting(await drawExample(example));
   const webp = await shrinkImage(png, 1024, "webp");
   writeFileSync(new URL(`images/${id}.png`, outdir), png);
   writeFileSync(new URL(`images/${id}.webp`, outdir), webp);

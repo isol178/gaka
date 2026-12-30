@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FONTS } from "@gaka/renderer";
 import { fontPath, renderPainting } from "@gaka/renderer/node";
-import { loadExamples } from "../examples.ts";
+import { drawExample, type Example, loadExamples } from "../examples.ts";
 import { appendUiFeedback, MAX_FEEDBACK_CHARS } from "../feedback.ts";
 import { appendNote, appendRewind, MAX_NOTE_CHARS } from "../notes.ts";
 import type { Progress } from "../progress.ts";
@@ -317,12 +317,35 @@ export interface WatchServer {
   close: () => Promise<void>;
 }
 
+/**
+ * The images of the examples, kept while the server runs: computing the lines of the scripts and
+ * drawing take seconds. One is made at a time, since a page asks for all of them at once.
+ */
+class ExampleImages {
+  readonly #kept = new Map<string, { of: string; png: Promise<Buffer> }>();
+  #last: Promise<unknown> = Promise.resolve();
+
+  get(e: Example): Promise<Buffer> {
+    const of = JSON.stringify([e.painting, e.drawnSha256]);
+    const kept = this.#kept.get(e.id);
+    if (kept?.of === of) return kept.png;
+    const png = this.#last.then(async () => renderPainting(await drawExample(e)).png);
+    this.#kept.set(e.id, { of, png });
+    // A failure is not kept, so the next request tries again.
+    this.#last = png.catch(() => {
+      if (this.#kept.get(e.id)?.png === png) this.#kept.delete(e.id);
+    });
+    return png;
+  }
+}
+
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
   const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
   let port = opts.port;
   const paints = opts.paint
     ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
     : undefined;
+  const exampleImages = new ExampleImages();
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, type: string, body: string | Buffer) => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -457,14 +480,24 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     // Worked examples of briefs (P4). Choosing one fills in a brief; it never starts a run.
     if (path === "/api/examples") {
       const { examples, errors } = loadExamples(opts.examplesDir);
-      return json(200, { examples: examples.map(({ painting: _p, ...rest }) => rest), errors });
+      return json(200, {
+        examples: examples.map(({ painting: _p, drawnSha256: _h, ...rest }) => rest),
+        errors,
+      });
     }
     const exampleImage = /^\/api\/examples\/([^/]+)\/image$/.exec(path);
     if (exampleImage !== null) {
       const id = segment(exampleImage[1] ?? "");
       const example = loadExamples(opts.examplesDir).examples.find((e) => e.id === id);
       if (example === undefined) return send(404, "text/plain", "not found");
-      return send(200, "image/png", renderPainting(example.painting).png);
+      exampleImages
+        .get(example)
+        .then((png) => send(200, "image/png", png))
+        .catch((err: unknown) => {
+          process.emitWarning(`gaka: example not drawn: ${String(err)}`);
+          send(500, "text/plain", "internal error");
+        });
+      return;
     }
     const exportRoute =
       /^\/api\/runs\/([^/]+)\/versions\/(\d+)\/(export|export-info|preview)$/.exec(path);
