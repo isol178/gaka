@@ -1,43 +1,37 @@
-// Bundles the browser gallery into dist/site. Also proves the renderer has no Node-only imports.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { build } from "esbuild";
+// Usage: pnpm site:build   (writes dist/site; no model calls)
+// Draws every painting in config/examples and builds the gallery that GitHub Pages shows. The
+// images are made here and never committed: the repository only keeps the DSL.
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { contactSheet, renderPainting, shrinkImage } from "@gaka/renderer/node";
+import { loadExamples } from "../packages/harness/src/examples.ts";
+import { galleryOrder, galleryPage } from "../packages/harness/src/gallery.ts";
 
 const outdir = new URL("../dist/site/", import.meta.url);
-mkdirSync(outdir, { recursive: true });
+const { examples, errors } = loadExamples();
+if (errors.length > 0) {
+  throw new Error(errors.map((e) => `${e.file}: ${e.error}`).join("\n"));
+}
 
-await build({
-  entryPoints: [new URL("./site/main.ts", import.meta.url).pathname],
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  target: "es2022",
-  minify: true,
-  outfile: new URL("main.js", outdir).pathname,
-  logLevel: "warning",
-});
+rmSync(outdir, { recursive: true, force: true });
+mkdirSync(new URL("images/", outdir), { recursive: true });
 
-writeFileSync(
-  new URL("index.html", outdir),
-  `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gaka gallery</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 2rem; background: #f6f4ef; color: #1f2a37; }
-  main { display: flex; flex-wrap: wrap; gap: 1.5rem; }
-  canvas { max-width: 100%; height: auto; box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
-  figcaption { margin-top: .5rem; font-size: .9rem; }
-</style>
-</head>
-<body>
-<h1>Gaka gallery</h1>
-<p>Sample paintings drawn in your browser by the reference Canvas 2D renderer.</p>
-<main></main>
-<script type="module" src="./main.js"></script>
-</body>
-</html>
-`,
-);
-console.log("built dist/site");
+const paintings = galleryOrder(examples);
+const images: Buffer[] = [];
+for (const { id, painting } of paintings) {
+  const { png } = renderPainting(painting);
+  const webp = await shrinkImage(png, 1024, "webp");
+  writeFileSync(new URL(`images/${id}.png`, outdir), png);
+  writeFileSync(new URL(`images/${id}.webp`, outdir), webp);
+  images.push(png);
+  console.log(`drew ${id} (PNG ${kb(png)}, WebP ${kb(webp)})`);
+}
+
+// The README shows this one image, so it follows the examples without being edited.
+const sheet = await contactSheet(images, { width: 1600, rowHeight: 500, gap: 16 });
+writeFileSync(new URL("sheet.webp", outdir), sheet);
+writeFileSync(new URL("index.html", outdir), galleryPage(paintings));
+console.log(`built dist/site (${paintings.length} paintings, sheet ${kb(sheet)})`);
+
+function kb(data: Buffer): string {
+  return `${Math.round(data.length / 1024)} KB`;
+}

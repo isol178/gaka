@@ -5,6 +5,7 @@ import { registerFonts } from "./fonts.ts";
 import { type Ctx2D, type RenderOptions, render, useSheets } from "./render.ts";
 
 export { fontPath, registerFonts } from "./fonts.ts";
+export { type Box, contactSheet, sheetLayout } from "./sheet.ts";
 export { type TextReport, textErrors, textReport } from "./text-check.ts";
 
 useSheets((width, height) => {
@@ -72,8 +73,12 @@ export function renderImage(p: Painting, opts: ImageOptions): Buffer {
     : canvas.toBuffer("image/png");
 }
 
-/** An encoded image (PNG, JPEG or SVG) made smaller, so that its long side is at most `longSide`, as PNG. */
-export async function shrinkImage(data: Buffer, longSide: number): Promise<Buffer> {
+/** An encoded image (PNG, JPEG or SVG) made smaller, so that its long side is at most `longSide`. */
+export async function shrinkImage(
+  data: Buffer,
+  longSide: number,
+  format: "png" | "webp" = "png",
+): Promise<Buffer> {
   if (!(Number.isInteger(longSide) && longSide > 0))
     throw new Error("longSide must be a whole number above 0");
   const image = await loadImage(data);
@@ -84,5 +89,5 @@ export async function shrinkImage(data: Buffer, longSide: number): Promise<Buffe
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(image, 0, 0, width, height);
-  return canvas.toBuffer("image/png");
+  return format === "webp" ? canvas.toBuffer("image/webp", 88) : canvas.toBuffer("image/png");
 }
