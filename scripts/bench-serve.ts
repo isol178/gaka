@@ -182,7 +182,7 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
       const top = Math.max(...first.value.map((a) => a.bytes));
       add(`${what}: 容量の合計（最大の1枚）`, `${size(bytes)}（${size(top)}）`);
       add(`${what}: 初回にすべて届くまで`, ms(first.ms));
-      add(`${what}: 初回に、別の要求が待つ最大`, ms(first.longest));
+      add(`${what}: 初回に、別のリクエストが待つ最大`, ms(first.longest));
       add(`${what}: 2回目にすべて届くまで（送った容量）`, `${ms(again.ms)}（${size(sent)}）`);
     };
 
@@ -217,7 +217,7 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
         await new Promise((r) => setTimeout(r, 1000));
       }
     });
-    add("履歴を開いている間に、別の要求が待つ最大", ms(open.longest));
+    add("履歴を開いている間に、別のリクエストが待つ最大", ms(open.longest));
 
     const mix = scriptEvery > 0 ? `${scriptEvery} 件に1件は script の絵` : "script の絵なし";
     console.log(`実行 ${count} 件（${mix}）、${cpus().length} コア、Node ${process.version}\n`);
