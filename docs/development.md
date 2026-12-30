@@ -39,7 +39,7 @@ pnpm bootstrap
 | `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
 | `pnpm bench:serve [--runs 200] [--script-every 10]` | `gaka serve` の速さを測る。一時フォルダに試験用の実行を作り、一覧、詳細、画像の時間と容量、その間に別のリクエストが待つ時間を表にする。`--script-every` は `script` 命令で大きくなった絵を混ぜる間隔で、0 なら混ぜない。モデルは呼ばない |
 | `pnpm bundle:check` | レンダラーと DSL の検証をブラウザ用にまとめられるか（Node 専用の import が混ざっていないか）を確かめる |
-| `pnpm adr:new <slug> --title "..."` | ADR の雛形を採番して作る |
+| `pnpm adr:new <slug> --title "..."` | ADR の雛形を `YYYYMMDD-<slug>.md` の名前で作る |
 
 ## Git の運用
 

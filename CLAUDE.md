@@ -35,13 +35,7 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 - **ハーネスの挙動を変えたら replay のケースを足す**: 再試行、予算、観察条件など、ループの振る舞いを変える変更には `evals/suites/replay.json` のケース（必要ならカセット）を伴わせる
 - **使い方は `docs/usage.md` に書く**: コマンドのオプションや画面の機能を変えたら `docs/usage.md` を直す。README は概要と始め方、目的別のコマンドの一覧に絞り、機能の詳しい説明を書き足さない
 - コミットは Conventional Commits（commitlint で検査）。スコープ例: `dsl`, `renderer`, `harness`, `evals`, `observer`, `ci`, `claude`
-
-## スキル（`.claude/skills/`）
-
-- 設計の相談や方針決め → `deliberate`。決まった非自明な判断 → `adr`
-- 3ファイル以上の実装に入る前 → `implementation-planning`。新規ファイル → `pattern-anchoring`
-- 原因がすぐ分からない不具合 → `systematic-debugging`。既知の罠は `docs/tips/` に書き足す
-- サブエージェントに委譲するときはプロンプトに `delegated-task-protocol` を明記する
+- 調査で見つけた罠は、症状・原因・対処を `docs/tips/` に書き足す
 
 ## フック（`.claude/settings.json`）
 

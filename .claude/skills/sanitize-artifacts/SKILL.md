@@ -1,6 +1,6 @@
 ---
 name: sanitize-artifacts
-description: Inspect and revise generated artifacts so they read as natural, standalone deliverables, without leaking prompt instructions, conversation history, implementation constraints, or production process artifacts into user-facing content.
+description: Inspect and revise generated artifacts so they read as natural, standalone deliverables, without leaking prompt instructions, conversation history, implementation constraints, or production process artifacts into user-facing content. Use when the user asks to clean up, sanitize, polish, or quality-check a document, page, README, or other deliverable produced in the current session, or says that it reads like a reply to the prompt or explains its own making.
 ---
 
 # sanitize-artifacts

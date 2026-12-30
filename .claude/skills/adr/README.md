@@ -6,27 +6,27 @@
 
 ## このスキルが解決する課題
 
-ADR は「書くべき」「書かないと困る」と言われるが、実際の運用では:
+ADR は「書くべき」「書かないと困る」と言われるが、実際の運用では次の問題が起きやすい:
 
-- **何を ADR にすべきかの基準が曖昧** で、過剰起票(ノイズ化)または過少起票(理由が残らない)に陥りやすい
-- **テンプレートだけ提供しても**、エージェントが起票判断や記述粒度を一貫させられない
-- **品質ゲート不在** で、出所不明・代替案省略・トレードオフ未記載の根拠の乏しい ADR が量産される
+- **何を ADR にすべきかの基準が曖昧** で、起票が多すぎて重要な記録が埋もれるか、少なすぎて判断の理由(why)が失われる
+- **テンプレートを用意するだけでは**、エージェントの起票判断や記述の粒度が一貫しない
+- **品質ゲートがない** ため、出所が不明、代替案がない、トレードオフが書かれていないなど、内容の不十分な ADR が増える
 
 このスキルは以下で対応する:
 
-1. **判定軸の一元化**: 「コードを見て理由が復元できるか?」という単一の問いに集約
-2. **6つの起票シグナル (S1〜S6)**: 該当パターンを具体例と失敗シナリオで提示
-3. **MADR 4.0.0 準拠**: Confirmation セクションを含む業界標準形式
-4. **自動検証**: `validate_adr.py` で構造・必須セクション・最低品質を機械チェック
-5. **自発検出 + ユーザー確認**: エージェントが起票候補を検出するが、必ず確認を挟む
+1. **判定軸の一元化**: 「コードを見て why が復元できるか?」という1つの問いで判断する
+2. **6つの起票シグナル** (S1〜S6): 該当するパターンを、具体例と失敗シナリオで示す
+3. **MADR 4.0.0 準拠**: Confirmation セクションを含む業界標準形式を採用する
+4. **自動検証**: `validate_adr.py` で構造・必須セクション・最低限の品質を自動でチェックする
+5. **自発検出 + ユーザー確認**: エージェントが起票候補を自分で検出し、起票前に必ずユーザーに確認する
 
 ## ディレクトリ構成
 
 ```
 adr/
-├── SKILL.md                 # エージェントが発動時に読むコア(判定軸 + 起票フロー)
+├── SKILL.md                 # スキル起動時にエージェントが読む本体(判定軸 + 起票フロー)
 ├── README.md                # このファイル(人間向け)
-├── references/              # エージェントが必要時のみ view する参考資料
+├── references/              # エージェントが必要なときだけ読む参考資料
 │   ├── signals.md           # 起票シグナル S1〜S6 の詳細・具体例・失敗シナリオ
 │   ├── madr-template.md     # 各セクションの記述ガイドと品質チェックリスト
 │   ├── antipatterns.md      # 「ADR ではないもの」の代表例
@@ -34,55 +34,55 @@ adr/
 ├── assets/
 │   └── adr-template.md      # MADR 4.0.0 テンプレート本体(new_adr.py が読む)
 └── scripts/
-    ├── new_adr.py           # 採番とテンプレートの展開
+    ├── new_adr.py           # ID の決定とテンプレートの展開
     └── validate_adr.py      # フォーマット検証
 ```
 
 Progressive Disclosure(skill-creator の3層構造)に従い:
 - メタデータ(常時): `SKILL.md` の front matter
-- 発動時: `SKILL.md` 本体(判定軸と最小フロー)
+- 起動時: `SKILL.md` 本体(判定軸と最小フロー)
 - 必要時: `references/` と `scripts/`
 
 ## クイックスタート
 
 ### スキルを使う(エージェント側)
 
-ユーザーが「ADR を書いて」「決定を残して」と発話するか、エージェントがコード変更中に S1〜S6 のシグナルを検出すると発動する。
+ユーザーが「ADR を書いて」「決定を残して」と発話するか、エージェントがコード変更中に S1〜S6 のシグナルを検出すると起動する。
 
-### 新規 ADR を起こす
+### 新規 ADR を作成する
 
 ```bash
 # 最小
-uv run python scripts/new_adr.py "use-iam-db-auth"
+uv run --no-project scripts/new_adr.py "use-iam-db-auth"
 
 # 推奨(タイトルとシグナルを明示)
-uv run python scripts/new_adr.py "use-iam-db-auth" \
+uv run --no-project scripts/new_adr.py "use-iam-db-auth" \
   --title "Use IAM authentication for DB access" \
   --signals S1,S2 \
   --decision-makers "Haruki,Claude"
 
 # 既存 ADR を覆す場合
-uv run python scripts/new_adr.py "use-pgbouncer" \
+uv run --no-project scripts/new_adr.py "use-pgbouncer" \
   --title "Adopt PgBouncer for connection pooling" \
-  --supersedes 3
+  --supersedes 20260115-use-iam-db-auth
 ```
 
-`docs/decisions/NNNN-<slug>.md` に MADR 4.0.0 テンプレートが展開される。`--supersedes` 指定時は対象の旧 ADR の `status` も自動更新される。
+`docs/decisions/YYYYMMDD-<slug>.md` に MADR 4.0.0 テンプレートが展開される。`--supersedes` 指定時は対象の旧 ADR の `status` も自動更新される。
 
 ### 検証する
 
 ```bash
 # 単一ファイル
-uv run python scripts/validate_adr.py docs/decisions/0001-use-iam-db-auth.md
+uv run scripts/validate_adr.py docs/decisions/20260115-use-iam-db-auth.md
 
 # ディレクトリ全体
-uv run python scripts/validate_adr.py docs/decisions/
+uv run scripts/validate_adr.py docs/decisions/
 
 # warning も error 扱いにする(CI 用)
-uv run python scripts/validate_adr.py --strict docs/decisions/
+uv run scripts/validate_adr.py --strict docs/decisions/
 ```
 
-## 何を ADR にすべきか / すべきでないか
+## ADR の対象と対象外
 
 ### 起票候補(S1〜S6 のいずれかに該当)
 
@@ -113,12 +113,12 @@ uv run python scripts/validate_adr.py --strict docs/decisions/
 デフォルトは `docs/decisions/` (Martin Fowler / MADR の推奨)。`docs/adr/` 等に変えたい場合:
 
 ```bash
-uv run python scripts/new_adr.py <slug> --decisions-dir docs/adr
+uv run --no-project scripts/new_adr.py <slug> --decisions-dir docs/adr
 ```
 
 ### テンプレートを編集する
 
-`assets/adr-template.md` を編集する。プレースホルダー(`{NUMBER}`, `{TITLE}` など)は `scripts/new_adr.py` の `render_template` 関数で置換される。新しいプレースホルダーを追加する場合は両方を更新する。
+`assets/adr-template.md` を編集する。プレースホルダー(`{TITLE}`, `{STATUS}` など)は `scripts/new_adr.py` の `render_template` 関数で置換される。新しいプレースホルダーを追加する場合は両方を更新する。
 
 ### 必須セクションを変える
 
@@ -146,18 +146,19 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install pyyaml
-      - run: uv run python .skills/adr/scripts/validate_adr.py --strict docs/decisions/
+      - run: python .skills/adr/scripts/validate_adr.py --strict docs/decisions/
 ```
 
 ## 設計上の選択
 
 このスキル自体の設計判断:
 
-- **判定軸を1つに絞った**: 「重要だから」「大きいから」のような複数軸は実際の運用で判断がぶれるため、理由の復元という単一軸に集約
-- **MADR 4.0.0 を採用**: 2024-09 にリリースされ、業界で広く使われている。決定の遵守をどう検証するかを書く Confirmation セクションがある
-- **自発起票には必ずユーザー確認**: エージェントが勝手に ADR を量産するとノイズ化する。検出は自発、起票は確認後
-- **機械チェック可能なものはスクリプト化**: 構造・必須セクション・最低項目数。文体・出所妥当性・実効性は人間判断
-- **references/ への分離**: SKILL.md を <500 行に保ち、詳細は必要時のみエージェントが読む(Progressive Disclosure)
+- **判定軸を1つに絞った**: 「重要だから」「大きいから」のような複数の軸では運用時に判断がばらつくため、「why を復元できるか」だけで判断する
+- **MADR 4.0.0 を採用**: 2024-09 にリリースされた業界デファクト。Confirmation セクションで、決定が守られているかの検証方法を記録できる
+- **連番ではなく日付と slug を ID にした**: 連番は、並行するブランチで同じ番号が付いてもファイル名が異なるため、Git のコンフリクトにならず重複に気づけない。`YYYYMMDD-slug` なら調整なしで一意になり、同じ日に同じ slug で起票した場合だけ、マージ時のコンフリクトとして検出できる。連番で作成済みの ADR は改名せず、検証と supersede の対象として引き続き扱う
+- **自発起票には必ずユーザー確認**: エージェントが確認なしに ADR を増やすと、重要な記録が埋もれる。検出はエージェントが自分で行い、起票はユーザーの確認後に行う
+- **自動でチェックできるものはスクリプト化**: 対象は構造・必須セクション・最低項目数。文体・出所の妥当性・実効性は人間が判断する
+- **references/ への分離**: SKILL.md を500行未満に保ち、詳細はエージェントが必要なときだけ読む(Progressive Disclosure)
 
 詳細な出典は `references/bibliography.md`。
 
@@ -167,7 +168,7 @@ jobs:
 
 - Michael Nygard, "Documenting Architecture Decisions" (2011) — ADR 概念の原典
 - [MADR 4.0.0](https://adr.github.io/madr/) — 採用テンプレート
-- Zdun et al., "Sustainable Architectural Decisions" (IEEE Software, 2013) — Y-statement 出典
+- Zdun et al., "Sustainable Architectural Design Decisions" (IEEE Software, 2013) — Y-statement 出典
 - [Martin Fowler, "Architecture Decision Record"](https://martinfowler.com/bliki/ArchitectureDecisionRecord.html)
 - [AWS Prescriptive Guidance: ADR](https://docs.aws.amazon.com/prescriptive-guidance/latest/architectural-decision-records/)
 - [Microsoft Azure WAF: ADR](https://learn.microsoft.com/en-us/azure/well-architected/architect-role/architecture-decision-record)
