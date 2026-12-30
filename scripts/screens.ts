@@ -455,7 +455,7 @@ async function open(
   // tsx wraps the functions sent to the page in a helper that only exists in Node.
   await context.addInitScript("globalThis.__name = (f) => f");
   const page = await context.newPage();
-  page.setDefaultTimeout(60_000);
+  page.setDefaultTimeout(30_000);
   page.on("pageerror", (err) => problems.push(`${s.name}: ${err.message}`));
   await answerRoutes(page, url, s.active);
   await page.goto(new URL(s.path, url).href);
@@ -463,6 +463,37 @@ async function open(
   await s.prepare?.(page);
   await pictures(page);
   return { page, close: () => context.close() };
+}
+
+/** Checks one page at one width, and keeps its picture. */
+async function take(
+  browser: Browser,
+  url: string,
+  s: Screen,
+  width: number,
+  scheme: "light" | "dark",
+): Promise<void> {
+  const { page, close } = await open(browser, url, s, width, scheme);
+  const wide = await stickingOut(page);
+  expect(wide.length === 0, `${s.name} is wider than ${width}px: ${wide.join(", ")}`);
+  if (width !== NARROWEST)
+    await page.screenshot({
+      path: join(out, `${s.name}-${width}-${scheme}.jpg`),
+      type: "jpeg",
+      quality: 80,
+      fullPage: true,
+      animations: "disabled",
+    });
+  await close();
+}
+
+/** Does `work` for every item, at most `atOnce` at a time. */
+async function each<T>(items: T[], atOnce: number, work: (item: T) => Promise<void>) {
+  const rest = [...items];
+  const next = async () => {
+    for (let item = rest.shift(); item !== undefined; item = rest.shift()) await work(item);
+  };
+  await Promise.all(Array.from({ length: atOnce }, next));
 }
 
 /** The name and the text of what has the focus. */
@@ -541,8 +572,8 @@ async function timeHistory(browser: Browser, root: string, count: number): Promi
   mkdirSync(runsDir);
   await makeRuns(runsDir, count, 10);
   const server = await startWatchServer({ runsDir, port: 0, cacheDir: join(root, "many-cache") });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const first = async () => {
       const from = performance.now();
       await page.goto(new URL("/app/", server.url).href);
@@ -554,6 +585,8 @@ async function timeHistory(browser: Browser, root: string, count: number): Promi
     };
     return `履歴 ${count} 件を開いて最初の絵が出るまで: 初回 ${await first()} ms、2回目 ${await first()} ms`;
   } finally {
+    // First the page: the server waits for the connections it keeps open.
+    await page.close();
     await server.close();
   }
 }
@@ -589,29 +622,14 @@ const server = await startWatchServer({
   env: { ANTHROPIC_API_KEY: "none" },
 });
 try {
-  for (const s of SCREENS) {
-    for (const width of [NARROWEST, ...WIDTHS]) {
-      for (const scheme of width === NARROWEST ? (["light"] as const) : SCHEMES) {
-        try {
-          const { page, close } = await open(browser, server.url, s, width, scheme);
-          const wide = await stickingOut(page);
-          expect(wide.length === 0, `${s.name} is wider than ${width}px: ${wide.join(", ")}`);
-          if (width !== NARROWEST)
-            await page.screenshot({
-              path: join(out, `${s.name}-${width}-${scheme}.jpg`),
-              type: "jpeg",
-              quality: 80,
-              fullPage: true,
-              animations: "disabled",
-            });
-          await close();
-        } catch (err) {
-          problems.push(`${s.name} at ${width}px (${scheme}): ${String(err).split("\n")[0]}`);
-        }
-      }
-    }
+  await each(SCREENS, 4, async (s) => {
+    for (const width of [NARROWEST, ...WIDTHS])
+      for (const scheme of width === NARROWEST ? (["light"] as const) : SCHEMES)
+        await take(browser, server.url, s, width, scheme).catch((err: unknown) =>
+          problems.push(`${s.name} at ${width}px (${scheme}): ${String(err).split("\n")[0]}`),
+        );
     console.log(`took ${s.name}`);
-  }
+  });
   await checkKeyboard(browser, server.url).catch((err: unknown) =>
     problems.push(`keyboard: ${String(err).split("\n")[0]}`),
   );

@@ -41,6 +41,17 @@ import {
   versionsOf,
 } from "./model.ts";
 import { ask, BUSY_MS, type Connection, followConnection, IDLE_MS, poll } from "./poll.ts";
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Check,
+  Failed,
+  Field,
+  Loading,
+  leavePage,
+  Title,
+} from "./ui.tsx";
 
 const iterFile = (index: number) => `iter-${String(index).padStart(2, "0")}`;
 const fileUrl = (run: string, file: string) =>
@@ -81,7 +92,10 @@ const runHref = (name: string) => `#/runs/${encodeURIComponent(name)}`;
 function useRoute(): Route {
   const [route, setRoute] = useState(() => routeOf(location.hash));
   useEffect(() => {
-    const onChange = () => setRoute(routeOf(location.hash));
+    const onChange = () => {
+      leavePage();
+      setRoute(routeOf(location.hash));
+    };
     addEventListener("hashchange", onChange);
     return () => removeEventListener("hashchange", onChange);
   }, []);
@@ -126,6 +140,13 @@ function ConnectionLine() {
   );
 }
 
+/** The pages in the header. A page reached from another one counts as part of it. */
+const NAV: { href: string; name: string; pages: Route["page"][] }[] = [
+  { href: "#/", name: "履歴", pages: ["history", "atelier", "compare"] },
+  { href: "#/start", name: "描き始める", pages: ["start"] },
+  { href: "#/examples", name: "作例", pages: ["examples"] },
+];
+
 function App() {
   const route = useRoute();
   return (
@@ -134,9 +155,20 @@ function App() {
         <a href="#/" class="home">
           Gaka
         </a>
-        <a href="#/start">描き始める</a>
-        <a href="#/examples">お題の作例</a>
-        <span class="local">この PC 内だけで動作しています</span>
+        <nav aria-label="画面">
+          {NAV.map(({ href, name, pages }) => (
+            <a
+              key={href}
+              href={href}
+              {...(pages.includes(route.page)
+                ? { "aria-current": route.page === pages[0] ? "page" : "true" }
+                : {})}
+            >
+              {name}
+            </a>
+          ))}
+        </nav>
+        <span class="meta">この PC 内だけで動作しています</span>
         <UiFeedbackForm />
       </header>
       <ConnectionLine />
@@ -179,15 +211,13 @@ function History() {
     setPicked((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name].slice(-2)));
   return (
     <section aria-labelledby="history-title">
-      <h1 id="history-title">履歴</h1>
+      <Title id="history-title">履歴</Title>
       <AgreementLine />
       <div class="filters">
-        <label>
-          お題
+        <Field label="お題">
           <input value={text} onInput={(e) => setText(e.currentTarget.value)} />
-        </label>
-        <label>
-          モデル
+        </Field>
+        <Field label="モデル">
           <select value={model} onChange={(e) => setModel(e.currentTarget.value)}>
             <option value="">すべて</option>
             {modelsIn(runs).map((m) => (
@@ -196,9 +226,8 @@ function History() {
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          終了状態
+        </Field>
+        <Field label="終了状態">
           <select value={state} onChange={(e) => setState(e.currentTarget.value)}>
             <option value="">すべて</option>
             {states.map((s) => (
@@ -207,7 +236,7 @@ function History() {
               </option>
             ))}
           </select>
-        </label>
+        </Field>
       </div>
       <p class="compare-line" aria-live="polite">
         {picked.length === 2 ? (
@@ -218,10 +247,11 @@ function History() {
           `比べたい実行を2件選んでください（${picked.length}/2）`
         )}
       </p>
-      {error !== undefined && value === undefined && (
-        <p role="alert">履歴を読み込めません（{error}）</p>
+      {value === undefined &&
+        (error === undefined ? <Loading /> : <Failed>履歴を読み込めません（{error}）</Failed>)}
+      {value !== undefined && shown.length === 0 && (
+        <p class="notice">該当する実行はありません。</p>
       )}
-      {value !== undefined && shown.length === 0 && <p>該当する実行はありません。</p>}
       <ul class="runs">
         {shown.map((r) => (
           <RunCard
@@ -234,6 +264,17 @@ function History() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** How a run stands. What the state is in words comes from the same labels everywhere. */
+function StateBadge({ run }: { run: RunSummary }) {
+  const bad = run.state === "error" || run.state === "interrupted";
+  return (
+    <Badge {...(run.running ? { tone: "busy" as const } : bad ? { tone: "bad" as const } : {})}>
+      {stateLabel(run.state)}
+      {run.running ? "（実行中）" : ""}
+    </Badge>
   );
 }
 
@@ -252,7 +293,7 @@ function RunCard(props: {
           .filter((m) => m !== undefined)
           .join(" / ");
   return (
-    <li class="run">
+    <li class="run panel">
       <a href={runHref(r.name)} class="thumb">
         {r.image !== null ? (
           <img
@@ -271,8 +312,7 @@ function RunCard(props: {
           <a href={runHref(r.name)}>{r.brief ?? "お題の記録なし"}</a>
         </p>
         <p class="meta">
-          {new Date(r.updatedAt).toLocaleString()}・{stateLabel(r.state)}
-          {r.running ? "（実行中）" : ""}
+          <StateBadge run={r} /> {new Date(r.updatedAt).toLocaleString()}
         </p>
         <p class="meta">
           点数 {r.finalScore ?? "記録なし"}・費用の目安 {usd(r.spentUsd)}・モデル {models}
@@ -288,10 +328,9 @@ function RunCard(props: {
             <a href={`${runHref(r.name)}/export`}>書き出す</a>
           </p>
         )}
-        <label class="pick">
-          <input type="checkbox" checked={props.picked} onChange={props.onPick} />
+        <Check checked={props.picked} onChange={props.onPick}>
           比べる
-        </label>
+        </Check>
       </div>
     </li>
   );
@@ -303,7 +342,7 @@ function Compare(props: { runs: [string, string] }) {
   }, []);
   return (
     <section aria-labelledby="compare-title">
-      <h1 id="compare-title">2件の比較</h1>
+      <Title id="compare-title">2件の比較</Title>
       <div class="side-by-side">
         {props.runs.map((name) => (
           <CompareColumn key={name} name={name} />
@@ -319,7 +358,7 @@ function CompareColumn({ name }: { name: string }) {
     whileRunning,
   );
   if (value === undefined)
-    return <p>{error === undefined ? "読み込んでいます" : "読み込めません"}</p>;
+    return error === undefined ? <Loading /> : <Failed>読み込めません（{error}）</Failed>;
   const s = value.summary;
   return (
     <article>
@@ -431,11 +470,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
     [plan, versions.length, versions.at(-1)?.index, origin, pending?.iteration],
   );
   if (detail === undefined || s === undefined) {
-    return error === undefined ? (
-      <p>読み込んでいます</p>
-    ) : (
-      <p role="alert">この実行を開けません（{error}）</p>
-    );
+    return error === undefined ? <Loading /> : <Failed>この実行を開けません（{error}）</Failed>;
   }
   const progress = detail.progress;
   const working = s.running ? activeRole(progress?.phase) : undefined;
@@ -455,9 +490,9 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   return (
     <section class="atelier" aria-labelledby="atelier-title">
       <div class="status">
-        <h1 id="atelier-title">{s.brief ?? "お題の記録なし"}</h1>
+        <Title id="atelier-title">{s.brief ?? "お題の記録なし"}</Title>
         <p aria-live="polite">
-          {stateLabel(s.state)}・反復 {s.iterations ?? "記録なし"}
+          <StateBadge run={s} /> 反復 {s.iterations ?? "記録なし"}
           {maxIterations !== undefined ? `/${maxIterations}` : ""}・費用の目安 {usd(s.spentUsd)}
           {s.budgetUsd !== null ? ` / 予算 $${s.budgetUsd}` : ""}
         </p>
@@ -506,6 +541,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
           run={run}
           version={shown ?? detail.record?.finalIteration ?? versions.at(-1)?.index ?? 1}
           open={exporting}
+          main={!waiting}
         />
       )}
     </section>
@@ -553,31 +589,35 @@ function RoleDiagram(props: {
 function UsageTable({ usage }: { usage: ReturnType<typeof usageByRole> }) {
   if (usage.length === 0) return <p class="meta">使用量の記録がありません。</p>;
   return (
-    <table class="usage">
-      <caption>トークンと費用（呼び出しが終わるたびに更新。費用は記録できた分の目安）</caption>
-      <thead>
-        <tr>
-          <th scope="col">役割</th>
-          <th scope="col">モデル</th>
-          <th scope="col">呼び出し</th>
-          <th scope="col">入力</th>
-          <th scope="col">出力</th>
-          <th scope="col">費用の目安</th>
-        </tr>
-      </thead>
-      <tbody>
-        {usage.map((u) => (
-          <tr key={u.role}>
-            <th scope="row">{ROLE_NAMES[u.role]}</th>
-            <td>{u.model ?? "記録なし"}</td>
-            <td>{u.calls ?? "記録なし"}</td>
-            <td>{u.inputTokens ?? "記録なし"}</td>
-            <td>{u.outputTokens ?? "記録なし"}</td>
-            <td>{usd(u.costUsd)}</td>
+    // The box takes the focus so that the keyboard can scroll it on a narrow screen.
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls.
+    <section class="scroll" aria-label="トークンと費用" tabIndex={0}>
+      <table class="usage">
+        <caption>トークンと費用（呼び出しが終わるたびに更新。費用は記録できた分の目安）</caption>
+        <thead>
+          <tr>
+            <th scope="col">役割</th>
+            <th scope="col">モデル</th>
+            <th scope="col">呼び出し</th>
+            <th scope="col">入力</th>
+            <th scope="col">出力</th>
+            <th scope="col">費用の目安</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {usage.map((u) => (
+            <tr key={u.role}>
+              <th scope="row">{ROLE_NAMES[u.role]}</th>
+              <td>{u.model ?? "記録なし"}</td>
+              <td>{u.calls ?? "記録なし"}</td>
+              <td>{u.inputTokens ?? "記録なし"}</td>
+              <td>{u.outputTokens ?? "記録なし"}</td>
+              <td>{usd(u.costUsd)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -641,9 +681,7 @@ function Versions(props: {
               </span>
             </button>
             {props.rewind !== undefined && (
-              <button type="button" onClick={() => back(it.index)}>
-                この版から描き直す
-              </button>
+              <Button onClick={() => back(it.index)}>この版から描き直す</Button>
             )}
             {props.rewind === undefined && props.branch === true && (
               <a
@@ -692,15 +730,14 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
         if (result.startsWith("送信しました")) setText("");
       }}
     >
-      <label>
-        次の描き直しへの指示
+      <Field label="次の描き直しへの指示">
         <input
           value={text}
           onInput={(e) => setText(e.currentTarget.value)}
           placeholder="例: 空をもっと暗く"
         />
-      </label>
-      <button type="submit">送信</button>
+      </Field>
+      <Button type="submit">送信</Button>
       <p aria-live="polite" class="meta">
         {status}
       </p>
@@ -729,7 +766,13 @@ function firstOmit(layers: string[]): string[] {
   return layers.length > 1 && layers[0] !== undefined ? [layers[0]] : [];
 }
 
-function ExportPanel(props: { run: string; version: number; open: boolean }) {
+function ExportPanel(props: {
+  run: string;
+  version: number;
+  open: boolean;
+  /** Whether this is what the page is for now: not while a question waits for the person. */
+  main: boolean;
+}) {
   const [format, setFormat] = useState<ImageFormat>("png");
   const [mode, setMode] = useState<"scale" | "width" | "height">("scale");
   const [scale, setScale] = useState(1);
@@ -809,7 +852,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
   };
   return (
     <details
-      class="export"
+      class="export panel"
       open={open}
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
@@ -817,24 +860,21 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
       <fieldset>
         <legend>形式</legend>
         {info.formats.map((f) => (
-          <label key={f}>
-            <input
-              type="radio"
-              name="format"
-              value={f}
-              checked={format === f}
-              disabled={f === "jpeg" && transparent}
-              onChange={() => setFormat(f)}
-            />
+          <Check
+            key={f}
+            name="format"
+            checked={format === f}
+            disabled={f === "jpeg" && transparent}
+            onChange={() => setFormat(f)}
+          >
             {f.toUpperCase()}
-          </label>
+          </Check>
         ))}
         <p class="meta">{FORMAT_NOTE[format]}</p>
       </fieldset>
       <fieldset>
         <legend>大きさ</legend>
-        <label>
-          指定方法
+        <Field label="指定方法">
           <select
             value={mode}
             onChange={(e) => setMode(e.currentTarget.value as "scale" | "width" | "height")}
@@ -843,10 +883,9 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
             <option value="width">幅（px）</option>
             <option value="height">高さ（px）</option>
           </select>
-        </label>
+        </Field>
         {mode === "scale" ? (
-          <label>
-            倍率
+          <Field label="倍率">
             <select value={scale} onChange={(e) => setScale(Number(e.currentTarget.value))}>
               {info.scales.map((k) => (
                 <option
@@ -858,16 +897,15 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
         ) : (
-          <label>
-            {mode === "width" ? "幅" : "高さ"}
+          <Field label={mode === "width" ? "幅" : "高さ"}>
             <input
               inputMode="numeric"
               value={pixels}
               onInput={(e) => setPixels(e.currentTarget.value)}
             />
-          </label>
+          </Field>
         )}
         <p class="meta" aria-live="polite">
           {size !== undefined
@@ -876,8 +914,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
         </p>
       </fieldset>
       {format === "jpeg" && (
-        <label>
-          画質（1〜100）
+        <Field label="画質（1〜100）">
           <input
             type="number"
             min={1}
@@ -885,37 +922,29 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
             value={quality}
             onInput={(e) => setQuality(e.currentTarget.value)}
           />
-        </label>
+        </Field>
       )}
       {format !== "jpeg" && (
         <fieldset>
           <legend>背景</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={transparent}
-              onChange={(e) => toggleTransparent(e.currentTarget.checked)}
-            />
+          <Check checked={transparent} onChange={(e) => toggleTransparent(e.currentTarget.checked)}>
             背景を透過する
-          </label>
+          </Check>
           {transparent && (
             <>
               <p class="meta">
                 外すレイヤーを選んでください。半透明の筆致は下の色が透けなくなるので、見え方が変わることがあります。
               </p>
               {info.layers.map((l) => (
-                <label key={l}>
-                  <input
-                    type="checkbox"
-                    checked={omit.includes(l)}
-                    onChange={(e) =>
-                      setOmit((o) =>
-                        e.currentTarget.checked ? [...o, l] : o.filter((x) => x !== l),
-                      )
-                    }
-                  />
+                <Check
+                  key={l}
+                  checked={omit.includes(l)}
+                  onChange={(e) =>
+                    setOmit((o) => (e.currentTarget.checked ? [...o, l] : o.filter((x) => x !== l)))
+                  }
+                >
                   {l} を外す
-                </label>
+                </Check>
               ))}
             </>
           )}
@@ -936,9 +965,13 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
         </figure>
       )}
       {ready ? (
-        <a class="download" href={`${base}/export?${query.toString()}`} download>
+        <ButtonLink
+          {...(props.main ? { kind: "main" as const } : {})}
+          href={`${base}/export?${query.toString()}`}
+          download
+        >
           書き出す
-        </a>
+        </ButtonLink>
       ) : (
         <ul class="warn" aria-live="polite">
           {(size === undefined ? [sizeError] : problems).map((p) => (
@@ -1017,13 +1050,12 @@ function FeedbackPanel({
   };
   const name = (v: number | null) => (v === null ? "この実行" : `反復 ${v}`);
   return (
-    <section class="feedback" aria-labelledby="feedback-title">
+    <section class="feedback panel" aria-labelledby="feedback-title">
       <h2 id="feedback-title">評価</h2>
       <p class="meta">
         入力はすべて任意です。この PC の実行フォルダに保存するだけで、モデルには渡しません。
       </p>
-      <label>
-        対象
+      <Field label="対象">
         <select value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
           <option value="run">この実行</option>
           {(data?.versions ?? versions.map((v) => v.index)).map((v) => (
@@ -1032,29 +1064,23 @@ function FeedbackPanel({
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        ひとこと（任意）
+      </Field>
+      <Field label="ひとこと（任意）">
         <input value={note} maxLength={1000} onInput={(e) => setNote(e.currentTarget.value)} />
-      </label>
+      </Field>
       <div class="buttons">
-        <button type="button" onClick={() => rate("good")}>
-          良い
-        </button>
-        <button type="button" onClick={() => rate("bad")}>
-          悪い
-        </button>
+        <Button onClick={() => rate("good")}>良い</Button>
+        <Button onClick={() => rate("bad")}>悪い</Button>
       </div>
       {current !== undefined && (
         <p>
           {name(current.version)}のいまの評価: {RATING_LABEL[current.rating]}
           {current.note !== undefined ? `（${current.note}）` : ""}{" "}
-          <button
-            type="button"
+          <Button
             onClick={() => send({ kind: "withdraw", target: current.id }, "評価を取り消しました")}
           >
             取り消す
-          </button>
+          </Button>
         </p>
       )}
       {data !== undefined && data.skipped > 0 && (
@@ -1107,9 +1133,7 @@ function BlindCompare(props: {
       <div class="blind">
         <h3>2つの版を比べる</h3>
         <p class="meta">{agreementLine(props.data.agreement)}</p>
-        <button type="button" onClick={start}>
-          比べ始める
-        </button>
+        <Button onClick={start}>比べ始める</Button>
       </div>
     );
   }
@@ -1141,18 +1165,10 @@ function BlindCompare(props: {
       </div>
       {chosen === undefined ? (
         <div class="buttons">
-          <button type="button" onClick={() => setStarted(false)}>
-            キャンセル
-          </button>
-          <button type="button" onClick={() => pick(pair.left)}>
-            左が好き
-          </button>
-          <button type="button" onClick={() => pick(pair.right)}>
-            右が好き
-          </button>
-          <button type="button" onClick={() => pick(null)}>
-            決められない
-          </button>
+          <Button onClick={() => setStarted(false)}>キャンセル</Button>
+          <Button onClick={() => pick(pair.left)}>左が好き</Button>
+          <Button onClick={() => pick(pair.right)}>右が好き</Button>
+          <Button onClick={() => pick(null)}>決められない</Button>
         </div>
       ) : (
         <>
@@ -1165,9 +1181,7 @@ function BlindCompare(props: {
                   ? `Critic も同じ版を選んでいました（反復 ${pair.critic.picked}、${pair.critic.verdict}）。`
                   : `Critic は反復 ${pair.critic.picked} を選んでいました（${pair.critic.verdict}）。`}
           </p>
-          <button type="button" onClick={start}>
-            次の組を比べる
-          </button>
+          <Button onClick={start}>次の組を比べる</Button>
         </>
       )}
     </div>
@@ -1193,9 +1207,9 @@ function UiFeedbackForm() {
         aria-label="画面への意見"
         onInput={(e) => setNote(e.currentTarget.value)}
       />
-      <button type="button" disabled={note.trim() === ""} onClick={send}>
+      <Button disabled={note.trim() === ""} onClick={send}>
         保存
-      </button>
+      </Button>
       <p aria-live="polite" class="meta">
         {status}
       </p>
@@ -1218,11 +1232,11 @@ function Examples() {
     document.title = "お題の作例 - Gaka";
   }, []);
   if (value === undefined) {
-    return <p>{error === undefined ? "読み込んでいます" : `作例を読み込めません（${error}）`}</p>;
+    return error === undefined ? <Loading /> : <Failed>作例を読み込めません（{error}）</Failed>;
   }
   return (
     <section aria-labelledby="examples-title">
-      <h1 id="examples-title">お題の作例</h1>
+      <Title id="examples-title">お題の作例</Title>
       <p class="meta">
         どれも実際に描いた絵です。費用は記録した単価からの目安で、同じお題でも毎回変わります。
       </p>
@@ -1232,12 +1246,12 @@ function Examples() {
         </p>
       ))}
       {value.examples.length === 0 ? (
-        <p>作例はまだありません。終わった実行から gaka example で作れます。</p>
+        <p class="notice">作例はまだありません。終わった実行から gaka example で作れます。</p>
       ) : (
         <ul class="examples">
           {value.examples.map((e) => (
             <li key={e.id}>
-              <article>
+              <article class="panel">
                 <img
                   loading="lazy"
                   src={`/api/examples/${encodeURIComponent(e.id)}/image?size=${CARD}`}
@@ -1262,12 +1276,10 @@ function Examples() {
                   Gaka {versionLabel(e.gaka)}・{e.paintedOn}
                 </p>
                 <p class="buttons">
-                  <a class="download" href={`#/start/example/${encodeURIComponent(e.id)}`}>
+                  <ButtonLink href={`#/start/example/${encodeURIComponent(e.id)}`}>
                     このお題で描き始める
-                  </a>
-                  <button type="button" onClick={() => setChosen(e)}>
-                    ターミナル用のコマンドを見る
-                  </button>
+                  </ButtonLink>
+                  <Button onClick={() => setChosen(e)}>ターミナル用のコマンドを見る</Button>
                 </p>
               </article>
             </li>
@@ -1303,22 +1315,19 @@ function ExampleStart({ example }: { example: ExampleCard }) {
   return (
     <section class="example-start" aria-labelledby="example-start-title">
       <h2 id="example-start-title">「{example.title}」のお題をターミナルで描く</h2>
-      <label>
-        お題
+      <Field label="お題">
         <textarea value={brief} onInput={(e) => setBrief(e.currentTarget.value)} />
-      </label>
-      <label>
-        幅
+      </Field>
+      <Field label="幅">
         <input inputMode="numeric" value={width} onInput={(e) => setWidth(e.currentTarget.value)} />
-      </label>
-      <label>
-        高さ
+      </Field>
+      <Field label="高さ">
         <input
           inputMode="numeric"
           value={height}
           onInput={(e) => setHeight(e.currentTarget.value)}
         />
-      </label>
+      </Field>
       <p class="meta">
         ターミナルで描くときは、次のコマンドを実行してください。
         {example.unmetered
@@ -1330,9 +1339,7 @@ function ExampleStart({ example }: { example: ExampleCard }) {
           <pre>
             <code>{command}</code>
           </pre>
-          <button type="button" onClick={copy}>
-            コマンドをコピー
-          </button>
+          <Button onClick={copy}>コマンドをコピー</Button>
           <span aria-live="polite" class="meta">
             {copied}
           </span>
@@ -1366,8 +1373,7 @@ function ModelSelect(props: {
   extra?: { value: string; label: string }[];
 }) {
   return (
-    <label>
-      {props.label}
+    <Field label={props.label}>
       <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
         {(props.extra ?? [{ value: "", label: "選んでください" }]).map((o) => (
           <option key={o.value} value={o.value}>
@@ -1380,7 +1386,7 @@ function ModelSelect(props: {
           </option>
         ))}
       </select>
-    </label>
+    </Field>
   );
 }
 
@@ -1443,7 +1449,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
   }, [example?.id]);
 
   if (setup === undefined) {
-    return <p>{error === undefined ? "読み込んでいます" : `設定を読み込めません（${error}）`}</p>;
+    return error === undefined ? <Loading /> : <Failed>設定を読み込めません（{error}）</Failed>;
   }
   const byId = new Map(setup.profiles.map((p) => [p.id, p]));
   const workflow = (id: string) => byId.get(id)?.workflow === true;
@@ -1507,7 +1513,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
 
   return (
     <section class="start" aria-labelledby="start-title">
-      <h1 id="start-title">{branch === undefined ? "描き始める" : "この版から描き直す"}</h1>
+      <Title id="start-title">{branch === undefined ? "描き始める" : "この版から描き直す"}</Title>
       {busy && (
         <p class="warn" role="status">
           画面から始めた実行がまだ動いています（<a href={runHref(active.run)}>{active.run}</a>
@@ -1516,8 +1522,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
       )}
       <form onSubmit={start}>
         {branch === undefined ? (
-          <label>
-            お題
+          <Field label="お題">
             <textarea
               required
               value={brief}
@@ -1527,7 +1532,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             <span class="meta">
               <a href="#/examples">お題の作例</a>から選ぶこともできます。
             </span>
-          </label>
+          </Field>
         ) : (
           <div class="source">
             <img
@@ -1539,10 +1544,9 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
               {versionName(branch.iteration)}
               から描き直します。キャンバスと計画は元の実行のものを使います。
             </p>
-            <label>
-              最初の描き直しへの指示（任意。空なら Critic の指摘で直します）
+            <Field label="最初の描き直しへの指示（任意。空なら Critic の指摘で直します）">
               <textarea value={note} onInput={(e) => setNote(e.currentTarget.value)} />
-            </label>
+            </Field>
           </div>
         )}
         <fieldset>
@@ -1570,8 +1574,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             ]}
           />
         </fieldset>
-        <label>
-          反復の上限
+        <Field label="反復の上限">
           <input
             type="number"
             min="1"
@@ -1579,9 +1582,8 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             value={iterations}
             onInput={(e) => setIterations(e.currentTarget.value)}
           />
-        </label>
-        <label>
-          予算の上限（USD）
+        </Field>
+        <Field label="予算の上限（USD）">
           <input
             type="number"
             min="0.01"
@@ -1591,23 +1593,17 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             required={budgetNeeded}
             onInput={(e) => setBudget(e.currentTarget.value)}
           />
-        </label>
+        </Field>
         {branch === undefined && planner !== "none" && (
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={approvePlan}
-              onChange={(e) => setApprovePlan(e.currentTarget.checked)}
-            />
+          <Check checked={approvePlan} onChange={(e) => setApprovePlan(e.currentTarget.checked)}>
             計画を承認してから描く
-          </label>
+          </Check>
         )}
         <details>
           <summary>詳細設定</summary>
           {branch === undefined && (
             <>
-              <label>
-                幅
+              <Field label="幅">
                 <input
                   type="number"
                   min="64"
@@ -1615,9 +1611,8 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
                   value={width}
                   onInput={(e) => setWidth(e.currentTarget.value)}
                 />
-              </label>
-              <label>
-                高さ
+              </Field>
+              <Field label="高さ">
                 <input
                   type="number"
                   min="64"
@@ -1625,28 +1620,25 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
                   value={height}
                   onInput={(e) => setHeight(e.currentTarget.value)}
                 />
-              </label>
-              <label>
-                シード
+              </Field>
+              <Field label="シード">
                 <input
                   type="number"
                   min="0"
                   value={seed}
                   onInput={(e) => setSeed(e.currentTarget.value)}
                 />
-              </label>
+              </Field>
             </>
           )}
-          <label>
-            観察条件
+          <Field label="観察条件">
             <select value={condition} onChange={(e) => setCondition(e.currentTarget.value)}>
               <option value="A">A: 毎回、絵の全体を見る</option>
               <option value="B">B: 縮小画像と数値を見る（標準）</option>
               <option value="C">C: B に加えて、変わった部分と注目する部分の拡大も見る</option>
             </select>
-          </label>
-          <label>
-            目標点（0〜10、空なら上限まで描く）
+          </Field>
+          <Field label="目標点（0〜10、空なら上限まで描く）">
             <input
               type="number"
               min="0"
@@ -1655,33 +1647,21 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
               value={targetScore}
               onInput={(e) => setTargetScore(e.currentTarget.value)}
             />
-          </label>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={noStyle}
-              onChange={(e) => setNoStyle(e.currentTarget.checked)}
-            />
+          </Field>
+          <Check checked={noStyle} onChange={(e) => setNoStyle(e.currentTarget.checked)}>
             画風メモ（GAKA.md）を使わない
-          </label>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={noCompare}
-              onChange={(e) => setNoCompare(e.currentTarget.checked)}
-            />
+          </Check>
+          <Check checked={noCompare} onChange={(e) => setNoCompare(e.currentTarget.checked)}>
             前の版との比較をしない
-          </label>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={noComposition}
-              onChange={(e) => setNoComposition(e.currentTarget.checked)}
-            />
+          </Check>
+          <Check
+            checked={noComposition}
+            onChange={(e) => setNoComposition(e.currentTarget.checked)}
+          >
             構図の講評をしない
-          </label>
+          </Check>
         </details>
-        <div class="cost" aria-live="polite">
+        <div class="cost panel" aria-live="polite">
           {!chosen ? (
             <p class="meta">モデルを選ぶと、費用の目安を表示します。</p>
           ) : !budgetNeeded ? (
@@ -1709,9 +1689,9 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             を終了すると、区切りのよいところで止まります。
           </p>
         </div>
-        <button type="submit" class="download" disabled={sending || busy || !chosen}>
+        <Button type="submit" kind="main" disabled={sending || busy || !chosen}>
           描き始める
-        </button>
+        </Button>
         <p role="status" class="warn">
           {status}
         </p>
@@ -1745,7 +1725,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
   if (mine === undefined) return null;
   if (mine.ended !== undefined) {
     return (
-      <div class="paint-control">
+      <div class="paint-control panel">
         <p>
           画面から始めた実行は終わりました（{stateLabel(mine.ended.status)}）。
           {mine.ended.error !== undefined && <span class="warn">{mine.ended.error}</span>}
@@ -1776,7 +1756,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
   };
   const commands = mine.log.filter((l) => l.includes("/gaka-paint"));
   return (
-    <div class="paint-control">
+    <div class="paint-control panel">
       {commands.map((line) => (
         <p key={line}>
           {line.slice(0, line.indexOf("/gaka-paint"))}
@@ -1787,27 +1767,21 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
         <Question key={mine.question.id} question={mine.question} onAnswer={answer} />
       )}
       <div class="buttons">
-        <button type="button" onClick={() => stop("break")} disabled={mine.stopping !== undefined}>
+        <Button onClick={() => stop("break")} disabled={mine.stopping !== undefined}>
           区切りのよいところで止める
-        </button>
+        </Button>
         {confirmNow ? (
           <>
             <span>送信済みの呼び出しには料金がかかることがあります。今すぐ止めますか？</span>
-            <button type="button" onClick={() => stop("now")}>
+            <Button kind="danger" onClick={() => stop("now")}>
               今すぐ止める
-            </button>
-            <button type="button" onClick={() => setConfirmNow(false)}>
-              キャンセル
-            </button>
+            </Button>
+            <Button onClick={() => setConfirmNow(false)}>キャンセル</Button>
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmNow(true)}
-            disabled={mine.stopping === "now"}
-          >
+          <Button onClick={() => setConfirmNow(true)} disabled={mine.stopping === "now"}>
             今すぐ止める…
-          </button>
+          </Button>
         )}
       </div>
       <p class="meta" role="status">
@@ -1857,29 +1831,27 @@ function Question(props: {
           ))}
         </ul>
         <div class="buttons">
-          <button
-            type="button"
-            class="download"
-            onClick={() => props.onAnswer({ verdict: "approve" })}
-          >
+          <Button kind="main" onClick={() => props.onAnswer({ verdict: "approve" })}>
             承認して描く
-          </button>
-          <button type="button" onClick={() => props.onAnswer({ verdict: "reject" })}>
+          </Button>
+          <Button kind="danger" onClick={() => props.onAnswer({ verdict: "reject" })}>
             却下して終了
-          </button>
+          </Button>
         </div>
         {round.revisionsLeft > 0 ? (
-          <label>
-            直してほしい点（あと {round.revisionsLeft} 回作り直せます）
-            <textarea value={note} onInput={(e) => setNote(e.currentTarget.value)} />
-            <button
-              type="button"
-              disabled={note.trim() === ""}
-              onClick={() => props.onAnswer({ verdict: "revise", note })}
-            >
-              作り直しを依頼
-            </button>
-          </label>
+          <>
+            <Field label={`直してほしい点（あと ${round.revisionsLeft} 回作り直せます）`}>
+              <textarea value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+            </Field>
+            <div class="buttons">
+              <Button
+                disabled={note.trim() === ""}
+                onClick={() => props.onAnswer({ verdict: "revise", note })}
+              >
+                作り直しを依頼
+              </Button>
+            </div>
+          </>
         ) : (
           <p class="meta">これ以上は作り直せません。</p>
         )}
@@ -1902,12 +1874,12 @@ function Question(props: {
           ))}
         </ul>
         <div class="buttons">
-          <button type="button" class="download" onClick={() => props.onAnswer(true)}>
+          <Button kind="main" onClick={() => props.onAnswer(true)}>
             続ける
-          </button>
-          <button type="button" onClick={() => props.onAnswer(false)}>
+          </Button>
+          <Button kind="danger" onClick={() => props.onAnswer(false)}>
             ここで終了
-          </button>
+          </Button>
         </div>
       </section>
     );
@@ -1929,16 +1901,14 @@ function Question(props: {
       </ul>
       <div class="buttons">
         {v.versions.map((it) => (
-          <button type="button" key={it.index} onClick={() => props.onAnswer(it.index)}>
+          <Button key={it.index} onClick={() => props.onAnswer(it.index)}>
             {versionName(it.index)}
             {it.score !== undefined ? `（${it.score} 点）` : ""}
             {it.index === v.iteration ? "・悪くなった版" : it.index === v.base ? "・元の版" : ""}
-          </button>
+          </Button>
         ))}
         {v.planner === true && (
-          <button type="button" onClick={() => props.onAnswer(undefined)}>
-            Planner に任せる
-          </button>
+          <Button onClick={() => props.onAnswer(undefined)}>Planner に任せる</Button>
         )}
       </div>
     </section>

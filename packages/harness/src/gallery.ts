@@ -2,6 +2,7 @@
 // beside it. Only DSL is in the repository; scripts/build-site.ts draws the images when it builds.
 import type { Example } from "./examples.ts";
 import { EXAMPLE_CATEGORIES } from "./examples-plan.ts";
+import { TOKENS } from "./serve/style.ts";
 
 const REPO_URL = "https://github.com/isol178/gaka";
 
@@ -36,15 +37,8 @@ export function galleryPage(examples: Example[]): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gaka の作例</title>
 <meta name="description" content="LLM が筆致 DSL で描いた絵のギャラリー">
-<style>
-  :root { color-scheme: light dark; --paper: #f6f4ef; --ink: #1f2a37; --muted: #5b6470; --accent: #8a4b14; }
-  @media (prefers-color-scheme: dark) {
-    :root { --paper: #191b1f; --ink: #ece8df; --muted: #a5a9b0; --accent: #e0a36a; }
-  }
-  body { font-family: system-ui, sans-serif; line-height: 1.6; margin: 0 auto; max-width: 1440px;
-    padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; background: var(--paper); color: var(--ink); }
-  a { color: var(--accent); }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+<style>${TOKENS}
+  body { margin: 0 auto; max-width: 1440px; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
   header { margin-bottom: 2.5rem; }
   h1 { font-size: 1.8rem; margin: 0 0 .25rem; }
   header p { margin: 0; max-width: 42rem; }
@@ -52,7 +46,7 @@ export function galleryPage(examples: Example[]): string {
   /* Widths follow the ratios, so the paintings of a row are equally tall and none is cropped. */
   figure { margin: 0; flex: var(--ratio) 1 calc(var(--ratio) * 19rem); max-width: calc(var(--ratio) * 26rem); }
   @media (max-width: 40rem) { figure { max-width: none; } }
-  figure img { display: block; width: 100%; height: auto; box-shadow: 0 2px 12px rgb(0 0 0 / 20%); }
+  figure img { display: block; width: 100%; height: auto; box-shadow: var(--shadow); }
   h2 { font-size: 1.1rem; margin: .75rem 0 .1rem; }
   figcaption p { margin: 0; }
   .meta { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
