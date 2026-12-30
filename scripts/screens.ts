@@ -665,7 +665,8 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.getByRole("button", { name: "2件とも外す" }).click();
   await page.locator(".filters input").fill("の");
-  const last = page.locator(".wall .run a").last();
+  // Its picture: the other link of a run, 書き出す, leads down to the form for that.
+  const last = page.locator(".wall .run").last().locator("a").first();
   await last.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => scrollY);
   await last.click();
