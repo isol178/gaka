@@ -2,7 +2,8 @@
 // painting that a real run made, with the models it used, what it cost and how many iterations it
 // took. Only real runs become examples, so nothing here is made up. The painting is kept as DSL and
 // drawn when shown, so no image is stored.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Painting, validatePainting } from "@gaka/dsl";
 import { EXAMPLE_CATEGORIES, type ExampleCategory, type ExampleModels } from "./examples-plan.ts";
@@ -94,6 +95,42 @@ export function loadExamples(dir = EXAMPLES_DIR): {
     }
   }
   return { examples, errors };
+}
+
+/** The examples of a folder as last read, with the sha256 of each one's file by its id. */
+export interface ReadExamples extends ReturnType<typeof loadExamples> {
+  hashes: Map<string, string>;
+}
+
+/**
+ * Reads the examples of a folder, and again only once a file in it was added, removed or changed:
+ * checking a painting against the DSL is slow, and the pages ask for the examples many times.
+ */
+export function exampleReader(dir = EXAMPLES_DIR): () => ReadExamples {
+  let last: { files: string; read: ReadExamples } | undefined;
+  return () => {
+    const names = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
+    const files = names
+      .sort()
+      .map((f) => {
+        const { mtimeMs, size } = statSync(join(dir, f));
+        return `${f}:${mtimeMs}:${size}`;
+      })
+      .join("\n");
+    if (last?.files !== files) {
+      const read = loadExamples(dir);
+      const hashes = new Map(
+        read.examples.map((e) => [
+          e.id,
+          createHash("sha256")
+            .update(readFileSync(join(dir, `${e.id}.json`), "utf8"))
+            .digest("hex"),
+        ]),
+      );
+      last = { files, read: { ...read, hashes } };
+    }
+    return last.read;
+  };
 }
 
 /**

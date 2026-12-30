@@ -13,6 +13,9 @@ __pycache__/
 evals/results/
 runs/
 
+# Small pictures and drawn examples of gaka serve; made again when missing
+.cache/
+
 # Fonts, downloaded by `pnpm fonts`
 packages/renderer/fonts/
 

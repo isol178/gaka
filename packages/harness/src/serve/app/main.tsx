@@ -15,6 +15,7 @@ import type { Role } from "../../usage.ts";
 import { versionLabel } from "../../version.ts";
 import type { ExportInfo } from "../export-route.ts";
 import type { FeedbackSummary, RunFeedback } from "../feedback-route.ts";
+import { CARD, type ImageSize, THUMB } from "../image-size.ts";
 import type { PaintAnswer } from "../paint-protocol.ts";
 import type { ActivePaint, PaintSetupInfo, ProfileChoice } from "../paint-runs.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
@@ -45,6 +46,9 @@ const POLL_MS = 1000;
 const iterFile = (index: number) => `iter-${String(index).padStart(2, "0")}`;
 const fileUrl = (run: string, file: string) =>
   `/runs/${encodeURIComponent(run)}/${encodeURIComponent(file)}`;
+/** A small picture of a run's PNG, for lists. Where it is shown large, the page uses the whole one. */
+const smallUrl = (run: string, file: string, size: ImageSize) =>
+  `${fileUrl(run, file)}?size=${size}`;
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
@@ -246,7 +250,13 @@ function RunCard(props: {
     <li class="run">
       <a href={runHref(r.name)} class="thumb">
         {r.image !== null ? (
-          <img src={fileUrl(r.name, r.image)} alt={`${r.brief ?? r.name} の絵`} loading="lazy" />
+          <img
+            loading="lazy"
+            // The time changes with every new picture, also in a folder that is painted in again.
+            src={`${smallUrl(r.name, r.image, THUMB)}&v=${r.running ? r.iterations : r.updatedAt}`}
+            alt={`${r.brief ?? r.name} の絵`}
+            {...(r.imageSize ?? {})}
+          />
         ) : (
           <span class="no-image">絵なし</span>
         )}
@@ -311,7 +321,12 @@ function CompareColumn({ name }: { name: string }) {
         <a href={runHref(name)}>{s.brief ?? name}</a>
       </h2>
       {s.image !== null && (
-        <img class="large" src={fileUrl(name, s.image)} alt={`${s.brief ?? name} の絵`} />
+        <img
+          class="large"
+          src={fileUrl(name, s.image)}
+          alt={`${s.brief ?? name} の絵`}
+          {...(s.imageSize ?? {})}
+        />
       )}
       <p class="meta">
         {stateLabel(s.state)}・点数 {s.finalScore ?? "記録なし"}・反復 {s.iterations ?? "記録なし"}
@@ -610,7 +625,13 @@ function Versions(props: {
               aria-pressed={props.shown === it.index}
               onClick={() => props.onShow(props.shown === it.index ? undefined : it.index)}
             >
-              <img src={fileUrl(props.run, `${iterFile(it.index)}.png`)} alt="" />
+              <img
+                loading="lazy"
+                src={smallUrl(props.run, `${iterFile(it.index)}.png`, THUMB)}
+                alt=""
+                width={it.painting.canvas.width}
+                height={it.painting.canvas.height}
+              />
               <span>
                 反復 {it.index}・{it.critique.score} 点
                 {it.comparison !== undefined ? `・${COMPARISON_LABEL[it.comparison.verdict]}` : ""}
@@ -1215,8 +1236,11 @@ function Examples() {
             <li key={e.id}>
               <article>
                 <img
-                  src={`/api/examples/${encodeURIComponent(e.id)}/image`}
+                  loading="lazy"
+                  src={`/api/examples/${encodeURIComponent(e.id)}/image?size=${CARD}`}
                   alt={`${e.title} の作例`}
+                  width={e.canvas.width}
+                  height={e.canvas.height}
                 />
                 <h2>{e.title}</h2>
                 <p class="meta">
@@ -1505,7 +1529,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
         ) : (
           <div class="source">
             <img
-              src={fileUrl(branch.run, `${iterFile(branch.iteration)}.png`)}
+              src={smallUrl(branch.run, `${iterFile(branch.iteration)}.png`, CARD)}
               alt={`${versionName(branch.iteration)} の絵`}
             />
             <p>

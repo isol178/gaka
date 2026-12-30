@@ -1,7 +1,16 @@
 // The runs a local page may list and open (docs/plans/web-ui.md, P2). The files under runs/ are the
 // only record (D3): a run started on the terminal shows up the same way as any other.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
+import { pngSize } from "../model/types.ts";
 import type { Progress } from "../progress.ts";
 import { iterationImage } from "../recap.ts";
 import { isRunning } from "../rewind.ts";
@@ -32,6 +41,8 @@ export interface RunSummary {
   budgetUsd: number | null;
   /** The image of the finished painting (or the newest one so far), relative to the run. */
   image: string | null;
+  /** The size of that image, so a page can keep its place free; null when there is none to read. */
+  imageSize: { width: number; height: number } | null;
   parent: ParentRef | null;
   /** When the run's files last changed. */
   updatedAt: string;
@@ -126,6 +137,24 @@ export function isAbandoned(progress: Progress | null, progressFile: string, now
   }
 }
 
+/** The size of a PNG file in pixels, from its first bytes only; null for a file that is not one. */
+function imageSizeOf(path: string): { width: number; height: number } | null {
+  const head = Buffer.alloc(24);
+  try {
+    const fd = openSync(path, "r");
+    try {
+      if (readSync(fd, head, 0, 24, 0) < 24) return null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  if (head.toString("latin1", 1, 4) !== "PNG" || head.toString("latin1", 12, 16) !== "IHDR")
+    return null;
+  return pngSize(head);
+}
+
 function summarize(
   name: string,
   dir: string,
@@ -146,6 +175,11 @@ function summarize(
   const finalImage =
     candidate !== undefined && existsSync(join(dir, candidate)) ? candidate : undefined;
   const newest = progress?.lastIterationImage;
+  const image = ended
+    ? (finalImage ?? null)
+    : newest !== undefined && existsSync(join(dir, newest))
+      ? newest
+      : null;
   return {
     name,
     brief: (running ? progress?.brief : (record?.brief ?? progress?.brief)) ?? null,
@@ -168,11 +202,8 @@ function summarize(
         progress?.spentUsd ??
         null),
     budgetUsd: (running ? progress?.budgetUsd : record?.limits?.budgetUsd) ?? null,
-    image: ended
-      ? (finalImage ?? null)
-      : newest !== undefined && existsSync(join(dir, newest))
-        ? newest
-        : null,
+    image,
+    imageSize: image === null ? null : imageSizeOf(join(dir, image)),
     parent: (running ? progress?.parent : (record?.parent ?? progress?.parent)) ?? null,
     updatedAt: updatedAt(dir).toISOString(),
   };

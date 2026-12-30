@@ -33,10 +33,11 @@ pnpm bootstrap
 | `pnpm gaka paint ...` | 実モデルで1枚描く |
 | `pnpm prompts` | 各役割に送るプロンプトの一覧を `dist/prompts/index.html` に生成（モデルは呼ばない）。`--open` を付けるとブラウザで開く（macOS） |
 | `pnpm gaka replay --case <replay のケース id>` | カセットを間隔を空けて再生し、`runs/` に実行として残す。モデルは呼ばないので料金はかからない。見守りページや WebUI を試すときに使う。`--interval-ms` で間隔（標準は 1500）、`--cassette <ファイル> --brief "..."` で任意のカセット。`--iterations` `--retries` `--image-budget` `--budget-usd` などはケースの設定より優先し、使わないオプションはエラーにする。途中で終わると終了コード 1 |
-| `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く |
+| `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く。縮小した画像と作例の絵は `.cache/gaka/` に保存する。消しても、次に開いたときに作り直す |
 | `pnpm gaka export runs/<時刻> [--format png\|jpeg\|svg] [--scale 2]` | 実行の版を画像に書き出す（`runs/<時刻>/exports/` に保存） |
 | `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行を、お題の作例として `config/examples/<id>.json` に保存する。費用と反復回数は実行の記録から取る |
 | `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
+| `pnpm bench:serve [--runs 200] [--script-every 10]` | `gaka serve` の速さを測る。一時フォルダに試験用の実行を作り、一覧、詳細、画像の時間と容量、その間に別の要求が待つ時間を表にする。`--script-every` は `script` 命令で大きくなった絵を混ぜる間隔で、0 なら混ぜない。モデルは呼ばない |
 | `pnpm bundle:check` | レンダラーと DSL の検証をブラウザ用にまとめられるか（Node 専用の import が混ざっていないか）を確かめる |
 | `pnpm adr:new <slug> --title "..."` | ADR の雛形を採番して作る |
 

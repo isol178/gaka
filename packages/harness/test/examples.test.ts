@@ -7,6 +7,7 @@ import {
   EXAMPLES_DIR,
   ExampleError,
   exampleFromRun,
+  exampleReader,
   loadExamples,
   paintCommand,
   parseExample,
@@ -153,13 +154,37 @@ describe("the examples in config/examples", () => {
   );
 });
 
+describe("exampleReader", () => {
+  it("reads the folder again only once a file in it changed", async () => {
+    const dir = tempDir();
+    const example = exampleFromRun(await finishedRun(), meta);
+    writeExample(example, dir);
+    const read = exampleReader(dir);
+    const first = read();
+    expect(first.examples.map((e) => e.id)).toEqual(["lake"]);
+    expect(read()).toBe(first);
+    writeExample({ ...example, title: "別の題" }, dir);
+    const second = read();
+    expect(second.examples[0]?.title).toBe("別の題");
+    expect(second.hashes.get("lake")).not.toBe(first.hashes.get("lake"));
+    rmSync(join(dir, "lake.json"));
+    expect(read().examples).toEqual([]);
+    expect(exampleReader(join(dir, "missing"))().examples).toEqual([]);
+  });
+});
+
 describe("examples in gaka serve", () => {
   it("lists them without their paintings, and draws each one", async () => {
     const dir = tempDir();
     writeExample(exampleFromRun(await finishedRun(), meta), dir);
     const runs = tempDir();
     mkdirSync(join(runs, "x"));
-    const s = await startWatchServer({ runsDir: runs, port: 0, examplesDir: dir });
+    const s = await startWatchServer({
+      runsDir: runs,
+      port: 0,
+      examplesDir: dir,
+      cacheDir: tempDir(),
+    });
     servers.push(s);
     const list = await (await fetch(new URL("/api/examples", s.url))).json();
     expect(list.examples).toHaveLength(1);
