@@ -27,7 +27,13 @@ const REST_MS = 400;
  * The picture as it would be exported. A new one is drawn only once the choices rest, and until it is
  * there the one before stays: each is drawn in a process of its own.
  */
-function Preview({ src, clear }: { src: string; clear: boolean }) {
+function Preview(props: {
+  src: string;
+  clear: boolean;
+  /** The choices do not make a picture right now, as while a size is typed: this is of the ones before. */
+  waiting: boolean;
+}) {
+  const { src, clear, waiting } = props;
   const [next, setNext] = useState(src);
   const [shown, setShown] = useState<{ src: string; clear: boolean } | undefined>(undefined);
   const [failed, setFailed] = useState<string | undefined>(undefined);
@@ -52,11 +58,13 @@ function Preview({ src, clear }: { src: string; clear: boolean }) {
       )}
       <figcaption>
         <span role="status">
-          {drawing
-            ? "縮小表示を描いています"
-            : failed === src
-              ? "縮小表示を描けませんでした"
-              : "選んだ大きさで描いてから縮めた表示"}
+          {waiting
+            ? "1つ前の指定での縮小表示"
+            : drawing
+              ? "縮小表示を描いています"
+              : failed === src
+                ? "縮小表示を描けませんでした"
+                : "選んだ大きさで描いてから縮めた表示"}
         </span>
       </figcaption>
     </figure>
@@ -107,6 +115,7 @@ export function ExportPanel(props: {
       return kept.length === 0 && transparent ? firstOmit(info.layers) : kept;
     });
   }, [layers]);
+  const drawable = useRef<{ src: string; clear: boolean } | undefined>(undefined);
   // Someone who comes to export goes to it, once its place on the page is known.
   const box = useRef<HTMLDetailsElement>(null);
   const known = info !== undefined;
@@ -150,6 +159,7 @@ export function ExportPanel(props: {
     for (const l of omit) query.append("omit", l);
   }
   const ready = size !== undefined && problems.length === 0;
+  if (ready) drawable.current = { src: `${base}/preview?${query.toString()}`, clear: transparent };
   const toggleTransparent = (on: boolean) => {
     setTransparent(on);
     setOmit(on && omit.length === 0 ? firstOmit(info.layers) : []);
@@ -264,7 +274,7 @@ export function ExportPanel(props: {
         </ul>
       )}
       {/* Only while open: each picture is drawn in a child process. */}
-      {open && ready && <Preview src={`${base}/preview?${query.toString()}`} clear={transparent} />}
+      {open && drawable.current !== undefined && <Preview {...drawable.current} waiting={!ready} />}
       {ready ? (
         <ButtonLink
           {...(props.main ? { kind: "main" as const } : {})}

@@ -596,10 +596,14 @@ const focused = (page: Page) =>
 
 /** Presses Tab until what has the focus matches, as a person without a mouse would. */
 async function tabTo(page: Page, what: RegExp): Promise<boolean> {
+  const passed = new Set<string>();
   for (let i = 0; i < 80; i++) {
     await page.keyboard.press("Tab");
-    if (what.test(await focused(page))) return true;
+    const now = await focused(page);
+    if (what.test(now)) return true;
+    passed.add(now.slice(0, 30));
   }
+  console.log(`Tab looks for ${what} and only finds: ${[...passed].join(" | ")}`);
   return false;
 }
 
@@ -687,8 +691,9 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
     expect((await page.locator("form textarea").inputValue()) !== "", "the brief takes no keys");
     for (const label of ["Painter", "Critic"]) {
       const select = page.locator(".field", { hasText: new RegExp(`^${label}`) }).locator("select");
-      const id = await select.locator("option:not([disabled])").nth(1).getAttribute("value");
-      await select.selectOption(id ?? "");
+      const usable = select.locator("option:not([disabled])").nth(1);
+      // The property: an option whose text is its value may come without the attribute.
+      await select.selectOption(await usable.evaluate((o) => (o as HTMLOptionElement).value));
     }
     expect(await tabTo(page, /^BUTTON 描き始める/), "Tab does not reach the button that starts");
   }
