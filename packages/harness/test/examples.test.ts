@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderPainting } from "@gaka/renderer/node";
+import { BrushReplay, type Ctx2D } from "@gaka/renderer";
+import { createCanvas, renderPainting } from "@gaka/renderer/node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   drawExample,
@@ -182,9 +183,19 @@ describe("the examples in config/examples", () => {
 
   // They are large: all of them take 13 to 24 seconds in CI. So only `pnpm test:examples` draws them.
   it.runIf(process.env.GAKA_DRAW_EXAMPLES === "1").each(examples.map((e) => [e.id, e] as const))(
-    "%s can be drawn",
+    "%s can be drawn, and its replay ends on the same picture",
     async (_id, e) => {
-      expect(renderPainting(await drawExample(e)).png.length).toBeGreaterThan(0);
+      const p = await drawExample(e);
+      const { png, rgba } = renderPainting(p);
+      expect(png.length).toBeGreaterThan(0);
+      const { width, height } = p.canvas;
+      const ctx = createCanvas(width, height).getContext("2d");
+      const ids = p.layers.map((l) => l.id);
+      const brush = new BrushReplay(ctx as unknown as Ctx2D, p, ids);
+      while (brush.next() !== undefined);
+      expect(
+        Buffer.compare(Buffer.from(ctx.getImageData(0, 0, width, height).data), Buffer.from(rgba)),
+      ).toBe(0);
     },
     60_000,
   );

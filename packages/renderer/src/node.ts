@@ -4,6 +4,8 @@ import { createCanvas, loadImage, SvgExportFlag } from "@napi-rs/canvas";
 import { registerFonts } from "./fonts.ts";
 import { type Ctx2D, type RenderOptions, render, useSheets } from "./render.ts";
 
+/** A canvas of the kind the pictures are painted on, for painting one frame by frame. */
+export { createCanvas } from "@napi-rs/canvas";
 export { fontPath, registerFonts } from "./fonts.ts";
 export { type Box, contactSheet, sheetLayout } from "./sheet.ts";
 export { type TextReport, textErrors, textReport } from "./text-check.ts";
