@@ -20,15 +20,15 @@ export const PHASE_LABEL: Record<Progress["phase"], string> = {
   defining: "指摘を要件にまとめています",
   painting: "描いています",
   critiquing: "Critic が見ています",
-  choosing_final: "完成とする版を端末で尋ねています",
+  choosing_final: "完成とする版をターミナルで尋ねています",
   done: "完成",
   max_iterations: "反復の上限で終了",
-  target_score: "目標点に届いて終了",
+  target_score: "目標点に到達して終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
   plan_rejected: "計画を却下して終了",
   stopped: "途中で止めて終了",
-  invalid_output: "規定を満たす出力が得られず終了",
+  invalid_output: "有効な出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
@@ -61,7 +61,7 @@ export function findingLine(f: Finding): string {
 
 /** The order the eye takes in one line. */
 export function gazeLine(c: Composition): string {
-  const rest = c.rest === undefined ? "" : `（止まる所: ${c.rest}）`;
+  const rest = c.rest === undefined ? "" : `（視線が止まる所: ${c.rest}）`;
   return `${c.path.map((p, i) => `${i + 1}. ${p.what}`).join(" → ")}${rest}`;
 }
 

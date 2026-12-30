@@ -366,7 +366,7 @@ describe("asking a running run to go back", () => {
 
   it("is refused once no revision can follow", async () => {
     const last = running(2, { iteration: 3, maxIterations: 3 });
-    expect(() => appendRewind(last, 1)).toThrow("もう描き直しがありません");
+    expect(() => appendRewind(last, 1)).toThrow("これ以上描き直しません");
     expect(appendRewind(running(2, { iteration: 2, maxIterations: 3 }), 1).base).toBe(1);
 
     // While the finished version is being asked about, progress.json says so.
@@ -377,7 +377,7 @@ describe("asking a running run to go back", () => {
       onEvent: progressWriter(dir),
       chooseVersion: async () => {
         phase = JSON.parse(readFileSync(join(dir, "progress.json"), "utf8")).phase;
-        expect(() => appendRewind(dir, 1)).toThrow("もう描き直しがありません");
+        expect(() => appendRewind(dir, 1)).toThrow("これ以上描き直しません");
         return 1;
       },
     });

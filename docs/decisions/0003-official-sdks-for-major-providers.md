@@ -12,7 +12,7 @@ informed: []
 
 ## Context and Problem Statement
 
-ADR 0001 では、すべてのモデル接続を SDK を使わない HTTP で実装するとした。アダプターの形を揃えるためだったが、当面の試行は主要プロバイダー（Anthropic、OpenAI、Google）で行う。いずれも公式 SDK を出しており、再試行・タイムアウト・型付きのエラー・API バージョンの追従を SDK が担う。HTTP の自前実装でこれらを保守し続ける利点は小さい。この ADR は 0001 のうち「モデル接続は SDK を使わず HTTP で実装する」の項だけを改める。
+ADR 0001 ではすべてのモデル接続を SDK を使わない HTTP で実装するとした。アダプターの構成を揃えるためだったが、当面の試行は主要プロバイダー（Anthropic、OpenAI、Google）で行う。いずれも公式 SDK を提供しており、再試行・タイムアウト・型付きのエラー・API バージョンの追従を SDK が担う。HTTP の自前実装でこれらを保守し続ける利点は小さい。この ADR は 0001 のうち「モデル接続は SDK を使わず HTTP で実装する」の項だけを改める。
 
 ## Decision Drivers
 
@@ -29,7 +29,7 @@ ADR 0001 では、すべてのモデル接続を SDK を使わない HTTP で実
 
 ## Decision Outcome
 
-Chosen option: "SDK のあるプロバイダーは公式 SDK、ないものは HTTP", because 追従と再試行を SDK に任せつつ、SDK はアダプターの内側に閉じ込めるのでハーネスの形は変わらないから。to achieve 主要プロバイダーでの保守の手間の削減, accepting 依存パッケージが2つ増え、SDK の更新で振る舞いが変わる可能性があること。
+Chosen option: "SDK のあるプロバイダーは公式 SDK、ないものは HTTP", because 追従と再試行を SDK に任せつつ、SDK はアダプターの内側に閉じ込めるのでハーネスの構成は変わらないから。to achieve 主要プロバイダーに対応する保守の手間を減らすこと, accepting 依存パッケージが2つ増え、SDK の更新で振る舞いが変わる可能性があること。
 
 | `adapter` | 実装 | 対象 |
 |---|---|---|
@@ -39,7 +39,7 @@ Chosen option: "SDK のあるプロバイダーは公式 SDK、ないものは H
 | `openai-compatible` | HTTP（fetch） | Ollama、vLLM、llama.cpp server など、自前の SDK を持たない OpenAI 互換サーバー |
 | `scripted` | 記録した応答 | テストとリプレイ評価 |
 
-SDK にしかない機能（サーバー側の拒否時フォールバック、構造化出力、ツール呼び出しなど）は、ハーネスの経路では使わない。特に拒否時のフォールバックは、ベンチマークの最中に別のモデルが黙って答えることになり、結果のラベルが狂うので有効にしない。
+SDK にしかない機能（サーバー側の拒否時フォールバック、構造化出力、ツール呼び出しなど）はハーネスの経路では使わない。特に、拒否時のフォールバックは有効にしない。ベンチマークの途中で知らないうちに別のモデルが答え、記録したモデル名と実際のモデルが食い違うためである。
 
 ### Consequences
 
@@ -51,7 +51,7 @@ SDK にしかない機能（サーバー側の拒否時フォールバック、�
 
 ### Confirmation
 
-- `packages/harness/test/adapters.test.ts` が、各アダプターの送信内容（URL、認証、本文の形）と、usage・停止理由の対応づけを検査する
+- `packages/harness/test/adapters.test.ts` が、各アダプターの送信内容（URL、認証、本文の書式）と、usage・停止理由の対応づけを検査する
 - SDK の import は `packages/harness/src/model/sdk.ts` だけにある（レビューで確認）
 
 ## Pros and Cons of the Options

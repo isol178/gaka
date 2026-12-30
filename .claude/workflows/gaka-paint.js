@@ -62,7 +62,7 @@ while (found?.state !== "closed") {
   if (found.state === "waiting") {
     waits += 1;
     if (waits >= maxWaits) {
-      log("依頼が長く届かないので終わります。実行が続いていれば、同じコマンドで再開できます");
+      log("長時間依頼が届かないので終わります。実行が続いていれば、同じコマンドで再開できます");
       break;
     }
     found = await waitForRequest();
@@ -70,8 +70,9 @@ while (found?.state !== "closed") {
   }
   waits = 0;
   const { id, model } = found;
-  if (!/^\d{3,}$/.test(id ?? "")) throw new Error(`依頼の番号が読めません: ${id}`);
-  if (!/^claude-[a-z0-9-]+$/.test(model ?? "")) throw new Error(`モデル名が読めません: ${model}`);
+  if (!/^\d{3,}$/.test(id ?? "")) throw new Error(`依頼の番号を読み取れません: ${id}`);
+  if (!/^claude-[a-z0-9-]+$/.test(model ?? ""))
+    throw new Error(`モデル名を読み取れません: ${model}`);
   if (id === answered) throw new Error(`依頼 ${id} の応答が書き終わっていません`);
   if (calls >= maxCalls) {
     log(`${maxCalls} 件で打ち切りました。同じコマンドで続きから再開できます`);
@@ -80,10 +81,10 @@ while (found?.state !== "closed") {
   calls += 1;
   answered = id;
   found = await agent(
-    `フォルダ ${dir}/${id} に、モデルへの依頼が1件あります。あなたがそのモデルとして答えてください。
+    `フォルダ ${dir}/${id} に、モデルへの依頼が1件あります。そのモデルとして答えてください。
 
 1. request.json、system.md、prompt.md を最後まで読む。request.json の images にある画像も、すべて Read で開いて見る。label が各画像の説明です。
-2. system.md をあなたへの指示、prompt.md を依頼として、求められた応答を自分で考える。応答を生成するスクリプトは書かない。このフォルダの外のファイルや、ほかの番号の依頼は読まない。
+2. system.md を自分への指示、prompt.md を依頼として読み、求められた応答を自分で考える。応答を生成するスクリプトは書かない。このフォルダの外のファイルや、ほかの番号の依頼は読まない。
 3. 応答の本文だけを、Write で ${dir}/${id}/reply.txt に書く。前置きや説明は足さない。
 4. 書き終えたら次を実行する: touch '${dir}/${id}/done'
 5. 次のコマンドを1回だけ実行し、出力を報告する。続きの依頼には答えない。

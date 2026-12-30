@@ -50,12 +50,12 @@ describe("reading a person's answer to a plan", () => {
     const shown = formatPlan(aimed, { round: 1, revisionsLeft: 1 });
     expect(shown).toContain("狙う焦点: 湖（左から 50%、上から 70%）\n狙う視線の順: 湖 → 山");
     const text = formatPlan(plan, { round: 2, revisionsLeft: 1 });
-    expect(text).toContain("直した計画です（2 版目）");
+    expect(text).toContain("修正した計画です（第2版）");
     expect(text).toContain("パレット: #112233 #ddeeff");
     expect(text).toContain("  2. water: reflection");
     expect(text).toContain("  - The horizon is low");
     expect(planQuestion({ round: 1, revisionsLeft: 3 })).toContain("あと 3 回");
-    expect(planQuestion({ round: 4, revisionsLeft: 0 })).toContain("作り直しはもうできません");
+    expect(planQuestion({ round: 4, revisionsLeft: 0 })).toContain("これ以上は作り直せません");
   });
 });
 

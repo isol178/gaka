@@ -151,7 +151,7 @@ if (positionals[0] === "note") {
     /^\S*[/\\]\S*$|^\d{4}-\d{2}-\d{2}T/.test(first)
   ) {
     console.error(
-      `gaka note: ${first} というフォルダはありません。指示の文なら、実行のフォルダも付けてください`,
+      `gaka note: ${first} というフォルダはありません。指示の文を渡すときは、実行のフォルダも指定してください`,
     );
     process.exit(2);
   }
@@ -169,7 +169,7 @@ if (positionals[0] === "note") {
     ? (JSON.parse(readFileSync(progressFile, "utf8")) as Progress).phase
     : undefined;
   if (!isRunning(phase)) {
-    console.error(`${runDir} は実行中ではないので、指示を入れられません`);
+    console.error(`${runDir} は実行中ではないので、指示を追加できません`);
     process.exit(1);
   }
   try {
@@ -180,7 +180,7 @@ if (positionals[0] === "note") {
     console.error(`gaka note: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(2);
   }
-  console.error(`${runDir} に指示を入れました。次の描き直しで使います`);
+  console.error(`${runDir} に指示を追加しました。次の描き直しで使います`);
   process.exit(0);
 }
 
@@ -302,7 +302,7 @@ if (positionals[0] === "serve") {
     if (closing) process.exit(130);
     closing = true;
     console.error(
-      "画面から始めた実行があれば区切りで止めてから終了します。今すぐ終えるには、もう一度 Ctrl+C を押してください",
+      "画面から始めた実行があれば区切りのよいところで止めてから終了します。今すぐ終えるには、もう一度 Ctrl+C を押してください",
     );
     void served.close().then(() => process.exit(0));
   });
@@ -565,7 +565,7 @@ async function askVersion(question: VersionQuestion): Promise<number | undefined
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   const closed = new Promise<undefined>((resolve, reject) => {
     rl.once("SIGINT", () => {
-      reject(new Error("端末で中断しました"));
+      reject(new Error("ターミナルで中断しました"));
       rl.close();
     });
     rl.once("close", () => resolve(undefined));
@@ -600,7 +600,7 @@ async function reviewPlanOnTerminal(plan: Plan, round: PlanReviewRound): Promise
       const answer = parsePlanAnswer(await rl.question(planQuestion(round)));
       if (answer === undefined) continue;
       if (answer.verdict === "revise" && round.revisionsLeft === 0) {
-        console.error("作り直しはもうできません。y か n で答えてください");
+        console.error("これ以上は作り直せません。y か n で答えてください");
         continue;
       }
       return answer;
@@ -616,7 +616,7 @@ const stop = new AbortController();
 const onInterrupt = () => {
   if (stop.signal.aborted) process.exit(130);
   stop.abort();
-  console.error("区切りで止めます。今すぐ止めるには、もう一度 Ctrl+C を押してください");
+  console.error("区切りのよいところで止めます。今すぐ止めるには、もう一度 Ctrl+C を押してください");
 };
 process.on("SIGINT", onInterrupt);
 
@@ -626,7 +626,7 @@ const maxIterations = options.iterations;
 const { outDir } = setup;
 console.error(`途中の絵は別のターミナルで pnpm gaka watch ${outDir} を開くと見られます`);
 console.error(
-  `次の描き直しへの指示は、そのページか pnpm gaka note ${outDir} "<指示>" で入れられます。` +
+  `次の描き直しへの指示は、そのページか pnpm gaka note ${outDir} "<指示>" で追加できます。` +
     "--base <反復の番号> を付けると、その版から描き直します",
 );
 

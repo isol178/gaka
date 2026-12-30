@@ -23,7 +23,7 @@ inverted pyramid 文体で最重要事項を冒頭に。
 
 ## Decision Drivers
 
-<!-- 判断を駆動した力(forces)。性能要件、コスト制約、運用要件、セキュリティ要件など。 -->
+<!-- 判断を左右した要因(forces)。性能要件、コスト制約、運用要件、セキュリティ要件など。 -->
 
 - {DRIVER_1}
 - {DRIVER_2}
@@ -33,7 +33,7 @@ inverted pyramid 文体で最重要事項を冒頭に。
 
 <!--
 最低2案を推奨。S4(トレードオフ案)該当時は必須。
-一方向の選択肢しかなかった場合は、そもそも ADR 不要の可能性が高い。
+選択肢が1つしかなかった場合はそもそも ADR 不要の可能性が高い。
 -->
 
 - {OPTION_1}
@@ -53,7 +53,7 @@ Chosen option: "{CHOSEN_OPTION}", because {RATIONALE}.
 
 ### Consequences
 
-<!-- ネガティブ(Bad)が最低1項目必須。書けない場合は判定軸を再実施。 -->
+<!-- ネガティブ(Bad)が最低1項目必須。書けない場合は判定軸をもう一度確かめる。 -->
 
 - Good, because {POSITIVE_1}
 - Good, because {POSITIVE_2}
