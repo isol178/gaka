@@ -668,22 +668,21 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   // Its picture: the other link of a run, 書き出す, leads down to the form for that.
   const last = page.locator(".wall .run").last().locator("a").first();
   await last.scrollIntoViewIfNeeded();
-  // Read as the click comes: a click scrolls the middle of a tall picture into view first.
-  await page.evaluate(() => {
-    const note = () => document.body.setAttribute("data-left-at", String(scrollY));
-    addEventListener("click", note, { capture: true, once: true });
-  });
+  // Where it is in the window, not how far the page is scrolled: that is what a person sees.
+  const top = async () => (await last.boundingBox())?.y ?? Number.NaN;
+  // A click scrolls the middle of a tall picture into view first; hovering does so before it is read.
+  await last.hover();
+  const [before, down] = [await top(), await page.evaluate(() => scrollY)];
   await last.click();
   await page.locator(".atelier").waitFor();
-  const before = Number(await page.locator("body").getAttribute("data-left-at"));
   expect((await page.evaluate(() => scrollY)) === 0, "a new page does not begin at its top");
   await page.goBack();
   await page.locator(".wall .run").first().waitFor();
   await page.waitForTimeout(200);
-  const after = await page.evaluate(() => scrollY);
+  const after = await top();
   expect(
-    before > 0 && Math.abs(before - after) < 2,
-    `going back scrolls to ${after}, not ${before}`,
+    down > 0 && Math.abs(before - after) < 2,
+    `going back shows the run at ${after}px of the window, not at ${before}px`,
   );
   const kept = await page.locator(".filters input").inputValue();
   expect(kept === "の", `going back filters by "${kept}"`);
