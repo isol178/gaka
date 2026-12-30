@@ -48,7 +48,7 @@ export function parsePlanAnswer(answer: string): PlanVerdict | undefined {
 /** The plan as the person reads it on the terminal before painting starts. */
 export function formatPlan(plan: Plan, round: PlanReviewRound): string {
   return [
-    round.round === 1 ? "計画ができました。" : `直した計画です（${round.round} 版目）。`,
+    round.round === 1 ? "計画ができました。" : `修正した計画です（第${round.round}版）。`,
     `構図: ${plan.composition}`,
     ...gazePlanLines(plan),
     `パレット: ${plan.palette.join(" ")}`,
@@ -63,5 +63,5 @@ export function formatPlan(plan: Plan, round: PlanReviewRound): string {
 export function planQuestion(round: PlanReviewRound): string {
   return round.revisionsLeft > 0
     ? `この計画で描き始めますか？ y で承認、n で却下、直してほしいことを書くと作り直します（あと ${round.revisionsLeft} 回）: `
-    : "この計画で描き始めますか？ y で承認、n で却下（作り直しはもうできません）: ";
+    : "この計画で描き始めますか？ y で承認、n で却下（これ以上は作り直せません）: ";
 }

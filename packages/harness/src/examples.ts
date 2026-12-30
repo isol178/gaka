@@ -84,7 +84,7 @@ export function parseExample(value: unknown, id: string): Example {
   } else if (typeof v.costUsd !== "number" || !(v.costUsd >= 0)) fail("costUsd がありません");
   if (!Number.isInteger(v.iterations) || (v.iterations as number) < 1)
     fail("iterations がありません");
-  if (v.gaka !== undefined && !isGakaVersion(v.gaka)) fail("gaka のバージョンが読めません");
+  if (v.gaka !== undefined && !isGakaVersion(v.gaka)) fail("gaka のバージョンを読み取れません");
   return v as unknown as Example;
 }
 

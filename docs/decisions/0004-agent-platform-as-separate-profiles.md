@@ -12,12 +12,12 @@ informed: []
 
 ## Context and Problem Statement
 
-API キーの前払いクレジットではなく、Google Cloud の従量課金で Claude と Gemini を使いたい。Agent Platform（旧 Vertex AI）を通せば両方をプロジェクトの請求先にまとめられるが、同じモデルでも認証方式と課金先が変わり、リージョンによって単価も変わる（`global` 以外は 10% 高い。出所: [Claude のエンドポイント](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed)、[Agent Platform の料金表](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing)）。どちらの接続先を使うかを、どこで決めるかを選ぶ必要があった。
+API キーの前払いクレジットではなく、Google Cloud の従量課金で Claude と Gemini を使いたい。Agent Platform（旧 Vertex AI）を通せば両方をプロジェクトの請求先にまとめられるが、同じモデルでも認証方式と課金先が変わり、リージョンによって単価も変わる（`global` 以外は 10% 高い。出所: [Claude のエンドポイント](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed)、[Agent Platform の料金表](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing)）。どちらの接続先を使うかをどこで指定するか、決める必要があった。
 
 ## Decision Drivers
 
 - どちらに課金されるかが、実行前にも、実行後の記録からも分かる
-- `pricing` を使う費用の集計、`--budget-usd`、ライブ評価の費用ガードが、実際の単価とずれない
+- `pricing` を使う費用の集計、`--budget-usd`、ライブ評価の費用の上限が実際の単価とずれない
 - 既存の API キーでの接続と、評価スイートの意味を変えない
 - 公式 SDK を使い、`sdk.ts` に閉じ込める（ADR 0003）
 
@@ -32,9 +32,9 @@ API キーの前払いクレジットではなく、Google Cloud の従量課金
 Chosen option: "接続先ごとに別のプロファイルを作り、リージョンもプロファイルに書く", because プロファイルの id だけで接続先と単価が決まり、課金先の取り違えと費用計算のずれを防げるから。to achieve 課金先と費用の追跡しやすさ, accepting 同じモデルのプロファイルが2つになり、値の更新が2か所になること。
 
 - 能力プロファイルの `googleCloud` に、プロジェクト ID を読む環境変数の名前（`projectEnv`）とリージョン（`location`）を書く。`apiKeyEnv`、`baseUrl` との併用はスキーマで拒否する
-- 用意するプロファイルは、id の末尾を `-gcp` とし、リージョンを `global` にする
+- 用意するプロファイルは id の末尾を `-gcp` とし、リージョンを `global` にする
 - プロジェクト ID は個人の環境に依存するので、プロファイルには書かず環境変数から読む
-- API キーのプロファイルでは `enterprise: false` を明示する。`@google/genai` は、省略すると環境変数 `GOOGLE_GENAI_USE_ENTERPRISE` で接続先を切り替えるため
+- API キーのプロファイルでは `enterprise: false` を明示する。省略すると、`@google/genai` は環境変数 `GOOGLE_GENAI_USE_ENTERPRISE` に従って接続先を切り替えるため
 
 ### Consequences
 

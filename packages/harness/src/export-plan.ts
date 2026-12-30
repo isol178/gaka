@@ -79,13 +79,13 @@ export function svgLosses(p: Painting, omit: readonly string[] = []): string[] {
   const losses: string[] = [];
   if (ops.some((o) => o.op === "noise")) losses.push("粒子（noise）は入りません");
   if (ops.some((o) => o.op !== "scatter" && "feather" in o && o.feather)) {
-    losses.push("輪郭をぼかした部分は、画像として埋め込まれます");
+    losses.push("輪郭をぼかした部分は画像として埋め込まれます");
   }
   if (ops.some((o) => o.op === "text" && (o.paint?.length ?? 0) > 0)) {
-    losses.push("中を塗った文字は、画像として埋め込まれます");
+    losses.push("中を塗った文字は画像として埋め込まれます");
   }
   if (ops.some((o) => o.op === "script" && (o.opacity ?? 1) < 1)) {
-    losses.push("半透明の線（script）は、画像として埋め込まれます");
+    losses.push("半透明の線（script）は画像として埋め込まれます");
   }
   // The SVG keeps no compositing: the paint covers what is under it, so the colors change a lot.
   const blends = [

@@ -99,7 +99,7 @@ describe("notes in a session", () => {
       "反復 2/4: 指示を受けました: Make the sky darker",
     );
     const md = renderRecap(record);
-    expect(md).toContain("## 途中で入った指示\n\n- 反復 2: Make the sky darker");
+    expect(md).toContain("## 途中で追加した指示\n\n- 反復 2: Make the sky darker");
 
     const dir = tempDir();
     const write = progressWriter(dir);

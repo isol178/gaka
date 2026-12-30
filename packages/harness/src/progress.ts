@@ -222,12 +222,12 @@ function shorten(text: string, max: number): string {
 const END_LABEL: Record<SessionStatus, string> = {
   done: "完成",
   max_iterations: "反復の上限で終了",
-  target_score: "目標点に届いて終了",
+  target_score: "目標点に到達して終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
   plan_rejected: "計画を却下して終了",
   stopped: "途中で止めて終了",
-  invalid_output: "規定を満たす出力が得られず終了",
+  invalid_output: "有効な出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
@@ -283,7 +283,7 @@ export function formatProgressLine(event: SessionEvent, maxIterations: number): 
       const r = event.review;
       if (r.verdict === "approve") return "計画を承認しました。描き始めます";
       if (r.verdict === "reject") return "計画を却下しました";
-      return shorten(`計画の修正を頼みました: ${r.note ?? ""}`, 120);
+      return shorten(`計画の修正を依頼しました: ${r.note ?? ""}`, 120);
     }
     case "painting":
       return `${step(event.iteration)}: 描いています…`;

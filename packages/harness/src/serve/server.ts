@@ -81,7 +81,7 @@ const PAGE_HTML = `<!doctype html>
 <p id="stroke"></p>
 <form id="note-form">
   <input id="note-text" maxlength="${MAX_NOTE_CHARS}" placeholder="次の描き直しへの指示（例: 空をもっと暗く）" autocomplete="off">
-  <button type="submit">送る</button>
+  <button type="submit">送信</button>
 </form>
 <p id="note-status"></p>
 <ul id="notes"></ul>

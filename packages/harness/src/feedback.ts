@@ -63,7 +63,7 @@ type Unstamped<T> = T extends Stamped ? Omit<T, "id" | "at" | "run"> : never;
 
 function noteOf(value: unknown): { note?: string } {
   if (value === undefined || value === null || value === "") return {};
-  if (typeof value !== "string") throw new FeedbackError("ひとことは文字で書いてください");
+  if (typeof value !== "string") throw new FeedbackError("ひとことは文字列で指定してください");
   const note = value.trim();
   if (note.length > MAX_FEEDBACK_CHARS) {
     throw new FeedbackError(`ひとことは ${MAX_FEEDBACK_CHARS} 字までです`);
