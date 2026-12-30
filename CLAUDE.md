@@ -33,16 +33,8 @@ LLM が「描く → 見る → 直す」を繰り返して絵を仕上げるた
 - **DSL の正典はスキーマ**: `*.gen.ts` を手で編集しない。スキーマで表せない規則は `validate.ts` の意味検査に足す
 - **Evals の期待値を動かして通さない**: `evals/baselines/` は手で編集しない（Edit/Write と代表的なシェルの書き込みはフックで拒否される。フックで検出されない方法で書き込むこともしない）。既存のカセットを変えるときは理由をユーザーに説明する。評価が通らなくなったら、期待値ではなく実装かケースの意図を見直す
 - **ハーネスの挙動を変えたら replay のケースを足す**: 再試行、予算、観察条件など、ループの振る舞いを変える変更には `evals/suites/replay.json` のケース（必要ならカセット）を伴わせる
+- 調査で見つけた罠は、症状・原因・対処を `docs/tips/` に書き足す
 - コミットは Conventional Commits（commitlint で検査）。スコープ例: `dsl`, `renderer`, `harness`, `evals`, `observer`, `ci`, `claude`
-
-## スキル（`.claude/skills/`）
-
-- 設計の相談や方針決め → `deliberate`。決まった非自明な判断 → `adr`
-- 3ファイル以上の実装に入る前 → `implementation-planning`。新規ファイル → `pattern-anchoring`
-- 原因がすぐ分からない不具合 → `systematic-debugging`。既知の罠は `docs/tips/` に書き足す
-- 文書、コメント、テスト、実装の食い違いを見つけたとき → `canon-adjudication`。片方に合わせて書き換える前に使う
-- 既存の日本語の文章の校正 → `proofread-japanese`
-- サブエージェントに委譲するときはプロンプトに `delegated-task-protocol` を明記する
 
 ## フック（`.claude/settings.json`）
 
