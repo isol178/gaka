@@ -2,6 +2,8 @@
 
 /** Stands for one line of a script until the rest is written: no text of a record has this in it. */
 const MARK = "\u0001drawn:";
+/** The same in the written text, where JSON escapes the control character. */
+const MARKED = /"\\u0001drawn:(\d+)"/g;
 
 /**
  * A record as indented JSON, with each line a script gave (`drawn`) on one line of its own. With a
@@ -18,6 +20,5 @@ export function recordText(value: unknown): string {
         : v,
     2,
   );
-  const mark = JSON.stringify(MARK).slice(0, -1).replace("\\", "\\\\");
-  return `${text.replace(new RegExp(`${mark}(\\d+)"`, "g"), (_, i) => lines[Number(i)] ?? "")}\n`;
+  return `${text.replace(MARKED, (_, i) => lines[Number(i)] ?? "")}\n`;
 }
