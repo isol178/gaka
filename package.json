@@ -33,6 +33,7 @@
     "gaka": "tsx packages/harness/src/cli.ts",
     "prompts": "tsx packages/evals/src/prompts-cli.ts",
     "site:build": "tsx scripts/build-site.ts",
+    "screens": "tsx scripts/screens.ts",
     "bench:serve": "tsx scripts/bench-serve.ts",
     "bundle:check": "tsx scripts/check-browser-bundle.ts",
     "py:format": "cd observer && uv run ruff format . && uv run ruff check --fix .",
@@ -50,6 +51,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "lefthook": "^2.3.3",
+    "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

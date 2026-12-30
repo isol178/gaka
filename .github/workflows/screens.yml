@@ -1,0 +1,47 @@
+name: Screens
+
+# Opens the pages of gaka serve in Chromium when they could look different, and keeps the pictures
+# as an artifact. It fails on what the browser can tell for sure (scripts/screens.ts), never on
+# how a picture looks.
+on:
+  pull_request:
+    paths:
+      - packages/harness/src/serve/**
+      - packages/harness/src/gallery.ts
+      - packages/harness/src/labels.ts
+      - packages/renderer/src/**
+      - scripts/screens.ts
+      - scripts/made-runs.ts
+      - package.json
+      - .github/workflows/screens.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  take:
+    name: Take a picture of every page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          python: "false"
+      # Without a Japanese font every letter would be a box.
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm screens
+      - if: always()
+        run: cat dist/screens/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: dist/screens/
+          retention-days: 14

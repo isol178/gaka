@@ -19,6 +19,7 @@ import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./f
 import { imageSize, type KeptFile, KeptFiles } from "./kept-files.ts";
 import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
 import { findRun, isAbandoned, RUN_FILE, Runs, runTime } from "./runs.ts";
+import { APP_STYLE } from "./style.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -117,119 +118,7 @@ const APP_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gaka</title>
-<style>
-  :root { color-scheme: light; --ink: #1f2a37; --muted: #52606d; --paper: #f6f4ef; --line: #d9d4c7;
-    --accent: #8a4b14; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: var(--paper); color: var(--ink); }
-  a { color: var(--accent); }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  [hidden] { display: none !important; }
-  .top { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem;
-    border-bottom: 1px solid var(--line); }
-  .home { font-weight: 700; font-size: 1.1rem; text-decoration: none; }
-  .lost { margin: 0; padding: .5rem 1.5rem; background: #fff; border-bottom: 2px solid #8a3b14; color: #8a3b14; }
-  .local, .meta, caption, figcaption { color: var(--muted); font-size: .9rem; }
-  main { padding: 1rem 1.5rem 3rem; max-width: 1440px; }
-  h1 { font-size: 1.3rem; margin: .25rem 0; }
-  h2 { font-size: 1rem; margin: 1rem 0 .5rem; }
-  .filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
-  .filters label, .note label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
-  input, select, button { font: inherit; }
-  textarea { box-sizing: border-box; }
-  .runs { list-style: none; padding: 0; display: grid; gap: 1rem;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-  .run { display: grid; grid-template-columns: 120px 1fr; gap: .75rem; background: #fff;
-    padding: .75rem; border: 1px solid var(--line); border-radius: 6px; }
-  .run p { margin: .15rem 0; }
-  .thumb img { width: 120px; height: auto; display: block; }
-  .no-image { display: grid; place-items: center; width: 120px; height: 90px; background: var(--paper); }
-  .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
-  img.large, .picture img { max-width: 100%; height: auto; background: #fff;
-    box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
-  .atelier { display: grid; gap: 1rem 1.5rem; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-    grid-template-areas: "status status" "control control" "picture roles" "versions roles" "note roles" "feedback roles" "export roles"; }
-  .status { grid-area: status; } .picture { grid-area: picture; margin: 0; }
-  .roles { grid-area: roles; } .versions { grid-area: versions; } .note { grid-area: note; }
-  .cycle { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .cycle li + li::before { content: "→"; margin-right: .5rem; color: var(--muted); }
-  .role { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; padding: .5rem .75rem;
-    background: #fff; border: 2px solid var(--line); border-radius: 6px; cursor: pointer; }
-  .role[aria-pressed="true"] { border-color: var(--ink); }
-  .role.working { border-color: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
-  .role .state { font-size: .8rem; color: var(--muted); }
-  .role.working .state { color: var(--accent); font-weight: 600; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgb(138 75 20 / 25%); } }
-  @media (prefers-reduced-motion: reduce) { .role.working { animation: none; } }
-  .usage { border-collapse: collapse; width: 100%; font-size: .85rem; margin: .5rem 0; }
-  .usage th, .usage td { border-bottom: 1px solid var(--line); padding: .25rem .4rem; text-align: left; }
-  .messages { list-style: none; padding: 0; max-height: 60vh; overflow: auto; }
-  .message { background: #fff; border-left: 4px solid var(--line); padding: .4rem .6rem; margin: .4rem 0; }
-  .message.planner { border-left-color: #3f6e8c; } .message.painter { border-left-color: #8a4b14; }
-  .message.critic { border-left-color: #4d7a3a; }
-  .message .who { font-weight: 600; margin: 0 0 .2rem; }
-  .message ul { margin: 0; padding-left: 1.1rem; font-size: .9rem; }
-  .versions ol { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .75rem; }
-  .versions li { display: flex; flex-direction: column; gap: .25rem; }
-  .version { display: flex; flex-direction: column; gap: .25rem; padding: .25rem; background: #fff;
-    border: 2px solid var(--line); border-radius: 4px; cursor: pointer; font-size: .85rem; }
-  .version[aria-pressed="true"] { border-color: var(--ink); }
-  .version img { width: 140px; height: auto; }
-  .note { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
-  .note input { min-width: 18rem; }
-  .export { grid-area: export; background: #fff; border: 1px solid var(--line); border-radius: 6px;
-    padding: .5rem .75rem; }
-  .export summary { cursor: pointer; font-weight: 600; }
-  .export fieldset { border: 1px solid var(--line); margin: .5rem 0; display: flex; flex-wrap: wrap;
-    gap: .5rem 1rem; align-items: center; }
-  .export .warn, .feedback .warn { color: #8a3b14; }
-  .feedback { grid-area: feedback; background: #fff; border: 1px solid var(--line);
-    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
-  .feedback label { display: flex; gap: .5rem; align-items: center; }
-  .feedback .buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .blind .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-  .blind img { width: 100%; height: auto; border: 1px solid var(--line); }
-  .ui-feedback { margin-left: auto; } .ui-feedback summary { cursor: pointer; color: var(--accent); }
-  .ui-feedback textarea { display: block; width: 18rem; min-height: 4rem; margin: .25rem 0; }
-  .warn { color: #8a3b14; }
-  .examples { list-style: none; padding: 0; display: grid; gap: 1rem;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
-  .examples article { background: #fff; border: 1px solid var(--line); border-radius: 6px;
-    padding: .75rem; display: grid; gap: .25rem; }
-  .examples img { width: 100%; height: auto; border: 1px solid var(--line); }
-  .examples h2 { margin: .25rem 0 0; font-size: 1.05rem; }
-  .example-start { margin-top: 1.5rem; display: grid; gap: .5rem; max-width: 48rem; }
-  .example-start textarea { display: block; width: 100%; min-height: 4rem; }
-  .example-start pre { background: #fff; border: 1px solid var(--line); padding: .5rem;
-    white-space: pre-wrap; word-break: break-all; }
-  .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .start form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 48rem; }
-  .start label { display: flex; flex-direction: column; gap: .2rem; }
-  .start label.check { flex-direction: row; align-items: center; gap: .5rem; }
-  .start textarea { width: 100%; min-height: 4rem; font: inherit; }
-  .start fieldset { border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr);
-    gap: .5rem; min-width: 0; }
-  .start details { display: grid; gap: .5rem; } .start summary { cursor: pointer; }
-  .start .source img { max-width: 320px; width: 100%; height: auto; }
-  .start .cost { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; }
-  .start button.download { border: 0; cursor: pointer; justify-self: start; }
-  .start button:disabled { opacity: .5; cursor: not-allowed; }
-  .paint-control { grid-area: control; background: #fff; border: 2px solid var(--accent);
-    border-radius: 6px; padding: .5rem .75rem; display: grid; gap: .5rem; }
-  .paint-control code { background: var(--paper); padding: .1rem .3rem; overflow-wrap: anywhere; }
-  .question h2 { margin-top: .25rem; } .question textarea { width: 100%; min-height: 3rem; font: inherit; }
-  .question label { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
-  .question button.download { border: 0; cursor: pointer; }
-  .swatch { display: inline-block; padding: 0 .4rem; margin-right: .25rem; color: #fff;
-    text-shadow: 0 0 2px #000; font-size: .8rem; border: 1px solid var(--line); }
-  .branch-link { font-size: .85rem; }
-  .preview { margin: .5rem 0; } .preview img { max-width: 480px; width: 100%; height: auto; }
-  .checker img { background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
-  .download { display: inline-block; padding: .4rem 1rem; background: var(--ink); color: #fff;
-    border-radius: 4px; text-decoration: none; }
-  @media (max-width: 900px) {
-    .atelier { grid-template-columns: 1fr; grid-template-areas: "status" "control" "picture" "roles" "versions" "note" "feedback" "export"; }
-    .side-by-side { grid-template-columns: 1fr; }
-  }
+<style>${APP_STYLE}
 </style>
 </head>
 <body>
