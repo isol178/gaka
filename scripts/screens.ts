@@ -2,8 +2,8 @@
 // Opens every page of gaka serve in a browser with made-up runs, keeps a picture of each at three
 // widths in light and dark, and checks what a picture alone does not show: that nothing is wider
 // than the window, that the focus moves to the heading of a new page, and that the keyboard is
-// enough (docs/plans/web-ui-refresh.md, P4). The pictures are to look at; they decide nothing (D9).
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+// enough (docs/plans/web-ui-refresh.md, P4). It also follows a run as it is painted (P6). The pictures are to look at; they decide nothing (D9).
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -163,7 +163,7 @@ function writeRun(dir: string, m: Made): void {
         { what: "遠くの空", x: 0.3, y: 0.2 },
       ],
     } as NonNullable<Progress["composition"]>,
-    ...(m.running ? { pid: process.pid } : {}),
+    ...(m.running ? { pid: process.pid, phaseSince: m.at.toISOString() } : {}),
   };
   if (m.running) {
     const latest = iterations.at(-1);
@@ -371,7 +371,22 @@ const SCREENS: Screen[] = [
       expect((await enlargedBy(page)) === "338%", "the button does not enlarge the picture");
     },
   },
-  { name: "atelier-running", title: "アトリエ（実行中）", path: runPath(RUNNING), ready: "h1" },
+  {
+    name: "atelier-running",
+    title: "アトリエ（実行中）",
+    path: runPath(RUNNING),
+    ready: ".with-marks:not([hidden]) canvas",
+  },
+  {
+    name: "atelier-gaze",
+    title: "アトリエ（視線の順を重ねたところ。gaka watch で開く画面）",
+    path: "/app/#/latest",
+    ready: ".with-marks:not([hidden]) canvas",
+    prepare: async (page) => {
+      await page.getByLabel("視線の順を絵に重ねる").check();
+      await page.locator(".marks span").nth(1).waitFor();
+    },
+  },
   {
     name: "atelier-plan",
     title: "アトリエ（計画の確認）",
@@ -450,7 +465,6 @@ const SCREENS: Screen[] = [
     },
   },
   { name: "gallery", title: "公開中のギャラリー", path: "/gallery", ready: "figure img" },
-  { name: "watch", title: "gaka watch", path: "/", ready: "#iterations img" },
 ];
 
 /** Answers what must not reach the server, or that it does not have. */
@@ -580,6 +594,27 @@ async function tabTo(page: Page, what: RegExp): Promise<boolean> {
   return false;
 }
 
+/** How far what is on the page's canvas is from a picture of the server, of 255. */
+const apart = (page: Page, picture: string) =>
+  page.evaluate(async (src) => {
+    const canvas = document.querySelector("canvas");
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return Number.NaN;
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const other = document.createElement("canvas");
+    other.width = canvas.width;
+    other.height = canvas.height;
+    const its = other.getContext("2d");
+    its?.drawImage(image, 0, 0);
+    const a = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const b = its?.getImageData(0, 0, canvas.width, canvas.height).data ?? a;
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+    return sum / a.length;
+  }, picture);
+
 async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   const history = SCREENS[0] as Screen;
   const { page, close } = await open(browser, url, history, 1024, "light");
@@ -684,26 +719,8 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
         await position.focus();
         await page.keyboard.press("End");
         await page.getByRole("button", { name: "もう一度再生" }).waitFor();
-        // The canvas of the page and the picture of the server show the same painting.
-        const apart = await page.evaluate(async () => {
-          const canvas = document.querySelector("canvas");
-          const ctx = canvas?.getContext("2d");
-          if (!canvas || !ctx) return Number.NaN;
-          const image = new Image();
-          image.src = "/api/examples/lighthouse-in-storm/image";
-          await image.decode();
-          const other = document.createElement("canvas");
-          other.width = canvas.width;
-          other.height = canvas.height;
-          const its = other.getContext("2d");
-          its?.drawImage(image, 0, 0);
-          const a = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-          const b = its?.getImageData(0, 0, canvas.width, canvas.height).data ?? a;
-          let sum = 0;
-          for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
-          return sum / a.length;
-        });
-        expect(apart < 2, `the replay ends ${apart.toFixed(2)} of 255 away from the picture`);
+        const away = await apart(page, "/api/examples/lighthouse-in-storm/image");
+        expect(away < 2, `the replay ends ${away.toFixed(2)} of 255 away from the picture`);
       }
     }
   }
@@ -730,6 +747,140 @@ async function timeHistory(browser: Browser, root: string, count: number): Promi
     return `履歴 ${count} 件を開いて最初の絵が出るまで: 初回 ${await first()} ms、2回目 ${await first()} ms`;
   } finally {
     // First the page: the server waits for the connections it keeps open.
+    await page.close();
+    await server.close();
+  }
+}
+
+/**
+ * Follows a run while its painting arrives op by op, as from a model that streams: how long an op
+ * takes from the file to the canvas, and how soon the page answers a key while it paints a render of
+ * more than 2 MB. Both are only told; that the canvas ends on the right picture is checked.
+ */
+async function followRun(browser: Browser, root: string): Promise<string> {
+  const runsDir = join(root, "live");
+  const run = join(runsDir, "20261230-100000-live");
+  mkdirSync(run, { recursive: true });
+  const { examples } = loadExamples();
+  const drawn = (id: string) => {
+    const example = examples.find((e) => e.id === id);
+    if (example === undefined) throw new Error(`config/examples has no ${id}`);
+    return drawExample(example);
+  };
+  const [light, heavy, lettered] = [
+    await drawn("lemons-and-jug"),
+    await drawn("autumn-stream"),
+    await drawn("fireworks-poster"),
+  ];
+  // Written aside and then put in place, as the harness does.
+  const write = (file: string, data: string | Buffer) => {
+    writeFileSync(join(run, `.${file}`), data);
+    renameSync(join(run, `.${file}`), join(run, file));
+  };
+  const progress = (phase: string, iteration: number) =>
+    write(
+      "progress.json",
+      JSON.stringify({
+        runId: "live",
+        brief: "描いている途中の絵",
+        phase,
+        phaseSince: new Date().toISOString(),
+        iteration,
+        maxIterations: 3,
+        scores: [],
+        changed: [],
+        pid: process.pid,
+      }),
+    );
+  const render = (painting: Painting, iteration: number, partial: boolean) => {
+    const changed = painting.layers.map((l) => l.id);
+    write(
+      "latest.json",
+      JSON.stringify({
+        runId: "live",
+        iteration,
+        changed,
+        painting,
+        ...(partial ? { partial } : {}),
+      }),
+    );
+  };
+  progress("planning", 0);
+  const server = await startWatchServer({ runsDir, port: 0, cacheDir: join(root, "live-cache") });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on("pageerror", (err) => problems.push(`live: ${err.message}`));
+  try {
+    await page.addInitScript("globalThis.__name = (f) => f");
+    await page.goto(new URL("/app/#/latest", server.url).href);
+    await page.getByText("Planner が計画を立てています").waitFor();
+    // When each count of painted ops was first told beside the picture.
+    await page.evaluate(() => {
+      const seen: [number, number][] = [];
+      Object.assign(globalThis, { seen });
+      new MutationObserver(() => {
+        const n = Number(
+          /（(\d+)\//.exec(document.querySelector(".stroke")?.textContent ?? "")?.[1],
+        );
+        if (n > (seen.at(-1)?.[0] ?? 0)) seen.push([n, Date.now()]);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    progress("painting", 1);
+    const written: number[] = [];
+    const total = light.layers.reduce((n, l) => n + l.ops.length, 0);
+    for (let count = 1; count <= total; count++) {
+      let left = count;
+      const layers = light.layers.flatMap((l) => {
+        const ops = l.ops.slice(0, Math.max(0, left));
+        left -= l.ops.length;
+        return ops.length > 0 ? [{ ...l, ops }] : [];
+      });
+      written.push(Date.now());
+      render({ ...light, layers: layers as unknown as Painting["layers"] }, 1, count < total);
+      await page.waitForTimeout(100);
+    }
+    await page.getByText(`反復 1・${total}/${total} 筆`).waitFor();
+    const seen = await page.evaluate(() => (globalThis as unknown as { seen: number[][] }).seen);
+    const waits = written
+      .map((at, i) => (seen.find(([n]) => (n ?? 0) > i)?.[1] ?? Number.NaN) - at)
+      .sort((a, b) => a - b);
+    write("iter-01.png", renderPainting(light).png);
+    const away = await apart(page, "/runs/20261230-100000-live/iter-01.png");
+    expect(away < 2, `the live painting ends ${away.toFixed(2)} of 255 away from the picture`);
+
+    // Keys pressed while a large render is painted, and how long the page took to show them.
+    await page.evaluate(() => {
+      const took: number[] = [];
+      Object.assign(globalThis, { took });
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (e.name === "keydown") took.push(e.duration);
+      }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
+    });
+    progress("painting", 2);
+    render(heavy, 2, false);
+    await page.locator(".stroke", { hasText: "反復 2" }).waitFor();
+    const note = page.getByLabel("次の描き直しへの指示");
+    await note.focus();
+    const typed = 40;
+    for (let i = 0; i < typed; i++) {
+      await page.keyboard.press("a");
+      await page.waitForTimeout(100);
+    }
+    expect((await note.inputValue()).length === typed, "keys are lost while a painting is painted");
+    const took = await page.evaluate(() => (globalThis as unknown as { took: number[] }).took);
+
+    // Someone who comes now sees all there is at once, its letters in the right fonts.
+    progress("critiquing", 3);
+    render(lettered, 3, false);
+    write("iter-03.png", renderPainting(lettered).png);
+    await page.reload();
+    await page.locator(".stroke", { hasText: "反復 3" }).waitFor();
+    await page.getByText("Critic が反復 3 を見ています").waitFor();
+    const letters = await apart(page, "/runs/20261230-100000-live/iter-03.png");
+    expect(letters < 2, `a painting with letters is ${letters.toFixed(2)} of 255 away`);
+
+    const late = waits[Math.ceil(waits.length * 0.95) - 1];
+    return `描いている途中の絵: 命令がファイルに書かれてから画面に出るまで、95% が ${late} ms 以内（最長 ${waits.at(-1)} ms、${total} 命令）。2 MB の絵を描き足している間にキーを ${typed} 回押し、画面に出るまで最長 ${Math.max(16, ...took)} ms`;
+  } finally {
     await page.close();
     await server.close();
   }
@@ -779,19 +930,23 @@ try {
   );
   const count = Number(values.runs);
   const time = count > 0 ? await timeHistory(browser, root, count) : "";
+  const live = await followRun(browser, root).catch((err: unknown) => {
+    problems.push(`live: ${String(err).split("\n")[0]}`);
+    return "";
+  });
   const found = [...new Set(problems)];
   writeFileSync(join(out, "index.html"), overview());
   writeFileSync(
     join(out, "report.md"),
     `${[
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
-      ...(time === "" ? [] : [time]),
+      ...[time, live].filter((line) => line !== ""),
       found.length === 0
         ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作に問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );
-  if (time !== "") console.log(time);
+  for (const line of [time, live]) if (line !== "") console.log(line);
   for (const p of found) console.error(p);
   if (found.length > 0) process.exitCode = 1;
 } finally {

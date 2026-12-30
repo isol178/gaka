@@ -1,7 +1,7 @@
 // Going back to an earlier version during a run. Every finished version stays available by its
 // iteration number, and a revision starts from one of them (its base). The harness never goes back
-// on its own: a person picks the version, on the terminal, with `gaka note --base N` or on the
-// watch page (ADR 0005). Picking a version removes nothing, and iteration numbers only go up.
+// on its own: a person picks the version, on the terminal, with `gaka note --base N` or in the
+// atelier (ADR 0005). Picking a version removes nothing, and iteration numbers only go up.
 import type { Painting } from "@gaka/dsl";
 import type { Critique } from "./critique.ts";
 import type { ImageInput } from "./model/types.ts";

@@ -15,6 +15,7 @@ describe("the addresses of the pages", () => {
     expect(routeOf(runHref(name))).toEqual({ page: "atelier", run: name, exporting: false });
     expect(routeOf(`${runHref(name)}/export`)).toMatchObject({ run: name, exporting: true });
     expect(routeOf(compareHref([name, "b"]))).toEqual({ page: "compare", runs: [name, "b"] });
+    expect(routeOf("#/latest")).toEqual({ page: "latest" });
     expect(routeOf("#/examples/lake")).toEqual({ page: "example", id: "lake" });
     expect(routeOf("#/start/from/a/2")).toEqual({
       page: "start",

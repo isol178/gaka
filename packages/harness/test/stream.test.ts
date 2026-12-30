@@ -197,7 +197,7 @@ describe("streaming in a session", () => {
     expect(events.some((e) => e.type === "stroke")).toBe(false);
   });
 
-  it("writes the growing painting to latest.json for the watch page", async () => {
+  it("writes the growing painting to latest.json for the pages", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gaka-stream-"));
     dirs.push(dir);
     const write = progressWriter(dir);

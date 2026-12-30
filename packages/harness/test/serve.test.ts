@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildWatchScript,
   findRun,
   isAbandoned,
   isOwnHost,
@@ -61,15 +60,6 @@ async function paintInto(outDir: string): Promise<void> {
   });
 }
 
-describe("watch page script", () => {
-  it("bundles for the browser with no Node imports", async () => {
-    const js = await buildWatchScript();
-    expect(js.length).toBeGreaterThan(1000);
-    expect(js).not.toMatch(/from"node:|require\(/);
-    expect(js).toContain("progress.json");
-  });
-});
-
 describe("newestRun", () => {
   it("picks the run whose progress changed last", () => {
     const runs = tempDir();
@@ -108,45 +98,41 @@ describe("newestRun", () => {
 });
 
 describe("startWatchServer", () => {
-  it("serves the page and the run's progress files, and nothing else", async () => {
-    const runDir = tempDir();
-    await paintInto(runDir);
-    writeFileSync(join(runDir, "cassette.json"), "{}");
-    const watch = await startWatchServer({
-      runDir,
-      runsDir: tempDir(),
-      port: 0,
-      cacheDir: tempDir(),
-    });
+  it("serves the files of a run that is painted, and nothing else", async () => {
+    const runs = tempDir();
+    await paintInto(join(runs, "lake"));
+    writeFileSync(join(runs, "lake", "cassette.json"), "{}");
+    const watch = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(watch);
     const get = (path: string) => fetch(new URL(path, watch.url));
 
     expect(watch.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
-    const page = await get("/");
-    expect(page.headers.get("content-type")).toContain("text/html");
-    expect(await page.text()).toContain('src="./main.js"');
-    expect((await get("/main.js")).status).toBe(200);
-
-    const progress = await (await get("/run/progress.json")).json();
+    const progress = await (await get("/runs/lake/progress.json")).json();
     expect(progress).toMatchObject({ phase: "done", scores: [6, 8] });
-    const latest = await (await get("/run/latest.json")).json();
-    expect(latest).toMatchObject({ iteration: 2, changed: ["mountains"] });
-    const png = await get("/run/iter-01.png");
+    // Says which run it is of, so that a page can tell it from one left over in a reused folder.
+    const latest = await (await get("/runs/lake/latest.json")).json();
+    expect(latest).toMatchObject({ runId: progress.runId, iteration: 2, changed: ["mountains"] });
+    const png = await get("/runs/lake/iter-01.png");
     expect(png.headers.get("content-type")).toBe("image/png");
 
-    for (const path of ["/run/cassette.json", "/run/session.json", "/run/../x", "/package.json"]) {
+    for (const path of ["/runs/lake/cassette.json", "/runs/lake/session.json", "/package.json"]) {
       expect((await get(path)).status, path).toBe(404);
     }
     expect((await fetch(new URL("/", watch.url), { method: "POST" })).status).toBe(405);
   });
 
-  it("follows the newest run when no run directory is given", async () => {
+  it("leads from its root to the pages, and lists a run as soon as it begins", async () => {
     const runs = tempDir();
     const watch = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(watch);
-    expect((await fetch(new URL("/run/progress.json", watch.url))).status).toBe(404);
-    await paintInto(join(runs, "2026-12-13T00-00-00-000Z"));
-    expect((await fetch(new URL("/run/progress.json", watch.url))).status).toBe(200);
+    const root = await fetch(watch.url, { redirect: "manual" });
+    expect(root.headers.get("location")).toBe("/app/");
+    const list = async () => (await (await fetch(new URL("/api/runs", watch.url))).json()).runs;
+    expect(await list()).toEqual([]);
+    await paintInto(join(runs, "a"));
+    await paintInto(join(runs, "b"));
+    // The newest first: the one gaka watch follows.
+    expect((await list()).map((r: { name: string }) => r.name)).toEqual(["b", "a"]);
   });
 });
 
@@ -497,7 +483,7 @@ describe("runs whose files are odd", () => {
     const s = await startWatchServer({ runsDir: notADir, port: 0, cacheDir: tempDir() });
     servers.push(s);
     expect((await fetch(new URL("/api/runs", s.url))).status).toBe(500);
-    expect((await fetch(new URL("/", s.url))).status).toBe(200);
+    expect((await fetch(new URL("/app/", s.url))).status).toBe(200);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -544,6 +530,12 @@ describe("starting runs from the pages", () => {
   it("is not offered by gaka watch", async () => {
     const s = await startWatchServer({ runsDir: tempDir(), port: 0, cacheDir: tempDir() });
     servers.push(s);
-    expect((await fetch(new URL("/api/paint/setup", s.url))).status).toBe(404);
+    const setup = await fetch(new URL("/api/paint/setup", s.url));
+    expect(setup.status).toBe(404);
+    expect((await setup.json()).error).toContain("pnpm gaka serve");
+    // The atelier asks whether a run started from the pages waits for an answer: none does.
+    expect(await (await fetch(new URL("/api/paint", s.url))).json()).toEqual({ active: null });
+    const start = await fetch(new URL("/api/paint", s.url), { method: "POST" });
+    expect(start.status).toBe(405);
   });
 });

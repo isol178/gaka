@@ -2,10 +2,11 @@
 // they used (docs/plans/web-ui.md, P2). Runs in the browser.
 
 import type { Painting } from "@gaka/dsl";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Composition } from "../../critique.ts";
 import { COMPARISON_LABEL } from "../../labels.ts";
 import type { PersonNote } from "../../notes.ts";
-import { canRewind } from "../../rewind.ts";
+import { canRewind, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
 import { versionLabel } from "../../version.ts";
@@ -15,10 +16,13 @@ import { runHref } from "./address.ts";
 import { ExportPanel } from "./export.tsx";
 import { FeedbackPanel } from "./feedback.tsx";
 import { StateBadge } from "./history.tsx";
+import { Live } from "./live.tsx";
 import { fileUrl, getJson, iterFile, once, smallUrl, usePolled, whileRunning } from "./load.ts";
 import {
   activeRole,
+  compositionOf,
   lineageOf,
+  noteLines,
   ROLE_NAMES,
   ROLE_WORK,
   type RoleMessage,
@@ -32,7 +36,7 @@ import {
 import { PaintControl } from "./paint.tsx";
 import { Picture } from "./picture.tsx";
 import { BUSY_MS } from "./poll.ts";
-import { Button, Failed, Field, Loading, Title } from "./ui.tsx";
+import { Button, Check, Failed, Field, Loading, Title } from "./ui.tsx";
 
 /**
  * The iteration files of a run that has no record of them yet. A file that cannot be read (it
@@ -107,6 +111,10 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
   const [blind, setBlind] = useState(false);
   // A run started from these pages that waits for the person's answer.
   const [waiting, setWaiting] = useState(false);
+  /** Numbers over the picture where the eye goes. */
+  const [gaze, setGaze] = useState(false);
+  /** Sent from this page; which iteration used one comes with the progress. */
+  const [sent, setSent] = useState<PersonNote[]>([]);
   const s = detail?.summary;
   useEffect(() => {
     if (s !== undefined)
@@ -133,21 +141,15 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
   const painting = s.running && progress?.phase !== "choosing_final";
   const hasPlanner = (detail.record?.models ?? progress?.models)?.planner !== undefined;
   const usage = usageOf(detail);
-  const picture =
-    shown !== undefined
-      ? fileUrl(run, `${iterFile(shown)}.png`)
-      : s.running && detail.files.includes("latest.png")
-        ? `${fileUrl(run, "latest.png")}?v=${progress?.iteration ?? 0}-${progress?.phase ?? ""}`
-        : s.image !== null
-          ? fileUrl(run, s.image)
-          : undefined;
-  // A version that is finished can be painted once more; the one being painted still changes.
-  const still =
-    shown !== undefined
-      ? `${iterFile(shown)}.json`
-      : s.running
-        ? undefined
-        : s.image?.replace(/\.png$/, ".json");
+  const live = shown === undefined && s.running && progress !== null ? progress : undefined;
+  const image = shown !== undefined ? `${iterFile(shown)}.png` : s.image;
+  /** The version the picture is of; the one being painted knows its own. */
+  const version = shown ?? (image === null ? undefined : Number(/\d+/.exec(image)?.[0]));
+  const reads = compositionOf(
+    live === undefined ? version : live.composition?.iteration,
+    versions,
+    progress,
+  );
   const maxIterations = progress?.maxIterations;
   return (
     <section class="atelier" aria-labelledby="atelier-title">
@@ -158,6 +160,7 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
           {maxIterations !== undefined ? `/${maxIterations}` : ""}・費用の目安 {usd(s.spentUsd)}
           {s.budgetUsd !== null ? ` / 予算 $${s.budgetUsd}` : ""}
         </p>
+        {progress?.error !== undefined && !s.running && <p class="warn">{progress.error}</p>}
         {detail.record?.gaka !== undefined && !s.running && (
           <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
         )}
@@ -170,21 +173,41 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
       <PaintControl run={run} onWaiting={setWaiting} />
       {blind && <p class="meta">比べ終わるまで、絵と版の一覧、講評、点数は隠しています。</p>}
       <figure class="picture" hidden={blind}>
-        {picture !== undefined ? (
+        {live !== undefined ? (
+          <Live
+            run={run}
+            progress={live}
+            marks={(i) => (gaze ? compositionOf(i, versions, live)?.path : undefined)}
+          />
+        ) : image !== null ? (
           <Picture
-            key={still ?? "latest"}
-            src={picture}
-            alt={
-              shown !== undefined ? `反復 ${shown} の絵` : s.running ? "最新の絵" : "完成とした絵"
-            }
-            {...(still !== undefined ? { painting: () => paintingOf(run, still) } : {})}
+            key={image}
+            src={fileUrl(run, image)}
+            alt={shown !== undefined ? `反復 ${shown} の絵` : "完成とした絵"}
+            painting={() => paintingOf(run, image.replace(/\.png$/, ".json"))}
+            marks={gaze ? reads?.path : undefined}
           />
         ) : (
           <p>まだ絵がありません</p>
         )}
         <figcaption>
-          {shown !== undefined ? `反復 ${shown}` : s.running ? "いま描いている絵" : "完成とした絵"}
+          {live !== undefined
+            ? "いま描いている絵"
+            : shown !== undefined
+              ? `反復 ${shown}`
+              : `完成とした絵${version === undefined ? "" : `（反復 ${version}）`}`}
         </figcaption>
+        {s.running && shown !== undefined && (
+          <Button onClick={() => setShown(undefined)}>いま描いている絵を見る</Button>
+        )}
+        {reads !== undefined && (
+          <Gaze
+            reads={reads}
+            iteration={live?.composition?.iteration ?? version}
+            on={gaze}
+            onToggle={setGaze}
+          />
+        )}
       </figure>
       <div class="roles" hidden={blind}>
         <RoleDiagram working={working} hasPlanner={hasPlanner} selected={role} onSelect={setRole} />
@@ -197,11 +220,18 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
           versions={versions}
           shown={shown}
           onShow={setShown}
+          onSent={(note) => setSent((all) => [...all, note])}
           rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
           branch={!s.running}
         />
       )}
-      {painting && <NoteForm run={run} used={progress?.notesUsed ?? []} />}
+      {painting && (
+        <NoteForm
+          run={run}
+          notes={noteLines(progress?.notesUsed ?? [], sent)}
+          onSent={(note) => setSent((all) => [...all, note])}
+        />
+      )}
       {!s.running && versions.length > 0 && (
         <FeedbackPanel run={run} versions={versions} onBlind={setBlind} />
       )}
@@ -214,6 +244,39 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
         />
       )}
     </section>
+  );
+}
+
+/** How the picture reads, as the Critic estimated: in words, and as numbers over the picture. */
+function Gaze(props: {
+  reads: Composition;
+  /** The version it is of: while a new one is painted, the one before. */
+  iteration: number | undefined;
+  on: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  const { path, rest, problems = [] } = props.reads;
+  return (
+    <div class="gaze">
+      <Check checked={props.on} onChange={(e) => props.onToggle(e.currentTarget.checked)}>
+        視線の順を絵に重ねる
+      </Check>
+      {props.on && (
+        <>
+          <ol>
+            {path.map((p, i) => (
+              <li key={`${i}-${p.what}`}>{p.what}</li>
+            ))}
+          </ol>
+          <p class="meta">
+            {rest !== undefined && `視線が止まる所: ${rest}。`}
+            構図の問題: {problems.join(" / ") || "なし"}。
+            {props.iteration !== undefined && `反復 ${props.iteration} の絵を見た `}Critic
+            の推定で、人の視線を測ったものではありません。
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -315,6 +378,7 @@ function Versions(props: {
   versions: IterationRecord[];
   shown: number | undefined;
   onShow: (index: number | undefined) => void;
+  onSent: (note: PersonNote) => void;
   /** The run id to send with a rewind, while one can still be asked for. */
   rewind: string | undefined;
   /** The run has ended: a version starts a new run from the start screen. */
@@ -323,7 +387,9 @@ function Versions(props: {
   const [status, setStatus] = useState("");
   if (props.versions.length === 0) return null;
   const back = async (base: number) => {
-    setStatus(await postNote(props.run, { base, run: props.rewind }));
+    const sent = await postNote(props.run, { base, run: props.rewind });
+    setStatus(sent.error ?? "送信しました。次の描き直しで使います");
+    if (sent.note !== undefined) props.onSent(sent.note);
   };
   return (
     <div class="versions">
@@ -347,6 +413,7 @@ function Versions(props: {
               <span>
                 反復 {it.index}・{it.critique.score} 点
                 {it.comparison !== undefined ? `・${COMPARISON_LABEL[it.comparison.verdict]}` : ""}
+                {isRewound(it) && it.base !== undefined && `・${versionName(it.base, "から")}`}
               </span>
             </button>
             {props.rewind !== undefined && (
@@ -370,22 +437,27 @@ function Versions(props: {
   );
 }
 
-async function postNote(run: string, body: Record<string, unknown>): Promise<string> {
+async function postNote(
+  run: string,
+  body: Record<string, unknown>,
+): Promise<{ note?: PersonNote; error?: string }> {
   try {
     const res = await fetch(`/api/runs/${encodeURIComponent(run)}/notes`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) return "送信しました。次の描き直しで使います";
+    if (res.ok) return { note: (await res.json()) as PersonNote };
     const { error } = (await res.json()) as { error?: string };
-    return error ?? `送信できませんでした（${res.status}）`;
+    return { error: error ?? `送信できませんでした（${res.status}）` };
   } catch (err) {
-    return `送信できませんでした（${err instanceof Error ? err.message : String(err)}）`;
+    return {
+      error: `送信できませんでした（${err instanceof Error ? err.message : String(err)}）`,
+    };
   }
 }
 
-function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
+function NoteForm(props: { run: string; notes: string[]; onSent: (note: PersonNote) => void }) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
   return (
@@ -394,9 +466,11 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
       onSubmit={async (e) => {
         e.preventDefault();
         if (text.trim() === "") return;
-        const result = await postNote(run, { text });
-        setStatus(result);
-        if (result.startsWith("送信しました")) setText("");
+        const sent = await postNote(props.run, { text });
+        setStatus(sent.error ?? "送信しました");
+        if (sent.note === undefined) return;
+        props.onSent(sent.note);
+        setText("");
       }}
     >
       <Field label="次の描き直しへの指示">
@@ -410,11 +484,33 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
       <p aria-live="polite" class="meta">
         {status}
       </p>
-      {used.length > 0 && (
+      {props.notes.length > 0 && (
         <ul class="meta">
-          {used.flatMap((n) => (n.text === undefined ? [] : [<li key={n.at}>{n.text}</li>]))}
+          {props.notes.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
         </ul>
       )}
     </form>
+  );
+}
+
+/** The run that changed last, and the next one as soon as it begins. */
+export function Latest() {
+  const { value, error } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => BUSY_MS);
+  const newest = value?.runs[0];
+  // A run that begins in the folder of one that has ended is another one, though its name is the same.
+  const seen = useRef({ running: false, begun: 0 });
+  if (newest !== undefined && newest.running !== seen.current.running) {
+    seen.current = {
+      running: newest.running,
+      begun: seen.current.begun + (newest.running ? 1 : 0),
+    };
+  }
+  if (value === undefined)
+    return error === undefined ? <Loading /> : <Failed>実行を読み込めません（{error}）</Failed>;
+  if (newest === undefined) return <p class="notice">実行が始まるのを待っています</p>;
+  return (
+    <Atelier key={`${newest.name}/${seen.current.begun}`} run={newest.name} exporting={false} />
   );
 }

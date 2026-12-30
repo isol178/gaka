@@ -2,6 +2,7 @@
 // P2). Plain functions with no DOM, so they can be tested without a browser. Runs in the browser:
 // only type imports, the label modules and rewind.ts, which have no runtime imports.
 import type { Painting } from "@gaka/dsl";
+import type { Composition } from "../../critique.ts";
 import type { Agreement, PreferenceEntry } from "../../feedback.ts";
 import {
   CHECK_LABEL,
@@ -11,11 +12,13 @@ import {
   gazePlanLines,
   PHASE_LABEL,
 } from "../../labels.ts";
+import type { PersonNote } from "../../notes.ts";
 import type { Progress } from "../../progress.ts";
 import type { Definition } from "../../requirements.ts";
 import { baseOf, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord, SessionRecord } from "../../session.ts";
 import type { CallRecord, Role, RunModels } from "../../usage.ts";
+import type { OnCanvas } from "../live-painter.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -45,6 +48,78 @@ export function stateLabel(state: string | null | undefined): string {
   // Not a phase a run writes: the server's word for a run whose process went away part way.
   if (state === "interrupted") return "途中で止まりました";
   return (PHASE_LABEL as Record<string, string>)[state] ?? state;
+}
+
+/** Who is at work on what, for the line beside the picture that is being painted. */
+export function workText({ phase, iteration }: Progress): string {
+  const role = activeRole(phase);
+  const what = {
+    planning: "計画を立てています",
+    defining: `反復 ${iteration + 1} の要件をまとめています`,
+    painting: `反復 ${iteration} を描いています`,
+    critiquing: `反復 ${iteration} を見ています`,
+  }[phase as string];
+  return role === undefined || what === undefined
+    ? stateLabel(phase)
+    : `${ROLE_NAMES[role]} が${what}`;
+}
+
+/** A time that has passed, in minutes and seconds. */
+export function sinceText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+  return [
+    ...(h > 0 ? [`${h}時間`] : []),
+    ...(h > 0 || m > 0 ? [`${m}分`] : []),
+    `${s % 60}秒`,
+  ].join("");
+}
+
+/** Which stroke is on the canvas, and how far that is. */
+export function strokeText({ iteration, painted, of, stroke, moving }: OnCanvas): string {
+  const at = `反復 ${iteration}`;
+  if (of === 0) return at;
+  if (!moving) return `${at}・${painted}/${of} 筆`;
+  const what =
+    stroke === undefined
+      ? "下地"
+      : stroke.op === undefined
+        ? `${stroke.layer}（変更なし）`
+        : `${stroke.layer} の ${stroke.op + 1} 筆目`;
+  return `${at}・${what}（${painted}/${of} 筆）`;
+}
+
+/** A point of a picture, in parts of its width and height. */
+export type Point = Composition["path"][number];
+
+/** How a version reads, as its Critic estimated: from its record, or while it goes from its progress. */
+export function compositionOf(
+  iteration: number | undefined,
+  versions: IterationRecord[],
+  progress: Progress | null,
+): Composition | undefined {
+  if (iteration === undefined) return undefined;
+  const kept = versions.find((it) => it.index === iteration)?.critique.composition;
+  return (
+    kept ?? (progress?.composition?.iteration === iteration ? progress.composition : undefined)
+  );
+}
+
+/** What a person asked of the run, and which iteration used it: those used first, then the rest. */
+export function noteLines(used: NonNullable<Progress["notesUsed"]>, sent: PersonNote[]): string[] {
+  const same = (a: PersonNote, b: PersonNote) =>
+    a.at === b.at && a.text === b.text && a.base === b.base;
+  const label = (n: PersonNote) =>
+    [
+      ...(n.base === undefined ? [] : [versionName(n.base, "から描き直す")]),
+      ...(n.text === undefined ? [] : [n.text]),
+    ].join(": ");
+  return [
+    ...used.map((n) => `${label(n)}（反復 ${n.iteration} で使いました）`),
+    ...sent
+      .filter((n) => !used.some((u) => same(u, n)))
+      .map((n) => `${label(n)}（次の描き直しで使います）`),
+  ];
 }
 
 /** One thing a role handed on, as the atelier shows it (D13). */
@@ -85,16 +160,25 @@ export interface MessageSources {
   pending?: PendingRequirements;
 }
 
-function requirementLines(d: Pick<Definition, "findings" | "requirements" | "keep" | "triage">) {
+function requirementLines(
+  d: Pick<Definition, "findings" | "needs" | "requirements" | "keep" | "triage">,
+) {
+  const found = (id: string) => {
+    const f = d.findings.find((x) => x.id === id);
+    return f === undefined ? id : findingLine(f);
+  };
   return [
-    ...d.requirements.map((r) => `${r.id}: ${r.statement}`),
+    // Each need with the findings it comes from, then what must hold to meet it.
+    ...d.needs.flatMap((n) => [
+      `要求: ${n.need}${n.from.length === 0 ? "" : `（指摘: ${n.from.map(found).join(" / ")}）`}`,
+      ...d.requirements.filter((r) => r.need === n.id).map((r) => `${r.id}: ${r.statement}`),
+    ]),
     ...d.keep.map((k) => `保つ点: ${k}`),
     ...d.triage
       .filter((t) => t.decision !== "adopt")
       .map((t) => {
-        const f = d.findings.find((x) => x.id === t.finding);
         const what = t.decision === "defer" ? "後回し" : "見送り";
-        return `${what}: ${f === undefined ? t.finding : findingLine(f)}`;
+        return `${what}: ${found(t.finding)}${t.reason === undefined ? "" : `（${t.reason}）`}`;
       }),
   ];
 }

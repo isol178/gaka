@@ -1,6 +1,6 @@
 // Usage: pnpm gaka paint --brief "..." --painter <profile> --critic <profile> [options]
 //        pnpm gaka recap <runDir>   (rebuild recap.md from a run's session.json; no model calls)
-//        pnpm gaka watch [runDir] [--port N]   (a local page that shows the painting as it is made)
+//        pnpm gaka watch [runDir] [--port N]   (the atelier of the newest run, or of one, as it is painted)
 //        pnpm gaka serve [--port N]   (local pages: the history of runs and each run's atelier)
 //        pnpm gaka export <runDir> [--version N] [--format png|jpeg|svg] [--scale 1|2|4 | --width W
 //          | --height H] [--quality Q] [--transparent [--omit <layer>]...] [--out file]
@@ -287,13 +287,22 @@ if (positionals[0] === "example") {
   }
 }
 
+/** Says what to do when another gaka serve or gaka watch has the port, instead of a stack trace. */
+function portTaken(err: unknown): never {
+  if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
+  console.error(
+    `ポート ${values.port} は使用中です。gaka serve か gaka watch を開いたままなら、http://127.0.0.1:${values.port}/app/#/latest で最新の実行のアトリエを見られます。別に開くときは --port で番号を変えてください`,
+  );
+  process.exit(1);
+}
+
 if (positionals[0] === "serve") {
   // The history and the atelier of every run under runs/ (docs/plans/web-ui.md).
   const served = await startWatchServer({
     runsDir: join(REPO_ROOT, "runs"),
     port: Number(values.port),
     paint: true,
-  });
+  }).catch(portTaken);
   console.error(`${served.url}app/ で履歴とアトリエを開けます（Ctrl+C で終了）`);
   // A run started from the pages stops at its next break, keeping what was paid for; a second
   // Ctrl+C ends everything at once.
@@ -311,13 +320,15 @@ if (positionals[0] === "serve") {
 
 if (positionals[0] === "watch") {
   const runsDir = join(REPO_ROOT, "runs");
+  // A run anywhere: the pages find it by its name in the folder it is in.
+  const run = positionals[1] === undefined ? undefined : resolve(positionals[1]);
   const watch = await startWatchServer({
-    ...(positionals[1] ? { runDir: positionals[1] } : {}),
-    runsDir,
+    runsDir: run === undefined ? runsDir : dirname(run),
     port: Number(values.port),
-  });
+  }).catch(portTaken);
+  const page = run === undefined ? "#/latest" : `#/runs/${encodeURIComponent(basename(run))}`;
   console.error(
-    `${watch.url} で${positionals[1] ? ` ${positionals[1]} ` : "最新の実行"}を表示しています（Ctrl+C で終了）`,
+    `${watch.url}app/${page} で${positionals[1] ? ` ${positionals[1]} ` : "最新の実行"}のアトリエを開けます（Ctrl+C で終了）`,
   );
   await new Promise(() => {});
 }

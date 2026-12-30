@@ -133,7 +133,7 @@ export const APP_STYLE = `${TOKENS}
   .brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .run .buttons { gap: var(--s1) var(--s4); font-size: var(--t1); }
   .run .check { padding: var(--s1) 0; }
-  .no-image { display: grid; place-items: center; aspect-ratio: var(--ratio); color: var(--muted);
+  .no-image { display: grid; place-items: center; aspect-ratio: var(--ratio, 4 / 3); color: var(--muted);
     border: 1px solid var(--line); font-size: var(--t1); }
   /* What is being painted now, larger than the rest. */
   .now { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; display: grid; gap: var(--s5); }
@@ -168,6 +168,18 @@ export const APP_STYLE = `${TOKENS}
   .picture-box > canvas { display: block; max-width: 100%; height: auto; }
   .enlarge { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
   .enlarge img { display: block; background-size: cover; }
+  .picture-box > .no-image { width: 100%; max-width: 40rem; margin: 0; }
+  .with-marks, .enlarge { position: relative; }
+  .with-marks { max-width: 100%; }
+  .with-marks canvas { display: block; max-width: 100%; height: auto; box-shadow: var(--shadow); }
+  .marks span { position: absolute; transform: translate(-50%, -50%); width: 1.75rem; height: 1.75rem;
+    border: 2px solid var(--paper); border-radius: 50%; background: var(--ink); color: var(--paper);
+    font-size: var(--t1); font-weight: 600; line-height: calc(1.75rem - 4px); text-align: center; }
+  .doing { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .doing .meta { font-weight: 400; }
+  .stroke { margin: 0; min-height: 1.6em; font-variant-numeric: tabular-nums; }
+  .gaze { display: grid; gap: var(--s1); margin-top: var(--s2); }
+  .gaze ol, .gaze p { margin: 0; }
   .player { display: grid; grid-template-columns: auto auto minmax(6rem, 1fr) auto; width: 100%;
     gap: var(--s2) var(--s4); align-items: center; }
   .player .speed { display: flex; gap: var(--s2); align-items: center; font-size: var(--t1); }

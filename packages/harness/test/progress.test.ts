@@ -137,6 +137,7 @@ describe("progressWriter", () => {
 
     expect(readProgress(dir)).toEqual({
       runId: expect.any(String),
+      phaseSince: expect.any(String),
       brief: BASE.brief,
       phase: "done",
       iteration: 2,

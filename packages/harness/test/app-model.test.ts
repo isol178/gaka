@@ -153,6 +153,10 @@ describe("the atelier's roles", () => {
       iteration: 2,
       title: "反復 2 の要件",
     });
+    // Each need comes with what the Critic had found, in words and not by its number.
+    const need = messages.at(-1)?.lines.find((l) => l.startsWith("要求: "));
+    expect(need).toMatch(/（指摘: .+）$/);
+    expect(need).not.toContain(d.findings[0]?.id);
     // Once iteration 2 is there, its own record says it.
     const later = roleMessages(record.plan, record.iterations.slice(0, 2), { pending });
     expect(later.filter((m) => m.title === "反復 2 の要件")).toHaveLength(1);

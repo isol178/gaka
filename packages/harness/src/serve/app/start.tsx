@@ -107,7 +107,11 @@ export function Start(props: { example?: string; from?: { run: string; iteration
   }, [example?.id]);
 
   if (setup === undefined) {
-    return error === undefined ? <Loading /> : <Failed>設定を読み込めません（{error}）</Failed>;
+    return error === undefined ? (
+      <Loading />
+    ) : (
+      <Failed>描き始める画面を開けません（{error}）</Failed>
+    );
   }
   const byId = new Map(setup.profiles.map((p) => [p.id, p]));
   const workflow = (id: string) => byId.get(id)?.workflow === true;

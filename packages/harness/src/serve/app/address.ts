@@ -12,6 +12,8 @@ export interface HistoryView {
 export type Route =
   | { page: "history"; view: HistoryView }
   | { page: "atelier"; run: string; exporting: boolean }
+  /** The atelier of whichever run changed last: what gaka watch opens. */
+  | { page: "latest" }
   | { page: "compare"; runs: [string, string] }
   | { page: "examples" }
   | { page: "example"; id: string }
@@ -31,6 +33,7 @@ export function routeOf(hash: string): Route {
   const parts = path.split("/").map(decoded);
   if (parts[0] === "runs" && parts[1])
     return { page: "atelier", run: parts[1], exporting: parts[2] === "export" };
+  if (parts[0] === "latest") return { page: "latest" };
   if (parts[0] === "examples")
     return parts[1] ? { page: "example", id: parts[1] } : { page: "examples" };
   if (parts[0] === "start") {

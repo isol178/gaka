@@ -29,6 +29,8 @@ export interface Progress {
   runId: string;
   brief: string;
   phase: ProgressPhase;
+  /** When that phase began, or the same one for another iteration (ISO 8601). Absent in older progress. */
+  phaseSince?: string;
   /** The iteration being worked on, or the last one finished once the session has ended. 0 before painting. */
   iteration: number;
   maxIterations: number;
@@ -79,6 +81,8 @@ export interface Progress {
 
 /** The contents of latest.json: the newest render's DSL, so a page can replay it op by op. */
 export interface LatestRender {
+  /** The run it is of, as in progress.json: a reused folder keeps an earlier run's. Absent in older ones. */
+  runId?: string;
   iteration: number;
   /** Layers this render changed; a brush replay draws only these. */
   changed: string[];
@@ -111,8 +115,14 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
     changed: [],
     pid: process.pid,
   };
-  const save = () =>
+  let phase = "";
+  const save = () => {
+    const now = `${state.phase} ${state.iteration}`;
+    if (now !== phase) state.phaseSince = new Date().toISOString();
+    phase = now;
     writeAtomic(join(outDir, "progress.json"), `${JSON.stringify(state, null, 2)}\n`);
+  };
+  const { runId } = state;
   return (event) => {
     switch (event.type) {
       case "start":
@@ -155,7 +165,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         state.changed = event.changed;
         writeAtomic(
           join(outDir, "latest.json"),
-          `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting, partial: true } satisfies LatestRender)}\n`,
+          `${JSON.stringify({ runId, iteration: event.iteration, changed: event.changed, painting: event.painting, partial: true } satisfies LatestRender)}\n`,
         );
         break;
       case "painted":
@@ -164,7 +174,7 @@ export function progressWriter(outDir: string): (event: SessionEvent) => void {
         writeAtomic(join(outDir, "latest.png"), event.png);
         writeAtomic(
           join(outDir, "latest.json"),
-          `${JSON.stringify({ iteration: event.iteration, changed: event.changed, painting: event.painting } satisfies LatestRender)}\n`,
+          `${JSON.stringify({ runId, iteration: event.iteration, changed: event.changed, painting: event.painting } satisfies LatestRender)}\n`,
         );
         break;
       case "notes":

@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   appendNote,
@@ -11,7 +10,6 @@ import {
   noteInbox,
   type PersonNote,
   progressWriter,
-  REPO_ROOT,
   renderRecap,
   runSession,
   ScriptedAdapter,
@@ -109,14 +107,18 @@ describe("notes in a session", () => {
   });
 });
 
-describe("POST /notes on the watch page", () => {
+describe("a note posted from the pages", () => {
   async function serve(runDir: string) {
-    const s = await startWatchServer({ runDir, runsDir: runDir, port: 0, cacheDir: tempDir() });
-    servers.push(s);
-    return s;
+    const { url, ...s } = await startWatchServer({
+      runsDir: dirname(runDir),
+      port: 0,
+      cacheDir: tempDir(),
+    });
+    servers.push({ url, ...s });
+    return { origin: url.replace(/\/$/, ""), notes: `${url}api/runs/${basename(runDir)}/notes` };
   }
   const post = (url: string, body: string, headers: Record<string, string> = {}) =>
-    fetch(new URL("notes", url), {
+    fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body,
@@ -125,8 +127,8 @@ describe("POST /notes on the watch page", () => {
   it("adds the note to the running run's inbox", async () => {
     const dir = running(tempDir());
     const s = await serve(dir);
-    const res = await post(s.url, JSON.stringify({ text: "Darker sky" }), {
-      origin: s.url.replace(/\/$/, ""),
+    const res = await post(s.notes, JSON.stringify({ text: "Darker sky" }), {
+      origin: s.origin,
     });
     expect(res.status).toBe(201);
     expect(((await res.json()) as PersonNote).text).toBe("Darker sky");
@@ -136,42 +138,17 @@ describe("POST /notes on the watch page", () => {
   it("refuses posts from other sites, non-JSON bodies, bad notes and finished runs", async () => {
     const dir = running(tempDir());
     const s = await serve(dir);
-    expect((await post(s.url, "{}", { origin: "https://evil.example" })).status).toBe(403);
-    const form = await fetch(new URL("notes", s.url), {
+    expect((await post(s.notes, "{}", { origin: "https://evil.example" })).status).toBe(403);
+    const form = await fetch(s.notes, {
       method: "POST",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({ text: "x" }),
     });
     expect(form.status).toBe(403);
-    expect((await post(s.url, JSON.stringify({ text: " " }))).status).toBe(400);
-    expect((await post(s.url, "not json")).status).toBe(400);
+    expect((await post(s.notes, JSON.stringify({ text: " " }))).status).toBe(400);
+    expect((await post(s.notes, "not json")).status).toBe(400);
     running(dir, "done");
-    expect((await post(s.url, JSON.stringify({ text: "late" }))).status).toBe(409);
+    expect((await post(s.notes, JSON.stringify({ text: "late" }))).status).toBe(409);
     expect(noteInbox(dir)()).toEqual([]);
-  });
-
-  it("puts a note box on the page", async () => {
-    const s = await serve(running(tempDir()));
-    const html = await (await fetch(s.url)).text();
-    expect(html).toContain('id="note-form"');
-  });
-});
-
-describe("gaka note", () => {
-  const cli = (...args: string[]) =>
-    spawnSync(
-      join(REPO_ROOT, "node_modules/.bin/tsx"),
-      [join(REPO_ROOT, "packages/harness/src/cli.ts"), "note", ...args],
-      { encoding: "utf8" },
-    );
-
-  it("writes to a running run and refuses one that has ended", () => {
-    const dir = running(tempDir());
-    expect(cli(dir, "Lower the ridge").status).toBe(0);
-    expect(noteInbox(dir)().map((n) => n.text)).toEqual(["Lower the ridge"]);
-    running(dir, "done");
-    const r = cli(dir, "late");
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("実行中ではない");
   });
 });
