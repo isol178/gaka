@@ -391,7 +391,20 @@ const SCREENS: Screen[] = [
     name: "compare",
     title: "2件の比較",
     path: `/app/#/compare/${FINISHED}/${BRANCHED}`,
-    ready: "article img",
+    ready: ".differences",
+    prepare: async (page) => {
+      // Where only one fits, the other takes its place at the press of a button.
+      const other = page.getByRole("button", { name: "2枚目", exact: true });
+      if (!(await other.isVisible())) return;
+      const shown = page.locator(".side-by-side > article:visible img");
+      const first = await shown.boundingBox();
+      await other.click();
+      const second = await shown.boundingBox();
+      expect(
+        first !== null && first.x === second?.x && first.y === second.y,
+        "the second picture is not where the first one was",
+      );
+    },
   },
   { name: "examples", title: "作例", path: "/app/#/examples", ready: ".examples li" },
   { name: "example", title: "作例の詳細", path: EXAMPLE, ready: ".enlarge" },
@@ -594,7 +607,33 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
     expect(await boxes.nth(i).isChecked(), `the keyboard cannot pick run ${i + 1} to compare`);
   }
   await page.locator(".home").focus();
-  if (await press(/^A .*並べて比較/)) await heading("2件の比較");
+  if (await press(/^A 並べて比べる/)) {
+    await heading("2件の比較");
+    await page.goBack();
+    await page.locator(".tray").waitFor();
+    expect((await page.locator(".tray li").count()) === 2, "going back loses the chosen runs");
+  }
+  // Back from a run far down in a filtered list: the filter and the place are as they were.
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.getByRole("button", { name: "2件とも外す" }).click();
+  await page.locator(".filters input").fill("の");
+  const last = page.locator(".wall .run a").last();
+  await last.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await last.click();
+  await page.locator(".atelier").waitFor();
+  expect((await page.evaluate(() => scrollY)) === 0, "a new page does not begin at its top");
+  await page.goBack();
+  await page.locator(".wall .run").first().waitFor();
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => scrollY);
+  expect(
+    before > 0 && Math.abs(before - after) < 2,
+    `going back scrolls to ${after}, not ${before}`,
+  );
+  const kept = await page.locator(".filters input").inputValue();
+  expect(kept === "の", `going back filters by "${kept}"`);
+  await page.setViewportSize({ width: 1024, height: 900 });
   // The start screen, up to the button that would start a run.
   await page.locator(".home").focus();
   if (await press(/^A 描き始める/)) {
