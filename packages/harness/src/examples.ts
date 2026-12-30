@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import { type Painting, validatePainting } from "@gaka/dsl";
 import { EXAMPLE_CATEGORIES, type ExampleCategory, type ExampleModels } from "./examples-plan.ts";
-import { loadVersion } from "./export.ts";
+import { loadVersion, versionsIn } from "./export.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { drawScripts, hasScripts, withoutDrawn } from "./script/painting.ts";
 import type { SessionRecord } from "./session.ts";
@@ -30,6 +30,8 @@ export interface Example {
   painting: Painting;
   /** SHA-256 of the lines the scripts gave in the run. Present when the painting has scripts. */
   drawnSha256?: string;
+  /** The versions before the finished one, oldest first, to show how it was revised. */
+  earlier?: { painting: Painting; drawnSha256?: string }[];
   /** Profile ids per role. */
   models: ExampleModels;
   /** An estimate at the prices the run recorded, in USD. Absent only when `unmetered`. */
@@ -61,19 +63,28 @@ export function parseExample(value: unknown, id: string): Example {
   if (typeof v.category !== "string" || !(v.category in EXAMPLE_CATEGORIES)) {
     fail(`category は ${Object.keys(EXAMPLE_CATEGORIES).join("、")} のどれかです`);
   }
-  const checked = validatePainting(v.painting, { scripts: "undrawn" });
-  if (!checked.ok) fail(`絵が DSL の検証を通りません: ${checked.errors.slice(0, 3).join("; ")}`);
-  const painting = (checked as { ok: true; painting: Painting }).painting;
-  if (drawnLines(painting).some((lines) => lines !== undefined)) {
-    fail("script の drawn は作例に含めません");
-  }
-  const hash = v.drawnSha256;
-  if (hasScripts(painting) ? !/^[0-9a-f]{64}$/.test(String(hash)) : hash !== undefined) {
-    fail("drawnSha256 は script のある作例にだけ、64桁の16進数で書きます");
-  }
   const canvas = v.canvas as Example["canvas"] | undefined;
-  if (canvas?.width !== painting.canvas.width || canvas?.height !== painting.canvas.height) {
-    fail("canvas が絵の大きさと違います");
+  const check = (one: { painting?: unknown; drawnSha256?: unknown }) => {
+    const checked = validatePainting(one.painting, { scripts: "undrawn" });
+    if (!checked.ok) {
+      return fail(`絵が DSL の検証を通りません: ${checked.errors.slice(0, 3).join("; ")}`);
+    }
+    const { painting } = checked;
+    if (drawnLines(painting).some((lines) => lines !== undefined)) {
+      fail("script の drawn は作例に含めません");
+    }
+    const hash = one.drawnSha256;
+    if (hasScripts(painting) ? !/^[0-9a-f]{64}$/.test(String(hash)) : hash !== undefined) {
+      fail("drawnSha256 は script のある作例にだけ、64桁の16進数で書きます");
+    }
+    if (canvas?.width !== painting.canvas.width || canvas?.height !== painting.canvas.height) {
+      fail("canvas が絵の大きさと違います");
+    }
+  };
+  check(v);
+  if (v.earlier !== undefined) {
+    if (!Array.isArray(v.earlier) || v.earlier.length === 0) fail("earlier は途中の版の配列です");
+    for (const one of v.earlier as unknown[]) check((one ?? {}) as Record<string, unknown>);
   }
   const models = v.models as Example["models"] | undefined;
   if (typeof models?.painter !== "string" || typeof models?.critic !== "string") {
@@ -112,6 +123,13 @@ export async function drawExample(
     throw new ExampleError(`${e.id}: スクリプトの線が、作例を保存したときと違います`);
   }
   return drawn.value;
+}
+
+/** The versions of an example in order, ready to render; only the finished one when it has no others. */
+export async function drawVersions(e: Example): Promise<Painting[]> {
+  const drawn: Painting[] = [];
+  for (const one of [...(e.earlier ?? []), e]) drawn.push(await drawExample({ id: e.id, ...one }));
+  return drawn;
 }
 
 /** Every example in the folder, by id, and the files that could not be read, with why. */
@@ -171,15 +189,22 @@ export function exampleReader(dir = EXAMPLES_DIR): () => ReadExamples {
   };
 }
 
+/** A painting as an example keeps it: without the lines of its scripts, but with their hash. */
+const kept = (painting: Painting) => ({
+  painting: withoutDrawn(painting),
+  ...(hasScripts(painting) ? { drawnSha256: hashDrawn(painting) } : {}),
+});
+
 /**
  * An example from a finished run: its brief, its finished painting, the models and the cost it
  * recorded. A run that did not end with a painting, or kept no prices, cannot be one, since an
  * example only shows what really happened. With a version, that iteration's painting is taken
- * instead of the finished one; the cost and the iteration count stay those of the whole run.
+ * instead of the finished one; the cost and the iteration count stay those of the whole run. With
+ * `earlier`, the versions before it are kept too.
  */
 export function exampleFromRun(
   runDir: string,
-  meta: { id: string; title: string; category: string; version?: number },
+  meta: { id: string; title: string; category: string; version?: number; earlier?: boolean },
 ): Example {
   const file = join(runDir, "session.json");
   if (!existsSync(file)) throw new ExampleError("この実行には session.json がありません");
@@ -198,14 +223,19 @@ export function exampleFromRun(
   const costUsd = recordCostUsd(record);
   if (costUsd === undefined && !unmetered) throw new ExampleError("この実行の費用を出せません");
   const { planner, painter, critic } = record.models;
+  const have = versionsIn(runDir);
+  const last = meta.version ?? record.finalIteration ?? have.at(-1) ?? 0;
+  const before = meta.earlier
+    ? have.filter((n) => n < last).map((n) => kept(loadVersion(runDir, n).painting))
+    : [];
   const example: Example = {
     id: meta.id,
     title: meta.title,
     category: meta.category as ExampleCategory,
     brief: record.brief,
     canvas: { width: painting.canvas.width, height: painting.canvas.height },
-    painting: withoutDrawn(painting),
-    ...(hasScripts(painting) ? { drawnSha256: hashDrawn(painting) } : {}),
+    ...kept(painting),
+    ...(before.length > 0 ? { earlier: before } : {}),
     models: {
       ...(planner !== undefined ? { planner: planner.profile } : {}),
       painter: painter.profile,

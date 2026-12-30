@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   drawExample,
   drawScripts,
+  drawVersions,
   EXAMPLES_DIR,
   ExampleError,
   exampleFromRun,
@@ -106,6 +107,36 @@ describe("examples from runs", () => {
     await expect(drawExample({ ...e, drawnSha256: "0".repeat(64) })).rejects.toThrow(/違います/);
     expect(() => parseExample({ ...e, drawnSha256: undefined }, "lake")).toThrow(/drawnSha256/);
     expect(() => parseExample({ ...e, painting: drawn.value }, "lake")).toThrow(/drawn は/);
+  });
+
+  it("keeps the versions before the finished one when asked, without the lines of their scripts", async () => {
+    const run = await finishedRun();
+    const record = JSON.parse(readFileSync(join(run, "session.json"), "utf8"));
+    expect(exampleFromRun(run, meta)).not.toHaveProperty("earlier");
+    const e = exampleFromRun(run, { ...meta, earlier: true });
+    const paintings = record.iterations.map((it: { painting: unknown }) => it.painting);
+    expect(paintings.length).toBeGreaterThan(1);
+    expect(e.earlier?.map((v) => v.painting)).toEqual(paintings.slice(0, -1));
+    expect(await drawVersions(e)).toEqual(paintings);
+    // The first version has none before it.
+    const first = exampleFromRun(run, { ...meta, version: 1, earlier: true });
+    expect(first).not.toHaveProperty("earlier");
+
+    const file = join(run, "iter-01.json");
+    const it = JSON.parse(readFileSync(file, "utf8"));
+    const code = ["return [{ points: [[0.1, 0.1, 0.01], [Math.random(), 0.5, 0.01]] }];"];
+    it.painting.layers[0].ops.push({ op: "script", palette: ["#224466"], code });
+    const drawn = await drawScripts(it.painting);
+    if (!drawn.ok) throw new Error(drawn.errors.join("; "));
+    writeFileSync(file, JSON.stringify({ ...it, painting: drawn.value }));
+    const scripted = exampleFromRun(run, { ...meta, earlier: true });
+    expect(JSON.stringify(scripted)).not.toContain('"drawn"');
+    expect((await drawVersions(scripted))[0]).toEqual(drawn.value);
+    const [one] = scripted.earlier ?? [];
+    expect(() => parseExample({ ...e, earlier: [{ painting: one?.painting }] }, "lake")).toThrow(
+      /drawnSha256/,
+    );
+    expect(() => parseExample({ ...e, earlier: [] }, "lake")).toThrow(/earlier/);
   });
 
   it("refuses a run with no finished painting, or none of the prices behind a cost", async () => {

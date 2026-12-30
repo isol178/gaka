@@ -12,7 +12,9 @@ on:
       - packages/renderer/**
       - packages/harness/src/examples.ts
       - packages/harness/src/examples-plan.ts
+      - packages/harness/src/export-plan.ts
       - packages/harness/src/gallery.ts
+      - packages/harness/src/video.ts
       # The scripts of an example run again each time it is drawn; the package file has the engine.
       - packages/harness/src/script/**
       - packages/harness/package.json
@@ -38,6 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - run: pnpm test:examples
+      # Makes the videos of the gallery.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm site:build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

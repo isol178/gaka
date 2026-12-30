@@ -493,6 +493,13 @@ const SCREENS: Screen[] = [
     },
   },
   { name: "gallery", title: "公開中のギャラリー", path: "/gallery", ready: "figure img" },
+  {
+    name: "gallery-video",
+    title: "公開中のギャラリー（描く過程）",
+    path: "/gallery",
+    ready: "figure img",
+    prepare: (page) => page.locator("summary").first().click(),
+  },
 ];
 
 /** Answers what must not reach the server, or that it does not have. */
@@ -504,12 +511,15 @@ async function answerRoutes(page: Page, url: string, active: ActivePaint | undef
         ? route.continue()
         : route.abort(),
   );
-  await page.route("**/gallery", (route) =>
-    route.fulfill({
+  await page.route("**/gallery", (route) => {
+    const examples = galleryOrder(loadExamples().examples);
+    // The videos themselves are made by site:build; here only what surrounds them is looked at.
+    const videos = new Map(examples.map((e) => [e.id, { seconds: 12, bytes: 300_000 }]));
+    return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: galleryPage(galleryOrder(loadExamples().examples)),
-    }),
-  );
+      body: galleryPage(examples, videos),
+    });
+  });
   await page.route("**/images/*.webp", async (route) => {
     const id = route.request().url().split("/").at(-1)?.replace(".webp", "");
     await route.fulfill({
@@ -887,6 +897,51 @@ async function checkVideo(browser: Browser, url: string): Promise<void> {
   await close();
 }
 
+/** In the gallery, a video covers its picture and moves nothing, and is loaded only once played (P9). */
+async function checkGallery(browser: Browser, url: string): Promise<void> {
+  const screen = SCREENS.find((s) => s.name === "gallery") as Screen;
+  for (const width of [390, 1440]) {
+    const { page, close } = await open(browser, url, screen, width, "light");
+    const asked: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith(".mp4")) asked.push(r.url());
+    });
+    const figure = page.locator("figure").first();
+    const place = async (what: string) => {
+      const box = await figure.locator(what).boundingBox();
+      if (box === null) throw new Error(`${what} is not shown`);
+      return box;
+    };
+    const [picture, title] = [await place("img"), await place("h2")];
+    // From the keyboard: the way in is a control of the page like any other.
+    await figure.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await figure.locator("video").waitFor();
+    const [video, after] = [await place("video"), await place("h2")];
+    const off = Math.max(
+      ...(["x", "y", "width", "height"] as const).map((k) => Math.abs(video[k] - picture[k])),
+    );
+    expect(off < 1.5, `${width}px: the video is ${off.toFixed(1)}px off its picture`);
+    expect(Math.abs(after.y - title.y) < 1, `${width}px: the text moves when the video opens`);
+    await page.waitForTimeout(300);
+    expect(
+      asked.length === 0,
+      `${width}px: ${asked.length} videos are loaded before one is played`,
+    );
+    // This browser has no H.264, so that it asks for the file is all there is to see.
+    await figure
+      .locator("video")
+      .evaluate((v) => void (v as HTMLVideoElement).play().catch(() => 0));
+    await page.waitForTimeout(500);
+    expect(asked.length > 0, `${width}px: playing does not load the video`);
+    expect(
+      new Set(asked).size === 1,
+      `${width}px: playing one loads ${new Set(asked).size} videos`,
+    );
+    await close();
+  }
+}
+
 /** How long a history of many runs takes until its first picture shows, on a server just started. */
 async function timeHistory(browser: Browser, root: string, count: number): Promise<string> {
   const runsDir = join(root, "many");
@@ -1093,6 +1148,7 @@ try {
     ["wide", checkWide],
     ["export", checkExport],
     ["video", checkVideo],
+    ["gallery", checkGallery],
   ] as const)
     await check(browser, server.url).catch((err: unknown) =>
       problems.push(`${name}: ${String(err).split("\n")[0]}`),
@@ -1111,7 +1167,7 @@ try {
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
       ...[time, live].filter((line) => line !== ""),
       found.length === 0
-        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、広い画面で絵が残る範囲、書き出しの縮小表示、動画の書き出しに問題はありません。`
+        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、広い画面で絵が残る範囲、書き出しの縮小表示、動画の書き出し、ギャラリーの動画に問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );

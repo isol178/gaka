@@ -38,7 +38,7 @@
 | `pnpm gaka serve` | `http://127.0.0.1:4173/app/` で履歴とアトリエを開く。縮小した画像、作例の絵、実行の記録から抜き出した要約と詳細は `.cache/gaka/` に保存する。消しても、次に開いたときに作り直す |
 | `pnpm gaka export runs/<時刻> [--format png\|jpeg\|svg] [--scale 2]` | 実行の版を画像に書き出す（`runs/<時刻>/exports/` に保存） |
 | `pnpm gaka example runs/<時刻> --id <id> --title "..." --category <種類>` | 終わった実行をお題の作例として `config/examples/<id>.json` に保存する。標準は完成とした版で、`--version <反復>` でほかの版を選べる。費用と反復回数は、版を選んでも実行全体のものを記録から取る。スクリプトの線の座標は省き、計算し直した結果を確かめるハッシュ値を残す |
-| `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
+| `pnpm site:build` | `config/examples/` の作例をすべて描き、GitHub Pages で公開するギャラリーを `dist/site/` に作る。描く過程の動画（MP4）も作るので、`ffmpeg` を使う。手元に `ffmpeg` がなければ、動画のないページになる。`dist/site/index.html` をブラウザで開くと、公開する前に見た目を確かめられる |
 | `pnpm bench:serve [--runs 200] [--script-every 10] [--old-records]` | `gaka serve` の速さを測る。一時フォルダに試験用の実行を作り、一覧、詳細、画像の時間と容量、その間に別のリクエストが待つ時間を表にする。`--script-every` は `script` 命令で大きくなった絵を混ぜる間隔で、0 なら混ぜない。`--old-records` は、`script` の線を数値ごとに改行していた以前の形式で記録を書く。モデルは呼ばない |
 | `pnpm screens [--out dist/screens] [--runs 200]` | `gaka serve` の全画面を Chromium で開き、3つの幅で、明るい配色と暗い配色の画像を `dist/screens/` に保存する。`index.html` を開くと並べて見られる。横のはみ出し、見出しへのフォーカス、キーボードでの操作に問題があれば失敗する。応答が少しずつ届く実行も作り、描き足した絵が正しいことを確かめ、画面に出るまでの時間を測る。動画の書き出しも確かめる（手元に `ffmpeg` がなければ省く）。画像の見た目では合否を決めない。初回は `pnpm exec playwright install chromium` でブラウザを入れる。CI では画面かレンダラーを変えた PR で実行し、画像を成果物 `screens` に残す。モデルは呼ばない |
 | `pnpm bundle:check` | レンダラーと DSL の検証をブラウザ用にまとめられるか（Node 専用の import が混ざっていないか）を確かめる |
@@ -60,7 +60,7 @@
 | `codeql.yml` | PR、main、毎週 | JS/TS、Python、Actions の静的解析 |
 | `release.yml` | main への push | release-please がリリース PR を作り、マージでタグと CHANGELOG を作る |
 | `examples.yml` | 作例、DSL、レンダラー、ギャラリーを変えた PR、リリースの PR、手動 | 作例をすべて描けるかを確かめる。描いたギャラリーを成果物 `gallery` として 14 日保存するので、マージの前にダウンロードして見られる |
-| `pages.yml` | main への push、手動 | 作例を DSL から描き、[ギャラリー](https://isol178.github.io/gaka/)として GitHub Pages に公開する（オプトイン）。描いた画像はコミットしない |
+| `pages.yml` | main への push、手動 | 作例を DSL から描き、[ギャラリー](https://isol178.github.io/gaka/)として GitHub Pages に公開する（オプトイン）。描いた画像と動画はコミットしない |
 
 Dependabot が npm・uv・GitHub Actions の更新を週1回まとめて PR にする。Actions はコミット SHA で固定している。
 
