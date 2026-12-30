@@ -12,13 +12,13 @@ informed: []
 
 ## Context and Problem Statement
 
-構図、彩色、画風などの描画技法を、後から足せる形で管理したい。今の画風メモは同じ文面が3つの役割に渡るので、Planner の決め方、Painter の描き方、Critic の見方を分けられない。一方、Agent Skills の標準形式には役割の区別がなく、詳しい資料はモデルがファイルを読んで取り込む使い方が一般的である。Gaka はモデルにファイルを読むツールを求めないので、形式と読み込み方を決める必要があった。
+構図、彩色、画風などの描画技法を後から足せる形で管理したい。今の画風メモは同じ文面が3つの役割に渡るので、Planner の決め方、Painter の描き方、Critic の見方を分けられない。一方、Agent Skills の標準形式には役割の区別がなく、詳しい資料はモデルがファイルを読んで取り込む使い方が一般的である。Gaka はモデルにファイルを読むツールを求めないので、形式と読み込み方を決める必要があった。
 
 ## Decision Drivers
 
 - Claude Code などで標準になっている形式と互換性を保ち、独自の拡張を最小限にする
 - 必要になった段階で必要な分だけを読み込む（段階的開示）
-- モデルに求めるのは、テキストの JSON だけ（モデル非依存）
+- モデルに求めるのはテキストの JSON だけ（モデル非依存）
 - 役割ごとに違うノウハウを渡しながら、狙いは共有する
 
 ## Considered Options
@@ -32,8 +32,8 @@ informed: []
 
 Chosen option: "Agent Skills の形式に従い、`references/` の役割別ファイルをハーネスが読み込む", because 標準の形式のまま役割ごとに渡し分けられ、ツール呼び出しも要らないから。to achieve 互換性とモデル非依存の両立, accepting モデルが自分の判断で追加の資料を読めないこと。
 
-- 独自の拡張は、`references/` の `planner.md`、`painter.md`、`critic.md` というファイル名だけとする。`SKILL.md` に独自の項目は足さない
-- `SKILL.md` の本文には、共通の狙いと、作業ごとに読む資料の案内を書く
+- 独自の拡張は `references/` の `planner.md`、`painter.md`、`critic.md` というファイル名だけとする。`SKILL.md` に独自の項目は足さない
+- `SKILL.md` の本文には共通の狙いと、作業ごとに読む資料の案内を書く
 - 一覧では名前と説明だけを使い、選ばれたら本文を、呼び出しを組み立てるときに担当の資料だけを読み込む
 - 要件定義は Planner の呼び出しだが、`critic.md` を渡す。要件に描き方を書かないという ADR 0006 の決定を守るため
 - `scripts/` は実行せず、`allowed-tools` は無視する
@@ -42,7 +42,7 @@ Chosen option: "Agent Skills の形式に従い、`references/` の役割別フ�
 
 - Good, because スキルを足すのに、コードの変更が要らない
 - Good, because `SKILL.md` に案内があるので、ファイルを読めるほかのエージェントでも同じスキルを使える
-- Good, because 使わないスキルと、担当外の資料は、入力トークンを増やさない
+- Good, because 使わないスキルと、担当外の資料は入力トークンを増やさない
 - Bad, because `SKILL.md` の案内とハーネスの対応表が食い違っても、実行時にはハーネスの対応が優先される
 - Bad, because 役割別ファイル以外の資料やスクリプトに頼る既存のスキルは、本文しか使えない
 - Bad, because 呼び出しは毎回独立しているので、選んだスキルの本文を呼び出しのたびに送る
@@ -78,7 +78,7 @@ Chosen option: "Agent Skills の形式に従い、`references/` の役割別フ�
 ## More Information
 
 - **Confidence**: 中。形式の互換性は仕様で確かめたが、役割別に分ける効果は測っていない
-- **Re-evaluation triggers**: 役割別に分けた版が、本文にまとめた版より選ばれない場合。役割別ファイルに収まらない技法が増えた場合。Agent Skills の仕様が変わった場合
+- **Re-evaluation triggers**: 役割別に分けた版が本文にまとめた版より選ばれない場合。役割別ファイルに収まらない技法が増えた場合。Agent Skills の仕様が変わった場合
 - **References**:
   - [Agent Skills の仕様](https://agentskills.io/specification)（2026-12-29 に確認）
   - [対応クライアントの実装ガイド](https://agentskills.io/client-implementation/adding-skills-support)（2026-12-29 に確認）

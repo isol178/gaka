@@ -144,7 +144,7 @@ export function loadVersion(
   }
   if (wanted === undefined || !have.includes(wanted)) {
     throw new ExportError(
-      wanted === undefined ? "この実行には、まだ絵がありません" : `反復 ${wanted} の絵はありません`,
+      wanted === undefined ? "この実行にはまだ絵がありません" : `反復 ${wanted} の絵はありません`,
     );
   }
   const file = join(runDir, `iter-${String(wanted).padStart(2, "0")}.json`);

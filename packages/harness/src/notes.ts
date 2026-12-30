@@ -58,7 +58,7 @@ export function appendRewind(
   const progress: Partial<Progress> = existsSync(file)
     ? (JSON.parse(readFileSync(file, "utf8")) as Partial<Progress>)
     : {};
-  if (!canRewind(progress)) throw new Error("この実行には、もう描き直しがありません");
+  if (!canRewind(progress)) throw new Error("この実行では、これ以上描き直しません");
   const finished = progress.scores?.length ?? 0;
   if (base === 0 ? progress.parent === undefined : base > finished) {
     const names = [

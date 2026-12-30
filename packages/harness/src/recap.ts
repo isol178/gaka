@@ -286,7 +286,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
     const compared = iterations.filter((it) => it.comparison !== undefined);
     if (compared.length > 0) {
       out.push("## 前の版との比較", "");
-      out.push("順番を入れ替えて2回比べ、答えが割れたら引き分けとする。", "");
+      out.push("順番を入れ替えて2回比べ、答えが一致しなければ引き分けとする。", "");
       for (const it of compared) {
         const c = it.comparison;
         if (c === undefined) continue;

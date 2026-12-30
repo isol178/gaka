@@ -12,7 +12,7 @@ informed: []
 
 ## Context and Problem Statement
 
-コンセプトシート（`docs/gaka-concept.md` 6章）は、基準レンダラーを JavaScript + Canvas 2D に、観察と数値指標を Python（NumPy、Pillow）に定めている。一方で、ハーネス本体（DSL 検証、反復ループ、モデル接続、Evals）を何で書くかは決まっていなかった。描画の決定性（5章 原則4）を保つには、ハーネス内の描画と配布用 HTML の描画を同じコードにする必要がある。
+コンセプトシート（`docs/gaka-concept.md` 6章）は、基準レンダラーを JavaScript + Canvas 2D に、観察と数値指標を Python（NumPy、Pillow）に定めている。一方で、ハーネス本体（DSL 検証、反復ループ、モデル接続、Evals）を何で書くかは決まっていなかった。描画の決定性（5章 原則4）を保つにはハーネス内の描画と配布用 HTML の描画を同じコードにする必要がある。
 
 ## Decision Drivers
 
@@ -37,14 +37,14 @@ Chosen option: "TypeScript（ハーネス・レンダラー）＋ Python（観�
 - pnpm ワークスペース（`packages/dsl`, `renderer`, `harness`, `evals`）。実行は tsx、型検査は `tsc --noEmit`、lint/format は Biome、テストは Vitest
 - Node 側の描画は `@napi-rs/canvas`（Skia、ビルド済みバイナリで追加のシステム依存なし）。ブラウザでは同じ `render()` を Canvas 2D に適用する
 - 観察は `observer/`（uv 管理の Python パッケージ）。CLI が JSON を標準出力に返し、ハーネスはサブプロセスで呼ぶ
-- DSL の正典は `packages/dsl/schema/gaka-dsl.schema.json`。TS の型はそこから生成し、CI で生成物の鮮度を検査する
-- モデル接続は SDK を使わず HTTP で実装する（OpenAI 互換と Anthropic Messages）。全アダプターを「テキスト（＋画像）→ テキスト」の同じ形に揃えるため（**ADR 0003 で改訂**: SDK のある主要プロバイダーは公式 SDK を使い、HTTP は SDK のない接続先に限る）
+- DSL の正典は `packages/dsl/schema/gaka-dsl.schema.json`。TS の型はそこから生成し、生成物が最新かを CI で検査する
+- モデル接続は SDK を使わず HTTP で実装する（OpenAI 互換と Anthropic Messages）。全アダプターを「テキスト（＋画像）→ テキスト」という同じ入出力に揃えるため（**ADR 0003 で改訂**: SDK のある主要プロバイダーは公式 SDK を使い、HTTP は SDK のない接続先に限る）
 
 ### Consequences
 
 - Good, because 評価で使うレンダラーと配布用 HTML のレンダラーが同一コードになり、「同じ DSL とシードから同じ絵」をテストで保証できる
 - Good, because JSON Schema が言語中立の正典になり、Python 側からも同じスキーマで検証できる
-- Good, because 観察を CLI＋JSON の境界で切ったので、将来別言語に置き換えてもハーネス側は変わらない
+- Good, because 観察を CLI と JSON の受け渡しで切り離したので、将来別の言語に置き換えてもハーネス側は変わらない
 - Bad, because Node と Python の2つのツールチェーン（pnpm と uv）を開発者と CI の両方で揃える必要がある
 - Bad, because 観察をサブプロセスで呼ぶため、1回の観察に数十〜数百ミリ秒のオーバーヘッドがある
 - Bad, because SDK を使わないので、プロンプトキャッシュや拒否時のフォールバックなどベンダー固有の機能は自前で足す必要がある

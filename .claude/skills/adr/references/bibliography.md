@@ -12,7 +12,7 @@
 
 - **Olaf Zimmermann et al., "Sustainable Architectural Decisions" (IEEE Software 30(6), 2013)**
   - URL: https://www.infoq.com/articles/sustainable-architectural-design-decisions/
-  - Y-statement 形式の出典。`In the context of <C>, facing <concern>, we decided for <option> and neglected <others>, to achieve <quality>, accepting <downside>, because <rationale>` の7要素テンプレ。
+  - Y-statement 形式の出典。`In the context of <C>, facing <concern>, we decided for <option> and neglected <others>, to achieve <quality>, accepting <downside>, because <rationale>` の7要素からなるテンプレート。
 
 ---
 

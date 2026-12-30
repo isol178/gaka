@@ -101,19 +101,19 @@ describe("svgLosses", () => {
   it("names noise, soft edges and painted letters, only in the layers kept", () => {
     expect(svgLosses(fixture("lake-ridge"))).toEqual(["粒子（noise）は入りません"]);
     expect(svgLosses(fixture("fruit-on-cloth"))).toContain(
-      "輪郭をぼかした部分は、画像として埋め込まれます",
+      "輪郭をぼかした部分は画像として埋め込まれます",
     );
     const poster = fixture("lettered-poster");
-    expect(svgLosses(poster)).toContain("中を塗った文字は、画像として埋め込まれます");
+    expect(svgLosses(poster)).toContain("中を塗った文字は画像として埋め込まれます");
     const textLayer = poster.layers.find((l) => l.ops.some((o) => o.op === "text"))?.id ?? "";
     expect(svgLosses(poster, [textLayer])).not.toContain(
-      "中を塗った文字は、画像として埋め込まれます",
+      "中を塗った文字は画像として埋め込まれます",
     );
   });
 
   it("names see-through script lines, which are painted on a sheet of their own", () => {
     const tree = fixture("bare-tree-script");
-    const loss = "半透明の線（script）は、画像として埋め込まれます";
+    const loss = "半透明の線（script）は画像として埋め込まれます";
     expect(svgLosses(tree)).toContain(loss);
     expect(svgLosses(tree, ["background"])).not.toContain(loss);
   });

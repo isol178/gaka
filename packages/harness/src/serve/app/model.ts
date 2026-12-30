@@ -369,7 +369,7 @@ export function nextPair(
 
 /** How often a person agreed with the Critic, always with the count it rests on. */
 export function agreementLine(a: Agreement): string {
-  if (a.total === 0) return "人の好みと Critic の比較を照らし合わせた組は、まだありません";
+  if (a.total === 0) return "人の好みと Critic の比較を照らし合わせた組はまだありません";
   const pct = Math.round((a.agree / a.total) * 100);
   return `人の好みと Critic の比較が一致: ${a.total} 組のうち ${a.agree} 組（${pct}%）`;
 }

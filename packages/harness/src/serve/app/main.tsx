@@ -1088,7 +1088,7 @@ function BlindCompare(props: {
     );
   }
   if (pair === undefined) {
-    return <p class="meta">比べていない組は、もうありません。</p>;
+    return <p class="meta">比べていない組はもうありません。</p>;
   }
   const pick = async (picked: number | null) => {
     const ok = await props.onSend(
@@ -1132,7 +1132,7 @@ function BlindCompare(props: {
         <>
           <p>
             {pair.critic === undefined
-              ? "この2つは、Critic が直接は比べていません。"
+              ? "この2つは Critic が直接は比べていません。"
               : pair.critic.picked === null
                 ? `Critic はこの2つを比べて、どちらとも選びませんでした（${pair.critic.verdict}）。`
                 : pair.critic.picked === chosen
@@ -1323,7 +1323,7 @@ type PaintState = { active: ActivePaint | null };
 function profileLabel(p: ProfileChoice): string {
   const price =
     p.pricing === null
-      ? "Claude Code のワークフロー"
+      ? "Claude Code の workflow"
       : `入力 $${p.pricing.inputPerMTok}・出力 $${p.pricing.outputPerMTok}（100万トークンあたり）`;
   const notes = [price, ...(p.vision ? [] : ["画像を見られない"])];
   return `${p.id}（${notes.join("・")}）${p.missing !== undefined ? `: ${p.missing} が未設定` : ""}`;
@@ -1658,7 +1658,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             <p class="meta">モデルを選ぶと、費用の目安を表示します。</p>
           ) : !budgetNeeded ? (
             <p>
-              どの役割も Claude Code のワークフローなので、API
+              どの役割も Claude Code の workflow なので、API
               キーでの料金はかかりません。代わりにプランの使用量を使い、費用は記録しません。描き始めたら、アトリエに表示されるコマンドを
               Claude Code で実行してください。反復の上限に達すると止まります。
             </p>
