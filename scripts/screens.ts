@@ -308,7 +308,8 @@ const EXAMPLE = "/app/#/examples/lighthouse-in-storm";
 /** Puts a replay that has begun at two thirds of the picture, where it stays. */
 async function stopReplay(page: Page): Promise<void> {
   const position = page.getByLabel("再生の位置");
-  await position.waitFor();
+  // The first time, the server has to run the scripts of the example, while it draws the others too.
+  await position.waitFor({ timeout: 120_000 });
   await page.waitForFunction(
     () => Number(document.querySelector<HTMLInputElement>(".player input")?.value) > 0,
   );

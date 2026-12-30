@@ -443,6 +443,6 @@ P3 より前の再生（`renderReplayFrame`）は、1コマごとに、それま
 - `.cache/gaka/` の古いファイルは自動では消えない。画像は1枚 200 KB 以下、開いた実行の詳細は1件 500 KB 以下、要約は数 KB なので、上限は設けない。容量が気になったらフォルダごと消してよい
 - 4章の課題と撮影画像の照合は、まだ行っていない。P5 と P7 の配置を決める前に行う
 - P6 と P8 は `BrushReplay`（`packages/renderer/src/replay.ts`）を使う。`next()` を1回呼ぶと1コマ進み、描き終わると `undefined` を返す。Node で使うときのキャンバスは `@gaka/renderer/node` の `createCanvas` で作る。`script` 命令は複数のコマになるため、線の多い絵の動画は「1命令1コマ」の見積もりより長くなる（嵐の近づく灯台は 361 コマで約 24 秒）
-- 描く様子の再生は `serve/app/picture.tsx` にある。位置の移動は `BrushReplay` の `seek()` で、前に進むときは足りない分だけを、戻るときは最初から描く。作例のファイルには `script` の線がないので、`/api/examples/<id>/painting` で計算し直したものを渡し、`.cache/gaka/images/` に保存する（1件で最大数 MB）
+- 描く様子の再生は `serve/app/picture.tsx` にある。位置の移動は `BrushReplay` の `seek()` で、前に進むときは足りない分だけを、戻るときは最初から描く。作例のファイルには `script` の線がないので、`/api/examples/<id>/painting` で計算し直したものを渡す。時間がかかるのはこの計算なので、作例の絵を初めて描くときに `.cache/gaka/images/` へ保存し、再生では保存したものを使う（10件で約 19 MB）
 - 動画の計測では、ポスターの文字を別のフォントで描いた。容量と時間への影響は小さいと見ている
 - `web-ui.md` の進捗チェックリストとステータス、`roadmap.md` の「計画済み（未着手）」は、P1〜P5 と P7 が `main` に入った今も更新されていない

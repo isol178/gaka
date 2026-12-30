@@ -118,7 +118,14 @@ export class KeptFiles {
   example(file: string, hash: string, size: ImageSize | undefined): KeptFile {
     const renderer = rendererHash();
     const tag = sha256("example", hash, renderer, String(size));
-    const work: Work = { kind: "example", file, hash, ...(size !== undefined ? { size } : {}) };
+    const lines = this.path("images", sha256("painting", hash), "json");
+    const work: Work = {
+      kind: "example",
+      file,
+      hash,
+      lines,
+      ...(size !== undefined ? { size } : {}),
+    };
     return this.kept(tag, size === undefined ? "png" : "webp", renderer, work);
   }
 
@@ -146,9 +153,13 @@ export class KeptFiles {
     for (const w of this.waiting.splice(0)) w.stop(new Error("the server is closing"));
   }
 
+  private path(folder: "runs" | "images", tag: string, ext: string): string {
+    return join(this.dir, folder, `${tag}.${ext}`);
+  }
+
   private kept(tag: string, ext: "png" | "webp" | "json", renderer: string, work: Work): KeptFile {
     const folder = work.kind === "head" || work.kind === "record" ? "runs" : "images";
-    const out = join(this.dir, folder, `${tag}.${ext}`);
+    const out = this.path(folder, tag, ext);
     const data = async (gone?: AbortSignal) => {
       if (!existsSync(out)) {
         const making =
@@ -270,6 +281,8 @@ export class KeptFiles {
     const next =
       this.waiting.find((w) => w.job.kind === "shrink") ??
       this.waiting.find((w) => !isExample(w.job)) ??
+      // Someone has pressed the button to replay it.
+      this.waiting.find((w) => w.job.kind === "painting" && this.hasRoom(w.job)) ??
       this.waiting.find((w) => this.hasRoom(w.job));
     if (next === undefined) return;
     this.waiting.splice(this.waiting.indexOf(next), 1);
