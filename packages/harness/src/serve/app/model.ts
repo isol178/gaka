@@ -300,6 +300,45 @@ export function usd(value: number | null | undefined): string {
   return value === null || value === undefined ? "記録なし" : `$${value.toFixed(4)}`;
 }
 
+/** An item of two runs, for the comparison. */
+export interface Compared {
+  name: string;
+  /** What each of the two has; "記録なし" where only the other says. */
+  values: [string, string];
+}
+
+/** What differs between two runs, and what is the same. What neither says is in neither. */
+export function compareRuns(
+  a: RunSummary,
+  b: RunSummary,
+): { different: Compared[]; same: { name: string; value: string }[] } {
+  const number = (n: number | null) => (n === null ? null : `${n}`);
+  const items: [string, (r: RunSummary) => string | null][] = [
+    ["お題", (r) => r.brief],
+    ["状態", (r) => (r.state === null ? null : stateLabel(r.state))],
+    ["点数", (r) => number(r.finalScore)],
+    ["反復", (r) => number(r.iterations)],
+    // A run without a Planner is one that says so.
+    ["Planner", (r) => (r.models === null ? null : (r.models.planner ?? "なし"))],
+    ["Painter", (r) => r.models?.painter ?? null],
+    ["Critic", (r) => r.models?.critic ?? null],
+    ["費用の目安", (r) => (r.spentUsd === null ? null : usd(r.spentUsd))],
+    [
+      "絵の大きさ",
+      (r) => (r.imageSize === null ? null : `${r.imageSize.width}×${r.imageSize.height}`),
+    ],
+  ];
+  const different: Compared[] = [];
+  const same: { name: string; value: string }[] = [];
+  for (const [name, of] of items) {
+    const [x, y] = [of(a), of(b)];
+    if (x === null && y === null) continue;
+    if (x !== null && x === y) same.push({ name, value: x });
+    else different.push({ name, values: [x ?? "記録なし", y ?? "記録なし"] });
+  }
+  return { different, same };
+}
+
 /** The folder name at the end of a run's path, as a parent reference keeps it. */
 function folderOf(path: string): string {
   return (

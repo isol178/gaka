@@ -35,19 +35,28 @@ export async function postJson(
   }
 }
 
+/** What the lists gave last, so that a page the person comes back to is there at once. */
+const kept = new Map<string, unknown>();
+
 /**
  * What a URL gives, asked for again after the time `next` says, if any; the last good value stays when
- * that fails.
+ * that fails. With `keep` it begins with what the URL gave last, until the server has answered.
  */
 export function usePolled<T>(
   url: string,
   next: (value: T) => number | undefined,
+  { keep = false }: { keep?: boolean } = {},
 ): { value?: T; error?: string } {
-  const [state, setState] = useState<{ value?: T; error?: string }>({});
+  const [state, setState] = useState<{ value?: T; error?: string }>(() =>
+    keep && kept.has(url) ? { value: kept.get(url) as T } : {},
+  );
   useEffect(
     () =>
       poll<T>(url, next, {
-        onValue: (value) => setState({ value }),
+        onValue: (value) => {
+          if (keep) kept.set(url, value);
+          setState({ value });
+        },
         onError: (error) => setState((s) => (s.error === error ? s : { ...s, error })),
       }),
     [url],

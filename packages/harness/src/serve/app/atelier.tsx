@@ -11,6 +11,7 @@ import type { Role } from "../../usage.ts";
 import { versionLabel } from "../../version.ts";
 import { THUMB } from "../image-size.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
+import { runHref } from "./address.ts";
 import { ExportPanel } from "./export.tsx";
 import { FeedbackPanel } from "./feedback.tsx";
 import { StateBadge } from "./history.tsx";
@@ -31,7 +32,6 @@ import {
 import { PaintControl } from "./paint.tsx";
 import { Picture } from "./picture.tsx";
 import { BUSY_MS } from "./poll.ts";
-import { runHref } from "./route.ts";
 import { Button, Failed, Field, Loading, Title } from "./ui.tsx";
 
 /**

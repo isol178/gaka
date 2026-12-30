@@ -5,12 +5,12 @@ import { versionName } from "../../rewind.ts";
 import { CARD } from "../image-size.ts";
 import type { ActivePaint, PaintSetupInfo, ProfileChoice } from "../paint-runs.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
+import { runHref } from "./address.ts";
 import type { ExampleCard } from "./examples.tsx";
 import { iterFile, once, postJson, smallUrl, usePolled } from "./load.ts";
 import { type ChosenModels, estimateSpend, needsBudget, usd } from "./model.ts";
 import type { PaintState } from "./paint.tsx";
 import { BUSY_MS } from "./poll.ts";
-import { runHref } from "./route.ts";
 import { Button, Check, Failed, Field, Loading, Title } from "./ui.tsx";
 
 /** A model as the start screen lists it: price or workflow, and why it cannot be used. */

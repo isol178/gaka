@@ -9,7 +9,8 @@ import { CARD } from "../image-size.ts";
 import { getJson, once, usePolled } from "./load.ts";
 import { usd } from "./model.ts";
 import { Picture } from "./picture.tsx";
-import { Button, ButtonLink, Failed, Field, Loading, Title } from "./ui.tsx";
+import { useScrollBack } from "./route.ts";
+import { Button, ButtonLink, Failed, Field, Loading, ratioOf, Title } from "./ui.tsx";
 
 export type ExampleCard = Omit<Example, "painting">;
 
@@ -22,7 +23,7 @@ const exampleHref = (id: string) => `#/examples/${encodeURIComponent(id)}`;
 
 const exampleUrl = (id: string, what: string) => `/api/examples/${encodeURIComponent(id)}/${what}`;
 
-/** What an example is and what it cost, on the list and on its own page. */
+/** What an example is, what drew it and what it cost. */
 function ExampleFacts({ example: e }: { example: ExampleCard }) {
   return (
     <>
@@ -47,7 +48,8 @@ function ExampleFacts({ example: e }: { example: ExampleCard }) {
 
 /** Worked examples of briefs, each a real run. */
 export function Examples() {
-  const { value, error } = usePolled<ExampleList>("/api/examples", once);
+  const { value, error } = usePolled<ExampleList>("/api/examples", once, { keep: true });
+  useScrollBack(value !== undefined);
   useEffect(() => {
     document.title = "お題の作例 - Gaka";
   }, []);
@@ -68,10 +70,11 @@ export function Examples() {
       {value.examples.length === 0 ? (
         <p class="notice">作例はまだありません。終わった実行から gaka example で作れます。</p>
       ) : (
-        <ul class="examples">
-          {value.examples.map((e) => (
-            <li key={e.id}>
-              <article class="panel">
+        <ul class="wall examples">
+          {value.examples.map((e) => {
+            const ratio = ratioOf(e.canvas);
+            return (
+              <li key={e.id} style={{ "--ratio": ratio.toFixed(4) }}>
                 <a href={exampleHref(e.id)}>
                   <img
                     loading="lazy"
@@ -82,15 +85,19 @@ export function Examples() {
                   />
                   <h2>{e.title}</h2>
                 </a>
-                <ExampleFacts example={e} />
+                <p class="brief">{e.brief}</p>
+                <p class="meta">
+                  {EXAMPLE_CATEGORIES[e.category]}
+                  {!e.unmetered && `・費用の目安 ${usd(e.costUsd)}`}
+                </p>
                 <p class="buttons">
                   <ButtonLink href={`#/start/example/${encodeURIComponent(e.id)}`}>
                     このお題で描き始める
                   </ButtonLink>
                 </p>
-              </article>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -99,7 +106,7 @@ export function Examples() {
 
 /** One example, large: to look at closely, to see painted, and to start from. */
 export function ExampleDetail({ id }: { id: string }) {
-  const { value, error } = usePolled<ExampleList>("/api/examples", once);
+  const { value, error } = usePolled<ExampleList>("/api/examples", once, { keep: true });
   const example = value?.examples.find((e) => e.id === id);
   useEffect(() => {
     document.title = `${example?.title ?? "お題の作例"} - Gaka`;

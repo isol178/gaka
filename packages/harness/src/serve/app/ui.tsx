@@ -68,6 +68,14 @@ export function Badge({ tone, children }: { tone?: "busy" | "bad"; children: Com
   return <span class={tone === undefined ? "badge" : `badge ${tone}`}>{children}</span>;
 }
 
+/** Width to height of a picture, or of the place for one that is not there. */
+export const ratioOf = (size: { width: number; height: number } | null): number =>
+  size === null ? 4 / 3 : size.width / size.height;
+
+/** How wide a picture in a .wall can be, for the browser to choose a file (../style.ts). */
+export const wallSizes = (ratio: number, most = 18): string =>
+  `(max-width: 40rem) 100vw, ${(ratio * most).toFixed(1)}rem`;
+
 export function Loading() {
   return (
     <p class="notice" role="status">
@@ -101,7 +109,10 @@ export function Title({ id, children }: { id: string; children: ComponentChildre
   useLayoutEffect(() => {
     if (left === undefined) return;
     const now = document.activeElement;
-    if (now === left.focus || now === null || now === document.body) ref.current?.focus();
+    if (now === left.focus || now === null || now === document.body) {
+      // The page decides where it is scrolled to (route.ts).
+      ref.current?.focus({ preventScroll: true });
+    }
     left = undefined;
   }, []);
   return (

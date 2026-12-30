@@ -117,15 +117,51 @@ export const APP_STYLE = `${TOKENS}
   h1:focus { outline-offset: var(--s1); }
 
   .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 18rem));
-    gap: var(--s3) var(--s4); margin: var(--s3) 0; }
-  .runs { list-style: none; padding: 0; margin: var(--s4) 0 0; display: grid; gap: var(--s4);
-    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); }
-  .run { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--s3); }
-  .run p { margin: 0 0 var(--s1); }
-  .run .brief a { color: var(--ink); font-weight: 600; }
-  .thumb img { width: 120px; display: block; }
-  .no-image { display: grid; place-items: center; width: 120px; height: 90px; background: var(--paper);
-    font-size: var(--t1); }
+    gap: var(--s3) var(--s4); margin: var(--s3) 0; align-items: end; }
+  .filters .button { justify-self: start; }
+  /* Pictures first: widths follow the ratios, so those of a row are equally tall and none is cropped. */
+  .wall { --row: 15rem; --most: 18rem; list-style: none; margin: var(--s4) 0 0; padding: 0; display: flex;
+    flex-wrap: wrap; gap: var(--s5); }
+  .wall > li { min-width: 0; flex: var(--ratio) 1 calc(var(--ratio) * var(--row));
+    max-width: calc(var(--ratio) * var(--most)); }
+  .wall.examples { --row: 19rem; --most: 26rem; }
+  .wall img, .now img { display: block; width: 100%; height: auto; box-shadow: var(--shadow); }
+  .wall li > a, .now li > a { display: block; color: var(--ink); text-decoration: none; }
+  .wall li > a:hover h2, .now li > a:hover h2 { text-decoration: underline; }
+  .wall h2 { font-size: var(--t2); margin: var(--s3) 0 var(--s1); }
+  .wall p { margin: 0 0 var(--s1); }
+  .brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .run .buttons { gap: var(--s1) var(--s4); font-size: var(--t1); }
+  .run .check { padding: var(--s1) 0; }
+  .no-image { display: grid; place-items: center; aspect-ratio: var(--ratio); color: var(--muted);
+    border: 1px solid var(--line); font-size: var(--t1); }
+  /* What is being painted now, larger than the rest. */
+  .now { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; display: grid; gap: var(--s5); }
+  .now li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .now img, .now .no-image { max-width: calc(var(--ratio) * 60vh); }
+  .now h2 { font-size: var(--t4); margin: var(--s3) 0 0; }
+  /* At the lower edge of the window, over the list. */
+  .tray { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5);
+    align-items: center; margin-top: var(--s5); padding: var(--s3) var(--s4); background: var(--surface);
+    border: 1px solid var(--edge); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: var(--shadow); }
+  .tray ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; flex: 1 1 30rem;
+    gap: var(--s2) var(--s5); }
+  .tray li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center;
+    flex: 1 1 14rem; }
+  .tray img { height: 3.5rem; width: auto; max-width: 6rem; }
+  .tray .brief { font-size: var(--t1); }
+  .tray p { margin: 0; }
+  .differences { border-collapse: collapse; margin-bottom: var(--s3); }
+  .differences th, .differences td { padding: var(--s1) var(--s4) var(--s1) 0; text-align: left;
+    vertical-align: top; border-bottom: 1px solid var(--line); }
+  .differences thead th, .differences tbody th { color: var(--muted); font-size: var(--t1); }
+  .compare .side-by-side { margin: var(--s3) 0 var(--s5); }
+  .compare article h2 { margin-top: var(--s3); }
+  .compare article h2 a { color: var(--ink); }
+  .switch { display: none; }
+  .switch .button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink);
+    font-weight: 600; }
   .side-by-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
   .picture-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); justify-items: start; }
   .picture-box > canvas, .enlarge { box-shadow: var(--shadow); }
@@ -209,14 +245,6 @@ export const APP_STYLE = `${TOKENS}
   .blind h3 { margin: 0; }
   .blind img { width: 100%; border: 1px solid var(--line); }
 
-  .examples { list-style: none; margin: var(--s4) 0 0; padding: 0; display: grid; gap: var(--s4);
-    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); }
-  .examples article { display: grid; gap: var(--s1); height: 100%; align-content: start; }
-  .examples img { width: 100%; display: block; }
-  .examples article > a { color: var(--ink); text-decoration: none; }
-  .examples article > a:hover h2 { text-decoration: underline; }
-  .examples h2 { margin: var(--s2) 0 0; }
-  .examples p { margin: 0; }
   .examples .buttons { margin-top: var(--s2); }
   .example { display: grid; gap: var(--s5); align-items: start;
     grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
@@ -242,4 +270,16 @@ export const APP_STYLE = `${TOKENS}
     .player input { grid-column: 1 / -1; }
     .blind .side-by-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
     .ui-feedback { margin-left: 0; }
+    /* One at a time in the same place shows a difference that two small ones do not. */
+    .switch { display: flex; }
+    .compare .side-by-side[data-side="0"] > :nth-child(2),
+    .compare .side-by-side[data-side="1"] > :nth-child(1) { display: none; }
+  }
+  @media (max-width: 40rem) {
+    .wall, .wall.examples { --row: 10rem; }
+    .wall > li { max-width: none; }
+    .tray ul { flex-basis: 100%; gap: var(--s2); }
+    .tray li { flex-basis: 100%; }
+    .tray img { height: 2.5rem; }
+    .tray .brief { -webkit-line-clamp: 1; }
   }`;

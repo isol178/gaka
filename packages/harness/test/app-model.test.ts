@@ -10,6 +10,7 @@ import {
 import {
   activeRole,
   callsOf,
+  compareRuns,
   estimateSpend,
   filterRuns,
   lineageOf,
@@ -258,6 +259,28 @@ describe("the history", () => {
     expect(lineageOf("2026-12-25T01", runs)).toEqual({ parent: null, children: ["2026-12-25T02"] });
     const gone = [summary("x", { parent: { run: "runs/deleted", iteration: 1 } })];
     expect(lineageOf("x", gone).parent).toBeNull();
+  });
+});
+
+describe("the comparison of two runs", () => {
+  const models = { painter: "large", critic: "small" };
+
+  it("gives what differs and what is the same, and leaves out what neither says", () => {
+    const { different, same } = compareRuns(
+      summary("a", { finalScore: 7, iterations: 2, models, spentUsd: 0.5 }),
+      summary("b", { finalScore: 8, iterations: 2, models: { ...models, planner: "large" } }),
+    );
+    expect(different).toEqual([
+      { name: "点数", values: ["7", "8"] },
+      { name: "Planner", values: ["なし", "large"] },
+      // Only one says it, so the other is not taken for free.
+      { name: "費用の目安", values: ["$0.5000", "記録なし"] },
+    ]);
+    expect(same).toEqual([
+      { name: "反復", value: "2" },
+      { name: "Painter", value: "large" },
+      { name: "Critic", value: "small" },
+    ]);
   });
 });
 

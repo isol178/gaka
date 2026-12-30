@@ -3,13 +3,14 @@
 
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import type { Route } from "./address.ts";
 import { Atelier } from "./atelier.tsx";
 import { Compare } from "./compare.tsx";
 import { ExampleDetail, Examples } from "./examples.tsx";
 import { History } from "./history.tsx";
 import { postJson } from "./load.ts";
 import { type Connection, followConnection } from "./poll.ts";
-import { type Route, useRoute } from "./route.ts";
+import { historyAsLeft, useRoute } from "./route.ts";
 import { Start } from "./start.tsx";
 import { Button } from "./ui.tsx";
 
@@ -35,7 +36,7 @@ const NAV: { href: string; name: string; pages: Route["page"][] }[] = [
 ];
 
 function App() {
-  const route = useRoute();
+  const { route, move } = useRoute();
   return (
     <>
       <header class="top">
@@ -46,7 +47,8 @@ function App() {
           {NAV.map(({ href, name, pages }) => (
             <a
               key={href}
-              href={href}
+              // From another page back to the history as it was; from the history itself to all of it.
+              href={href === "#/" && route.page !== "history" ? historyAsLeft() : href}
               {...(pages.includes(route.page)
                 ? { "aria-current": route.page === pages[0] ? "page" : "true" }
                 : {})}
@@ -63,8 +65,8 @@ function App() {
         {route.page === "atelier" && (
           <Atelier key={route.run} run={route.run} exporting={route.exporting} />
         )}
-        {route.page === "compare" && <Compare runs={route.runs} />}
-        {route.page === "history" && <History />}
+        {route.page === "compare" && <Compare key={route.runs.join("/")} runs={route.runs} />}
+        {route.page === "history" && <History key={move} view={route.view} />}
         {route.page === "examples" && <Examples />}
         {route.page === "example" && <ExampleDetail key={route.id} id={route.id} />}
         {route.page === "start" && (
