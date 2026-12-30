@@ -106,7 +106,8 @@ export function startOptions(
   runsDir: string,
   out: string,
 ): PaintOptions & { approvePlan: boolean } {
-  if (typeof body !== "object" || body === null) throw new PaintRefused(400, "内容がありません");
+  if (typeof body !== "object" || body === null)
+    throw new PaintRefused(400, "リクエストの内容がありません");
   const b = body as Record<string, unknown>;
   const text = (key: string) => {
     const v = b[key];
@@ -146,7 +147,7 @@ export function startOptions(
   }
   const brief = text("brief");
   if (brief === undefined && from === undefined) {
-    throw new PaintRefused(400, "お題を入れてください");
+    throw new PaintRefused(400, "お題を入力してください");
   }
   const painter = text("painter");
   const critic = text("critic");
@@ -204,7 +205,7 @@ function checkAnswer(question: PaintQuestion, answer: unknown): PaintAnswer {
   if (a?.verdict === "approve" || a?.verdict === "reject") return { verdict: a.verdict };
   if (a?.verdict === "revise" && typeof a.note === "string" && a.note.trim() !== "") {
     if (question.round.revisionsLeft === 0) {
-      throw new PaintRefused(400, "作り直しはもうできません。承認か却下を選んでください");
+      throw new PaintRefused(400, "これ以上は作り直せません。承認か却下を選んでください");
     }
     return { verdict: "revise", note: a.note.trim() };
   }
@@ -254,7 +255,7 @@ export class PaintRuns {
     // D8: a run from the pages goes on with nobody watching, so it needs a spending limit, unless
     // no role is billed through an API key.
     if (!setup.unmetered.every(Boolean) && options.budgetUsd === undefined) {
-      throw new PaintRefused(400, "画面から始める実行には、予算の上限が要ります");
+      throw new PaintRefused(400, "画面から始める実行には、予算の上限が必要です");
     }
     const child =
       this.opts.spawn?.() ??
@@ -311,7 +312,7 @@ export class PaintRuns {
     const active = this.running(b.run);
     const question = active.question;
     if (question === undefined || b.question !== question.id) {
-      throw new PaintRefused(409, "この質問はもう締め切られています。画面を読み直してください");
+      throw new PaintRefused(409, "この質問はもう締め切られています。画面を再読み込みしてください");
     }
     const { id: _, ...asked } = question;
     const answer = checkAnswer(asked as PaintQuestion, b.answer);
@@ -352,7 +353,7 @@ export class PaintRuns {
       throw new PaintRefused(409, "画面から始めた実行は動いていません");
     }
     if (run !== active.run)
-      throw new PaintRefused(409, "別の実行への操作です。画面を読み直してください");
+      throw new PaintRefused(409, "別の実行への操作です。画面を再読み込みしてください");
     return active;
   }
 

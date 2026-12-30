@@ -37,12 +37,12 @@ export interface RecapOptions {
 const STATUS_LABEL: Record<SessionStatus, string> = {
   done: "完成（Critic が完成と判断）",
   max_iterations: "反復の上限に達して終了",
-  target_score: "目標点に届いて終了",
+  target_score: "目標点に到達して終了",
   budget: "予算に達する前に終了",
   declined: "構図の大きな変更を見送って終了",
   plan_rejected: "計画を却下して終了",
   stopped: "途中で止めて終了",
-  invalid_output: "規定を満たす出力が得られず終了",
+  invalid_output: "有効な出力が得られず終了",
   refused: "モデルが応答を拒否して終了",
   error: "エラーで中断",
 };
@@ -164,7 +164,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
 
   const line: LineageStep[] = opts.lineage ?? (record.parent ? [record.parent] : []);
   if (line.length > 0) {
-    out.push("## 系統", "");
+    out.push("## 分岐の履歴", "");
     line.forEach((step, n) => {
       const label = n === 0 ? "出発点" : `${n + 1} つ前`;
       const score = step.score !== undefined ? `（${step.score} 点）` : "";
@@ -205,7 +205,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
 
   const noted = iterations.filter((it) => it.notes?.some((n) => n.text !== undefined));
   if (noted.length > 0) {
-    out.push("## 途中で入った指示", "");
+    out.push("## 途中で追加した指示", "");
     for (const it of noted) {
       for (const n of it.notes ?? []) {
         if (n.text !== undefined) out.push(`- 反復 ${it.index}: ${cell(n.text)}`);
@@ -297,7 +297,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
       out.push("");
     }
 
-    out.push("## 描き進め", "");
+    out.push("## 各反復の絵", "");
     for (const it of iterations) {
       const img = iterationImage(it.index);
       out.push(`<img src="${img}" width="240" alt="反復 ${it.index}（${it.critique.score} 点）">`);
@@ -306,7 +306,7 @@ export function renderRecap(record: SessionRecord, opts: RecapOptions = {}): str
   }
 
   out.push("## トークンと費用", "");
-  out.push("| 役 | 入力 | 出力 | 画像（見積もり） |");
+  out.push("| 役割 | 入力 | 出力 | 画像（見積もり） |");
   out.push("|---|---|---|---|");
   const roles: [string, keyof SessionRecord["usage"]][] = [
     ["Planner", "planner"],

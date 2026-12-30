@@ -130,7 +130,7 @@ function App() {
         </a>
         <a href="#/start">描き始める</a>
         <a href="#/examples">お題の作例</a>
-        <span class="local">この PC の中だけで動いています</span>
+        <span class="local">この PC 内だけで動作しています</span>
         <UiFeedbackForm />
       </header>
       <main>
@@ -189,7 +189,7 @@ function History() {
           </select>
         </label>
         <label>
-          終わり方
+          終了状態
           <select value={state} onChange={(e) => setState(e.currentTarget.value)}>
             <option value="">すべて</option>
             {states.map((s) => (
@@ -203,14 +203,14 @@ function History() {
       <p class="compare-line" aria-live="polite">
         {picked.length === 2 ? (
           <a href={`#/compare/${picked.map(encodeURIComponent).join("/")}`}>
-            選んだ2件を並べて比べる
+            選んだ2件を並べて比較
           </a>
         ) : (
           `比べたい実行を2件選んでください（${picked.length}/2）`
         )}
       </p>
       {error !== undefined && value === undefined && (
-        <p role="alert">履歴を読めません（{error}）</p>
+        <p role="alert">履歴を読み込めません（{error}）</p>
       )}
       {value !== undefined && shown.length === 0 && <p>該当する実行はありません。</p>}
       <ul class="runs">
@@ -267,7 +267,7 @@ function RunCard(props: {
             分岐元: <a href={runHref(parent)}>{parent}</a>
           </p>
         )}
-        {children.length > 0 && <p class="meta">ここから分かれた実行: {children.length} 件</p>}
+        {children.length > 0 && <p class="meta">この実行から分岐した実行: {children.length} 件</p>}
         {r.image !== null && (
           <p class="meta">
             <a href={`${runHref(r.name)}/export`}>書き出す</a>
@@ -288,7 +288,7 @@ function Compare(props: { runs: [string, string] }) {
   }, []);
   return (
     <section aria-labelledby="compare-title">
-      <h1 id="compare-title">2件を比べる</h1>
+      <h1 id="compare-title">2件の比較</h1>
       <div class="side-by-side">
         {props.runs.map((name) => (
           <CompareColumn key={name} name={name} />
@@ -303,7 +303,8 @@ function CompareColumn({ name }: { name: string }) {
     `/api/runs/${encodeURIComponent(name)}`,
     (d) => d.summary.running,
   );
-  if (value === undefined) return <p>{error === undefined ? "読み込んでいます" : "読めません"}</p>;
+  if (value === undefined)
+    return <p>{error === undefined ? "読み込んでいます" : "読み込めません"}</p>;
   const s = value.summary;
   return (
     <article>
@@ -395,7 +396,7 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const s = detail?.summary;
   useEffect(() => {
     if (s !== undefined)
-      document.title = `${waiting ? "答えを待っています・" : ""}${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
+      document.title = `${waiting ? "回答待ち・" : ""}${stateLabel(s.state)}・${s.brief ?? run} - Gaka`;
   }, [s?.state, s?.brief, waiting]);
   const versions = detail === undefined ? [] : versionsOf(detail, files);
   // While it runs, the plan and the requirements being worked on are only in progress.json.
@@ -450,13 +451,10 @@ function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
         )}
       </div>
       <PaintControl run={run} onWaiting={setWaiting} />
-      {blind && <p class="meta">比べ終わるまで、絵、版の並び、講評、点数は隠しています。</p>}
+      {blind && <p class="meta">比べ終わるまで、絵と版の一覧、講評、点数は隠しています。</p>}
       <figure class="picture" hidden={blind}>
         {picture !== undefined ? (
-          <img
-            src={picture}
-            alt={shown !== undefined ? `反復 ${shown} の絵` : "いちばん新しい絵"}
-          />
+          <img src={picture} alt={shown !== undefined ? `反復 ${shown} の絵` : "最新の絵"} />
         ) : (
           <p>まだ絵がありません</p>
         )}
@@ -516,8 +514,8 @@ function RoleDiagram(props: {
   );
   return (
     <div class="diagram">
-      <h2>3つの役</h2>
-      <ol class="cycle" aria-label="役の受け渡しの順">
+      <h2>3つの役割</h2>
+      <ol class="cycle" aria-label="役割の受け渡し順">
         {roles.map((r) => (
           <li key={r}>{node(r)}</li>
         ))}
@@ -526,7 +524,7 @@ function RoleDiagram(props: {
         {props.hasPlanner
           ? "Planner → Painter → Critic → Planner の順に受け渡します。"
           : "Planner なし: Critic の指摘が Painter に直接渡ります。"}
-        役を押すと、その役の発言と使用量だけを表示します。
+        役割を押すと、その役割の発言と使用量だけを表示します。
       </p>
     </div>
   );
@@ -539,7 +537,7 @@ function UsageTable({ usage }: { usage: ReturnType<typeof usageByRole> }) {
       <caption>トークンと費用（呼び出しが終わるたびに更新。費用は記録できた分の目安）</caption>
       <thead>
         <tr>
-          <th scope="col">役</th>
+          <th scope="col">役割</th>
           <th scope="col">モデル</th>
           <th scope="col">呼び出し</th>
           <th scope="col">入力</th>
@@ -600,7 +598,7 @@ function Versions(props: {
   };
   return (
     <div class="versions">
-      <h2>版の並び</h2>
+      <h2>版の一覧</h2>
       <ol>
         {props.versions.map((it) => (
           <li key={it.index}>
@@ -646,11 +644,11 @@ async function postNote(run: string, body: Record<string, unknown>): Promise<str
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) return "送りました。次の描き直しで使います";
+    if (res.ok) return "送信しました。次の描き直しで使います";
     const { error } = (await res.json()) as { error?: string };
-    return error ?? `送れませんでした（${res.status}）`;
+    return error ?? `送信できませんでした（${res.status}）`;
   } catch (err) {
-    return `送れませんでした（${err instanceof Error ? err.message : String(err)}）`;
+    return `送信できませんでした（${err instanceof Error ? err.message : String(err)}）`;
   }
 }
 
@@ -665,7 +663,7 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
         if (text.trim() === "") return;
         const result = await postNote(run, { text });
         setStatus(result);
-        if (result.startsWith("送りました")) setText("");
+        if (result.startsWith("送信しました")) setText("");
       }}
     >
       <label>
@@ -676,7 +674,7 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
           placeholder="例: 空をもっと暗く"
         />
       </label>
-      <button type="submit">送る</button>
+      <button type="submit">送信</button>
       <p aria-live="polite" class="meta">
         {status}
       </p>
@@ -693,7 +691,7 @@ function NoteForm({ run, used }: { run: string; used: PersonNote[] }) {
 
 const FORMAT_NOTE: Record<ImageFormat, string> = {
   png: "保存や加工に。画質は落ちません。JPEG より大きなファイルになります",
-  jpeg: "共有や投稿に。ファイルが小さく、細かい筆致はわずかに崩れます。背景は透過できません",
+  jpeg: "共有や投稿に。ファイルが小さく、細かい筆致がわずかに粗くなります。背景は透過できません",
   svg: "ベクター編集ソフトでの加工に。数 MB になることがあります",
 };
 
@@ -810,7 +808,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
       <fieldset>
         <legend>大きさ</legend>
         <label>
-          決め方
+          指定方法
           <select
             value={mode}
             onChange={(e) => setMode(e.currentTarget.value as "scale" | "width" | "height")}
@@ -847,7 +845,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
         )}
         <p class="meta" aria-live="polite">
           {size !== undefined
-            ? `できあがる大きさ: ${size.width}×${size.height}px（長い辺は ${info.maxLongSide}px まで）`
+            ? `書き出す大きさ: ${size.width}×${size.height}px（長い辺は ${info.maxLongSide}px まで）`
             : sizeError}
         </p>
       </fieldset>
@@ -877,7 +875,7 @@ function ExportPanel(props: { run: string; version: number; open: boolean }) {
           {transparent && (
             <>
               <p class="meta">
-                外すレイヤーを選んでください。半透明の筆は下の色が透けなくなるので、見え方が変わることがあります。
+                外すレイヤーを選んでください。半透明の筆致は下の色が透けなくなるので、見え方が変わることがあります。
               </p>
               {info.layers.map((l) => (
                 <label key={l}>
@@ -975,28 +973,28 @@ function FeedbackPanel({
     let stop = false;
     getJson<RunFeedback>(url)
       .then((d) => !stop && setData(d))
-      .catch((err: unknown) => !stop && setStatus(`評価を読めません（${String(err)}）`));
+      .catch((err: unknown) => !stop && setStatus(`評価を読み込めません（${String(err)}）`));
     return () => {
       stop = true;
     };
   }, [url, round]);
   const send = async (body: Record<string, unknown>, done: string) => {
     const r = await postJson(url, body);
-    setStatus(r.ok ? done : `残せませんでした（${r.error}）`);
+    setStatus(r.ok ? done : `保存できませんでした（${r.error}）`);
     if (r.ok) setRound((n) => n + 1);
     return r.ok;
   };
   const version = target === "run" ? null : Number(target);
   const current = data?.ratings.find((r) => r.version === version);
   const rate = async (rating: "good" | "bad") => {
-    if (await send({ kind: "rating", version, rating, note }, "評価を残しました")) setNote("");
+    if (await send({ kind: "rating", version, rating, note }, "評価を保存しました")) setNote("");
   };
   const name = (v: number | null) => (v === null ? "この実行" : `反復 ${v}`);
   return (
     <section class="feedback" aria-labelledby="feedback-title">
       <h2 id="feedback-title">評価</h2>
       <p class="meta">
-        どれも任意です。この PC の実行のフォルダに残すだけで、モデルには渡しません。
+        入力はすべて任意です。この PC の実行フォルダに保存するだけで、モデルには渡しません。
       </p>
       <label>
         対象
@@ -1034,7 +1032,7 @@ function FeedbackPanel({
         </p>
       )}
       {data !== undefined && data.skipped > 0 && (
-        <p class="warn">読めない行が {data.skipped} 行あったので、飛ばしました。</p>
+        <p class="warn">読み込めない行が {data.skipped} 行あったため、スキップしました。</p>
       )}
       {data !== undefined && (
         <BlindCompare
@@ -1095,7 +1093,7 @@ function BlindCompare(props: {
   const pick = async (picked: number | null) => {
     const ok = await props.onSend(
       { kind: "preference", versions: [pair.left, pair.right], picked },
-      "好みを残しました",
+      "好みを保存しました",
     );
     if (ok) setChosen(picked);
   };
@@ -1118,7 +1116,7 @@ function BlindCompare(props: {
       {chosen === undefined ? (
         <div class="buttons">
           <button type="button" onClick={() => setStarted(false)}>
-            やめる
+            キャンセル
           </button>
           <button type="button" onClick={() => pick(pair.left)}>
             左が好き
@@ -1156,13 +1154,13 @@ function UiFeedbackForm() {
   const [status, setStatus] = useState("");
   const send = async () => {
     const r = await postJson("/api/ui-feedback", { note, page: location.hash });
-    setStatus(r.ok ? "残しました。ありがとうございます" : `残せませんでした（${r.error}）`);
+    setStatus(r.ok ? "保存しました。ありがとうございます" : `保存できませんでした（${r.error}）`);
     if (r.ok) setNote("");
   };
   return (
     <details class="ui-feedback">
       <summary>画面への意見</summary>
-      <p class="meta">絵の評価とは分けて、この PC の runs フォルダに残します。</p>
+      <p class="meta">絵の評価とは分けて、この PC の runs フォルダに保存します。</p>
       <textarea
         value={note}
         maxLength={1000}
@@ -1170,7 +1168,7 @@ function UiFeedbackForm() {
         onInput={(e) => setNote(e.currentTarget.value)}
       />
       <button type="button" disabled={note.trim() === ""} onClick={send}>
-        残す
+        保存
       </button>
       <p aria-live="polite" class="meta">
         {status}
@@ -1194,7 +1192,7 @@ function Examples() {
     document.title = "お題の作例 - Gaka";
   }, []);
   if (value === undefined) {
-    return <p>{error === undefined ? "読み込んでいます" : `作例を読めません（${error}）`}</p>;
+    return <p>{error === undefined ? "読み込んでいます" : `作例を読み込めません（${error}）`}</p>;
   }
   return (
     <section aria-labelledby="examples-title">
@@ -1204,7 +1202,7 @@ function Examples() {
       </p>
       {value.errors.map((e) => (
         <p class="warn" key={e.file}>
-          {e.file} を読めません（{e.error}）
+          {e.file} を読み込めません（{e.error}）
         </p>
       ))}
       {value.examples.length === 0 ? (
@@ -1239,7 +1237,7 @@ function Examples() {
                     このお題で描き始める
                   </a>
                   <button type="button" onClick={() => setChosen(e)}>
-                    端末用のコマンドを見る
+                    ターミナル用のコマンドを見る
                   </button>
                 </p>
               </article>
@@ -1275,7 +1273,7 @@ function ExampleStart({ example }: { example: ExampleCard }) {
   };
   return (
     <section class="example-start" aria-labelledby="example-start-title">
-      <h2 id="example-start-title">「{example.title}」のお題を端末で描く</h2>
+      <h2 id="example-start-title">「{example.title}」のお題をターミナルで描く</h2>
       <label>
         お題
         <textarea value={brief} onInput={(e) => setBrief(e.currentTarget.value)} />
@@ -1293,9 +1291,9 @@ function ExampleStart({ example }: { example: ExampleCard }) {
         />
       </label>
       <p class="meta">
-        端末で描くときは、次のコマンドを実行してください。
+        ターミナルで描くときは、次のコマンドを実行してください。
         {example.unmetered
-          ? "描き始めたあと、端末に出る案内のとおりに Claude Code の workflow を起動すると進みます。料金の代わりに、プランの使用量を使います。"
+          ? "描き始めたあと、ターミナルに出る案内に従って Claude Code の workflow を起動すると進みます。料金の代わりに、プランの使用量を使います。"
           : "作例と同じモデルを使うので、料金がかかります。"}
       </p>
       {valid ? (
@@ -1311,7 +1309,7 @@ function ExampleStart({ example }: { example: ExampleCard }) {
           </span>
         </>
       ) : (
-        <p class="warn">お題と、整数の幅と高さを入れてください。</p>
+        <p class="warn">お題と、幅と高さ（整数）を入力してください。</p>
       )}
     </section>
   );
@@ -1417,7 +1415,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
   }, [example?.id]);
 
   if (setup === undefined) {
-    return <p>{error === undefined ? "読み込んでいます" : `設定を読めません（${error}）`}</p>;
+    return <p>{error === undefined ? "読み込んでいます" : `設定を読み込めません（${error}）`}</p>;
   }
   const byId = new Map(setup.profiles.map((p) => [p.id, p]));
   const workflow = (id: string) => byId.get(id)?.workflow === true;
@@ -1520,7 +1518,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
           </div>
         )}
         <fieldset>
-          <legend>役ごとのモデル</legend>
+          <legend>役割ごとのモデル</legend>
           <ModelSelect
             label="Painter"
             value={painter}
@@ -1577,7 +1575,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
           </label>
         )}
         <details>
-          <summary>細かい設定</summary>
+          <summary>詳細設定</summary>
           {branch === undefined && (
             <>
               <label>
@@ -1660,9 +1658,9 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             <p class="meta">モデルを選ぶと、費用の目安を表示します。</p>
           ) : !budgetNeeded ? (
             <p>
-              どの役も Claude Code のワークフローなので、API
-              キーでの料金はかかりません。代わりにプランの使用量を使い、費用は記録しません。描き始めたら、アトリエに出るコマンドを
-              Claude Code で実行してください。止まるのは反復の上限に達したときです。
+              どの役割も Claude Code のワークフローなので、API
+              キーでの料金はかかりません。代わりにプランの使用量を使い、費用は記録しません。描き始めたら、アトリエに表示されるコマンドを
+              Claude Code で実行してください。反復の上限に達すると止まります。
             </p>
           ) : (
             <>
@@ -1679,7 +1677,8 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
             </>
           )}
           <p class="meta">
-            ページを閉じても実行は続きます。gaka serve を終えると、区切りで止まります。
+            ページを閉じても実行は続きます。gaka serve
+            を終了すると、区切りのよいところで止まります。
           </p>
         </div>
         <button type="submit" class="download" disabled={sending || busy || !chosen}>
@@ -1696,7 +1695,7 @@ function Start(props: { example?: string; from?: { run: string; iteration: numbe
 /** Sends an answer or a stop for the run started from these pages; resolves to an error, if any. */
 async function postPaint(path: string, body: unknown): Promise<string | undefined> {
   const r = await postJson(path, body);
-  return r.ok ? undefined : (r.error ?? "送れませんでした");
+  return r.ok ? undefined : (r.error ?? "送信できませんでした");
 }
 
 /**
@@ -1736,7 +1735,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
       answer: value ?? null,
     });
     if (error !== undefined) setAnswered(undefined);
-    setStatus(error ?? "答えを送りました");
+    setStatus(error ?? "回答を送信しました");
   };
   const stop = async (mode: "break" | "now") => {
     setConfirmNow(false);
@@ -1744,7 +1743,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
     setStatus(
       error ??
         (mode === "break"
-          ? "いま進んでいる呼び出しが終わったら、記録を保存して止まります"
+          ? "実行中の呼び出しが終わったら、記録を保存して止まります"
           : "止めました"),
     );
   };
@@ -1762,7 +1761,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
       )}
       <div class="buttons">
         <button type="button" onClick={() => stop("break")} disabled={mine.stopping !== undefined}>
-          区切りで止める
+          区切りのよいところで止める
         </button>
         {confirmNow ? (
           <>
@@ -1771,7 +1770,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
               今すぐ止める
             </button>
             <button type="button" onClick={() => setConfirmNow(false)}>
-              やめる
+              キャンセル
             </button>
           </>
         ) : (
@@ -1785,7 +1784,7 @@ function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => voi
         )}
       </div>
       <p class="meta" role="status">
-        {mine.stopping === "break" && status === "" ? "区切りで止めるところです" : status}
+        {mine.stopping === "break" && status === "" ? "区切りのよいところで止めます" : status}
       </p>
     </div>
   );
@@ -1803,7 +1802,7 @@ function Question(props: {
     return (
       <section class="question" aria-labelledby="question-title">
         <h2 id="question-title">
-          {round.round === 1 ? "計画ができました" : `直した計画です（${round.round} 版目）`}
+          {round.round === 1 ? "計画ができました" : `修正した計画です（第${round.round}版）`}
         </h2>
         <p>構図: {plan.composition}</p>
         {gazePlanLines(plan).map((line) => (
@@ -1839,7 +1838,7 @@ function Question(props: {
             承認して描く
           </button>
           <button type="button" onClick={() => props.onAnswer({ verdict: "reject" })}>
-            却下して終える
+            却下して終了
           </button>
         </div>
         {round.revisionsLeft > 0 ? (
@@ -1851,11 +1850,11 @@ function Question(props: {
               disabled={note.trim() === ""}
               onClick={() => props.onAnswer({ verdict: "revise", note })}
             >
-              作り直してもらう
+              作り直しを依頼
             </button>
           </label>
         ) : (
-          <p class="meta">作り直しはもうできません。</p>
+          <p class="meta">これ以上は作り直せません。</p>
         )}
       </section>
     );
@@ -1880,7 +1879,7 @@ function Question(props: {
             続ける
           </button>
           <button type="button" onClick={() => props.onAnswer(false)}>
-            ここで終える
+            ここで終了
           </button>
         </div>
       </section>

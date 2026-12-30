@@ -77,7 +77,7 @@ function showGaze(p: Progress): void {
       return li;
     });
     $("gaze-path").replaceChildren(...stops);
-    const rest = gaze.rest === undefined ? "" : `止まる所: ${gaze.rest}。`;
+    const rest = gaze.rest === undefined ? "" : `視線が止まる所: ${gaze.rest}。`;
     $("gaze-notes").textContent =
       `${rest}構図の問題: ${(gaze.problems ?? []).join(" / ") || "なし"}`;
   }
@@ -157,15 +157,15 @@ async function send(body: { text?: string; base?: number; run?: string }): Promi
     });
     const reply = (await res.json()) as PersonNote & { error?: string };
     if (!res.ok) {
-      $("note-status").textContent = `送れませんでした: ${reply.error ?? res.status}`;
+      $("note-status").textContent = `送信できませんでした: ${reply.error ?? res.status}`;
       return false;
     }
     sent.push(reply);
-    $("note-status").textContent = "送りました";
+    $("note-status").textContent = "送信しました";
     showNotes(lastProgress === "" ? undefined : (JSON.parse(lastProgress) as Progress));
     return true;
   } catch {
-    $("note-status").textContent = "送れませんでした: gaka watch に接続できません";
+    $("note-status").textContent = "送信できませんでした: gaka watch に接続できません";
     return false;
   }
 }

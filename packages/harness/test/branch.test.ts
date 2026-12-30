@@ -169,7 +169,7 @@ describe("loadStart and lineage", () => {
     expect(line[0]?.score).toBe(8);
 
     const md = renderRecap(c2, { lineage: line });
-    expect(md).toContain("## 系統");
+    expect(md).toContain("## 分岐の履歴");
     expect(md).toContain(`- 出発点: \`${join("runs", "b")}\` の反復 1（8 点）`);
     expect(md).toContain(
       `- 2 つ前: \`${join("runs", "a")}\` の反復 1（6 点）。指示: Lower the ridge`,
