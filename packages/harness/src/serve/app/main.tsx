@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Route } from "./address.ts";
-import { Atelier } from "./atelier.tsx";
+import { Atelier, Latest } from "./atelier.tsx";
 import { Compare } from "./compare.tsx";
 import { ExampleDetail, Examples } from "./examples.tsx";
 import { History } from "./history.tsx";
@@ -30,7 +30,7 @@ function ConnectionLine() {
 
 /** The pages in the header. A page reached from another one counts as part of it. */
 const NAV: { href: string; name: string; pages: Route["page"][] }[] = [
-  { href: "#/", name: "履歴", pages: ["history", "atelier", "compare"] },
+  { href: "#/", name: "履歴", pages: ["history", "atelier", "latest", "compare"] },
   { href: "#/start", name: "描き始める", pages: ["start"] },
   { href: "#/examples", name: "作例", pages: ["examples", "example"] },
 ];
@@ -65,6 +65,7 @@ function App() {
         {route.page === "atelier" && (
           <Atelier key={route.run} run={route.run} exporting={route.exporting} />
         )}
+        {route.page === "latest" && <Latest />}
         {route.page === "compare" && <Compare key={route.runs.join("/")} runs={route.runs} />}
         {route.page === "history" && <History key={move} view={route.view} />}
         {route.page === "examples" && <Examples />}

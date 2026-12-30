@@ -82,7 +82,11 @@ const browserTab: Tab = {
 export function poll<T>(
   url: string,
   next: (value: T) => number | undefined,
-  { onValue, onError }: { onValue: (value: T) => void; onError: (error: string) => void },
+  {
+    onValue,
+    onError,
+    retryMs = RETRY_MS,
+  }: { onValue: (value: T) => void; onError: (error: string) => void; retryMs?: number },
   tab: Tab = browserTab,
 ): () => void {
   let stopped = false;
@@ -112,7 +116,7 @@ export function poll<T>(
       if (stopped) return;
       failed = true;
       onError(err instanceof Error ? err.message : String(err));
-      again(RETRY_MS);
+      again(retryMs);
     }
   };
   const forget = tab.onShown(() => {

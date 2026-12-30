@@ -1,4 +1,4 @@
-// Notes from a person while a run is going (roadmap item 5): `gaka note` and the watch page append
+// Notes from a person while a run is going (roadmap item 5): `gaka note` and the atelier append
 // to the run's notes.jsonl, and the session reads what is new before each revision.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

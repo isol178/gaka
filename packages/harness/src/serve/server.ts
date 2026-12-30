@@ -1,4 +1,4 @@
-// The local web server behind gaka watch (roadmap item 2) and the pages to come for gaka serve
+// The local web server behind gaka serve and gaka watch, which opens the atelier of one run
 // (docs/plans/web-ui.md). It listens on 127.0.0.1 only and answers only to this computer's names.
 
 import { createHash } from "node:crypto";
@@ -39,69 +39,6 @@ const TYPES: Record<string, string> = {
   md: "text/markdown; charset=utf-8",
 };
 
-const PAGE_HTML = `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gaka</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 1.5rem; background: #f6f4ef; color: #1f2a37; }
-  header p { margin: .25rem 0; }
-  #phase { font-weight: 600; }
-  #stroke, #scores { color: #52606d; font-size: .9rem; }
-  #picture { position: relative; width: fit-content; max-width: 100%; margin: 1rem 0; }
-  canvas { display: block; max-width: 100%; height: auto; background: #fff;
-    box-shadow: 0 2px 12px rgb(0 0 0 / 15%); }
-  #gaze-marks span { position: absolute; transform: translate(-50%, -50%); width: 1.5rem; height: 1.5rem;
-    box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #1f2a37; color: #fff;
-    font-size: .8rem; font-weight: 600; line-height: 1.25rem; text-align: center; }
-  #gaze { max-width: 1024px; }
-  #gaze h2 { font-size: 1rem; }
-  #gaze p { color: #52606d; font-size: .9rem; margin: .25rem 0; }
-  #iterations { display: flex; flex-wrap: wrap; gap: .5rem; }
-  #iterations figure { margin: 0; width: 160px; }
-  #iterations figcaption { color: #52606d; font-size: .85rem; margin: .25rem 0; }
-  #requirements { max-width: 1024px; }
-  #requirements h2 { font-size: 1rem; }
-  #requirements li { margin: .2rem 0; }
-  #requirements .from { color: #52606d; font-size: .9rem; }
-  #iterations button { font: inherit; font-size: .85rem; }
-  #iterations img { width: 160px; height: auto; box-shadow: 0 1px 6px rgb(0 0 0 / 15%); }
-  #note-form { display: flex; gap: .5rem; margin: 1rem 0 .25rem; max-width: 1024px; }
-  #note-text { flex: 1; font: inherit; padding: .4rem .6rem; }
-  #note-status, #notes { color: #52606d; font-size: .9rem; }
-  #notes { padding-left: 1.2rem; }
-</style>
-</head>
-<body>
-<header>
-  <p id="brief"></p>
-  <p id="phase">接続しています</p>
-  <p id="scores"></p>
-</header>
-<div id="picture"><canvas id="canvas" width="1024" height="768"></canvas><div id="gaze-marks" aria-hidden="true"></div></div>
-<p id="stroke"></p>
-<form id="note-form">
-  <input id="note-text" maxlength="${MAX_NOTE_CHARS}" placeholder="次の描き直しへの指示（例: 空をもっと暗く）" autocomplete="off">
-  <button type="submit">送信</button>
-</form>
-<p id="note-status"></p>
-<ul id="notes"></ul>
-<div id="iterations"></div>
-<section id="gaze" hidden>
-  <h2 id="gaze-title"></h2>
-  <label><input type="checkbox" id="gaze-toggle"> 絵の上に番号を重ねる</label>
-  <ol id="gaze-path"></ol>
-  <p id="gaze-notes"></p>
-  <p>Critic の推定です。人の視線を測ったものではありません。</p>
-</section>
-<section id="requirements" hidden></section>
-<script type="module" src="./main.js"></script>
-</body>
-</html>
-`;
-
 /** One decoded path segment, or "" when it cannot be decoded. */
 function segment(raw: string): string {
   try {
@@ -111,7 +48,7 @@ function segment(raw: string): string {
   }
 }
 
-/** The pages of gaka serve: the history and the atelier (docs/plans/web-ui.md, P2). */
+/** The page all of app/ is drawn in. */
 const APP_HTML = `<!doctype html>
 <html lang="ja">
 <head>
@@ -167,12 +104,7 @@ async function bundle(entry: string): Promise<string> {
   return file.text;
 }
 
-/** Bundles the watch page script for the browser. */
-export function buildWatchScript(): Promise<string> {
-  return bundle("./page.ts");
-}
-
-/** Bundles the history and atelier pages of gaka serve for the browser. */
+/** Bundles the pages for the browser. */
 export function buildAppScript(): Promise<string> {
   return bundle("./app/main.tsx");
 }
@@ -192,8 +124,6 @@ export function newestRun(runsDir: string): string | undefined {
 }
 
 export interface WatchOptions {
-  /** A fixed run directory. Without it, the server follows the newest run under runsDir. */
-  runDir?: string;
   runsDir: string;
   port: number;
   /** Where the worked examples of briefs are (P4). Default config/examples. */
@@ -213,7 +143,7 @@ export interface WatchServer {
 }
 
 export async function startWatchServer(opts: WatchOptions): Promise<WatchServer> {
-  const [script, appScript] = await Promise.all([buildWatchScript(), buildAppScript()]);
+  const script = await buildAppScript();
   let port = opts.port;
   const paints = opts.paint
     ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
@@ -345,9 +275,6 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
           if (!res.headersSent) send(400, "application/json", JSON.stringify({ error: message }));
         });
     };
-    if (path === "/notes" && req.method === "POST") {
-      return postNote(opts.runDir ?? newestRun(opts.runsDir));
-    }
     const runNotes = /^\/api\/runs\/([^/]+)\/notes$/.exec(path);
     if (runNotes !== null && req.method === "POST") {
       return postNote(findRun(opts.runsDir, segment(runNotes[1] ?? "")));
@@ -388,6 +315,13 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
         return withBody(16 * 1024, act);
       }
     }
+    // gaka watch only follows runs: nothing is being painted from its pages, and nothing can be.
+    if (paints === undefined && req.method === "GET") {
+      if (path === "/api/paint") return sendState(JSON.stringify({ active: null }));
+      if (path === "/api/paint/setup") {
+        return json(404, { error: "描き始めるには、pnpm gaka serve で開いてください" });
+      }
+    }
     if (path === "/api/ui-feedback" && req.method === "POST") {
       if (!fromThesePages()) return send(403, "text/plain", "forbidden");
       return withBody(4 * MAX_FEEDBACK_CHARS + 512, (body) =>
@@ -395,14 +329,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       );
     }
     if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
-    if (path === "/") return send(200, "text/html; charset=utf-8", PAGE_HTML);
-    if (path === "/main.js") return send(200, "text/javascript; charset=utf-8", script);
-    if (path === "/app") {
+    if (path === "/" || path === "/app") {
       res.writeHead(308, { location: "/app/" });
       return res.end();
     }
     if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
-    if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
+    if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", script);
     if (path === "/api/runs") {
       return later(runs.list().then((list) => sendState(JSON.stringify({ runs: list }))));
     }
@@ -507,11 +439,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     );
     if (font !== undefined && existsSync(fontPath(font)))
       return send(200, "font/otf", readFileSync(fontPath(font)));
-    const name = path.startsWith("/run/") ? path.slice("/run/".length) : "";
-    if (!RUN_FILE.test(name)) return send(404, "text/plain", "not found");
-    const dir = opts.runDir ?? newestRun(opts.runsDir);
-    if (dir === undefined) return send(404, "text/plain", "not found");
-    sendFile(join(dir, name));
+    send(404, "text/plain", "not found");
   };
   const server = createServer((req, res) => {
     try {

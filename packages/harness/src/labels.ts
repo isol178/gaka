@@ -1,4 +1,4 @@
-// Words for people that the terminal, the recap and the watch page share. No runtime imports, so
+// Words for people that the terminal, the recap and the atelier share. No runtime imports, so
 // the browser bundle stays small.
 import type { Comparison } from "./compare.ts";
 import type { Aspect, Composition } from "./critique.ts";

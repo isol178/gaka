@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   appendRewind,
@@ -405,12 +405,16 @@ describe("asking a running run to go back", () => {
     expect(noteInbox(dir)()).toMatchObject([{ base: 1 }, { base: 2, text: "Darker sky" }]);
   });
 
-  it("works through the watch page", async () => {
+  it("works through the pages", async () => {
     const dir = running(2, { runId: "this-run" });
-    const s = await startWatchServer({ runDir: dir, runsDir: dir, port: 0, cacheDir: tempDir() });
+    const s = await startWatchServer({
+      runsDir: dirname(dir),
+      port: 0,
+      cacheDir: tempDir(),
+    });
     servers.push(s);
     const post = (body: unknown) =>
-      fetch(new URL("notes", s.url), {
+      fetch(new URL(`/api/runs/${basename(dir)}/notes`, s.url), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),

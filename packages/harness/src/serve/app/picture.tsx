@@ -5,6 +5,7 @@ import { BrushReplay, type Ctx2D } from "@gaka/renderer";
 import type { TargetedEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { FRAME_MS, loadFonts } from "../painting-in-page.ts";
+import type { Point as Stop } from "./model.ts";
 import { Button, Failed, Loading } from "./ui.tsx";
 import { fitted, moved, type Point, type Size, type View, WHOLE, zoomed } from "./zoom.ts";
 
@@ -16,8 +17,10 @@ export function Picture(props: {
   preview?: string;
   /** Gets the painting to replay. Without it there is only the picture. */
   painting?: () => Promise<Painting>;
+  /** Where the eye goes, to lay over it. */
+  marks?: Stop[] | undefined;
 }) {
-  const { src, alt, size, preview, painting } = props;
+  const { src, alt, size, preview, painting, marks } = props;
   const [replaying, setReplaying] = useState(false);
   const [large, setLarge] = useState(false);
   const again = useRef<HTMLDivElement>(null);
@@ -46,6 +49,7 @@ export function Picture(props: {
             e.currentTarget.style.backgroundImage = "";
           }}
         />
+        <Marks at={marks} />
       </button>
       <div class="buttons" ref={again}>
         {painting !== undefined && (
@@ -55,6 +59,23 @@ export function Picture(props: {
       </div>
       {large && <Enlarged src={src} alt={alt} onClose={() => setLarge(false)} />}
     </div>
+  );
+}
+
+/** Numbers over a picture, in the order the eye goes. What they stand for is beside it, in words. */
+export function Marks({ at }: { at: Stop[] | undefined }) {
+  return (
+    <span class="marks" aria-hidden="true">
+      {(at ?? []).map((p, i) => (
+        <span
+          // The same place can come twice, so its number is part of the name.
+          key={`${i}-${p.what}`}
+          style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
+        >
+          {i + 1}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -196,7 +217,7 @@ const LEAP = 3;
 const PACE = 80;
 
 /** The picture alone in the window, to look at closely: with buttons, keys, a wheel or two fingers. */
-function Enlarged(props: { src: string; alt: string; onClose: () => void }) {
+export function Enlarged(props: { src: string; alt: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const fingers = useRef(new Map<number, Point>());

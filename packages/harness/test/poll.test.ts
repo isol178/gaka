@@ -99,6 +99,21 @@ describe("poll", () => {
     once.stop();
   });
 
+  it("asks again as soon as told to for what is not there yet", async () => {
+    const asked = server({ status: 404 }, { status: 404 }, { value: { busy: true } });
+    const onValue = vi.fn();
+    const stop = poll(
+      "/x",
+      () => undefined,
+      { onValue, onError: () => {}, retryMs: 700 },
+      tab().it,
+    );
+    await pass(1410);
+    expect(asked).toHaveBeenCalledTimes(3);
+    expect(onValue).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("waits while the tab is hidden, and asks at once when it is shown again", async () => {
     const asked = server({ etag: '"a"', value: { busy: true } });
     const p = page(pace);

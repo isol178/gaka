@@ -32,7 +32,7 @@ API キーの代わりに Google Cloud の Agent Platform（旧 Vertex AI）を�
 
 API キーを使わず、Claude Code のプランの使用量で描くこともできる（[手順](docs/development.md#claude-code-の-workflow-で描く)）。
 
-描いた絵と記録は `runs/<時刻>/` に保存される。描いている間は別のターミナルで `pnpm gaka watch` を開くと、途中の絵を `http://127.0.0.1:4173/` で見られる。
+描いた絵と記録は `runs/<時刻>/` に保存される。描いている間は、別のターミナルで `pnpm gaka watch` を実行し、表示されたアドレスをブラウザで開くと、途中の絵を見られる。
 
 ## できること
 
