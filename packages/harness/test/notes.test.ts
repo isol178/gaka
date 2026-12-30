@@ -111,7 +111,7 @@ describe("notes in a session", () => {
 
 describe("POST /notes on the watch page", () => {
   async function serve(runDir: string) {
-    const s = await startWatchServer({ runDir, runsDir: runDir, port: 0 });
+    const s = await startWatchServer({ runDir, runsDir: runDir, port: 0, cacheDir: tempDir() });
     servers.push(s);
     return s;
   }

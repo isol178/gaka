@@ -201,7 +201,7 @@ describe("feedback in gaka serve", () => {
       join(runs, "going", "progress.json"),
       JSON.stringify({ phase: "painting", scores: [5, 5], pid: process.pid }),
     );
-    const s = await startWatchServer({ runsDir: runs, port: 0 });
+    const s = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(s);
     const post = (path: string, body: unknown, origin?: string) =>
       fetch(new URL(path, s.url), {

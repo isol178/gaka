@@ -40,8 +40,7 @@ import {
   usd,
   versionsOf,
 } from "./model.ts";
-
-const POLL_MS = 1000;
+import { ask, BUSY_MS, type Connection, followConnection, IDLE_MS, poll } from "./poll.ts";
 
 const iterFile = (index: number) => `iter-${String(index).padStart(2, "0")}`;
 const fileUrl = (run: string, file: string) =>
@@ -50,15 +49,7 @@ const fileUrl = (run: string, file: string) =>
 const smallUrl = (run: string, file: string, size: ImageSize) =>
   `${fileUrl(run, file)}?size=${size}`;
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) {
-    // The server says why in { error } where it can; else the status is all there is.
-    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-    throw new Error(typeof body.error === "string" ? body.error : `${res.status}`);
-  }
-  return (await res.json()) as T;
-}
+const getJson = async <T,>(url: string): Promise<T> => (await ask<T>(url)).read();
 
 /** The page the address asks for. */
 type Route =
@@ -97,31 +88,42 @@ function useRoute(): Route {
   return route;
 }
 
-/** Polls a URL while `again` says so; the last good value stays when a poll fails. */
-function usePolled<T>(url: string, again: (value: T) => boolean): { value?: T; error?: string } {
+/**
+ * What a URL gives, asked for again after the time `next` says, if any; the last good value stays when
+ * that fails.
+ */
+function usePolled<T>(
+  url: string,
+  next: (value: T) => number | undefined,
+): { value?: T; error?: string } {
   const [state, setState] = useState<{ value?: T; error?: string }>({});
-  useEffect(() => {
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      try {
-        const value = await getJson<T>(url);
-        if (stop) return;
-        setState({ value });
-        if (again(value)) timer = setTimeout(tick, POLL_MS);
-      } catch (err) {
-        if (stop) return;
-        setState((s) => ({ ...s, error: err instanceof Error ? err.message : String(err) }));
-        timer = setTimeout(tick, POLL_MS * 3);
-      }
-    };
-    void tick();
-    return () => {
-      stop = true;
-      clearTimeout(timer);
-    };
-  }, [url]);
+  useEffect(
+    () =>
+      poll<T>(url, next, {
+        onValue: (value) => setState({ value }),
+        onError: (error) => setState((s) => (s.error === error ? s : { ...s, error })),
+      }),
+    [url],
+  );
   return state;
+}
+
+/** For what is read once. */
+const once = () => undefined;
+const whileRunning = (d: RunDetail) => (d.summary.running ? BUSY_MS : undefined);
+
+/** Says that the server is gone, for as long as it is: the pages then show what they last got. */
+function ConnectionLine() {
+  const [c, setC] = useState<Connection>({ lost: false });
+  useEffect(() => followConnection(setC), []);
+  if (!c.lost) return null;
+  return (
+    <p class="lost" role="alert">
+      サーバーに接続できません。gaka serve が動いているか確かめてください。
+      {c.last !== undefined &&
+        `最後に取得した時刻: ${c.last.toLocaleTimeString("ja-JP", { hour12: false })}`}
+    </p>
+  );
 }
 
 function App() {
@@ -137,6 +139,7 @@ function App() {
         <span class="local">この PC 内だけで動作しています</span>
         <UiFeedbackForm />
       </header>
+      <ConnectionLine />
       <main>
         {route.page === "atelier" && (
           <Atelier key={route.run} run={route.run} exporting={route.exporting} />
@@ -159,7 +162,9 @@ function App() {
 // ---- History ----
 
 function History() {
-  const { value, error } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => true);
+  const { value, error } = usePolled<{ runs: RunSummary[] }>("/api/runs", ({ runs }) =>
+    runs.some((r) => r.running) ? BUSY_MS : IDLE_MS,
+  );
   const runs = value?.runs ?? [];
   const [text, setText] = useState("");
   const [model, setModel] = useState("");
@@ -311,7 +316,7 @@ function Compare(props: { runs: [string, string] }) {
 function CompareColumn({ name }: { name: string }) {
   const { value, error } = usePolled<RunDetail>(
     `/api/runs/${encodeURIComponent(name)}`,
-    (d) => d.summary.running,
+    whileRunning,
   );
   if (value === undefined)
     return <p>{error === undefined ? "読み込んでいます" : "読み込めません"}</p>;
@@ -360,7 +365,7 @@ function useIterationFiles(detail: RunDetail | undefined): IterationRecord[] {
         const read = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
         setLoaded(read.sort((a, b) => a.index - b.index));
         if (read.length < results.length)
-          timer = setTimeout(() => setAttempt((n) => n + 1), POLL_MS);
+          timer = setTimeout(() => setAttempt((n) => n + 1), BUSY_MS);
       },
     );
     return () => {
@@ -396,10 +401,10 @@ function useOrigin(detail: RunDetail | undefined, parentName: string | null) {
 function Atelier({ run, exporting }: { run: string; exporting: boolean }) {
   const { value: detail, error } = usePolled<RunDetail>(
     `/api/runs/${encodeURIComponent(run)}`,
-    (d) => d.summary.running,
+    whileRunning,
   );
   const files = useIterationFiles(detail);
-  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => false);
+  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", once);
   const lineage = lineageOf(run, history?.runs ?? []);
   const origin = useOrigin(detail, lineage.parent);
   const [role, setRole] = useState<Role | undefined>(undefined);
@@ -965,7 +970,7 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; erro
 const RATING_LABEL = { good: "良い", bad: "悪い" } as const;
 
 function AgreementLine() {
-  const { value } = usePolled<FeedbackSummary>("/api/feedback", () => false);
+  const { value } = usePolled<FeedbackSummary>("/api/feedback", once);
   if (value === undefined) return null;
   return (
     <p class="meta">
@@ -1207,7 +1212,7 @@ function Examples() {
   const { value, error } = usePolled<{
     examples: ExampleCard[];
     errors: { file: string; error: string }[];
-  }>("/api/examples", () => false);
+  }>("/api/examples", once);
   const [chosen, setChosen] = useState<ExampleCard | undefined>(undefined);
   useEffect(() => {
     document.title = "お題の作例 - Gaka";
@@ -1386,17 +1391,16 @@ const asNumber = (text: string) => (text.trim() === "" ? undefined : Number(text
  * rest folded away (section 5). A version of an ended run can be the starting point instead.
  */
 function Start(props: { example?: string; from?: { run: string; iteration: number } }) {
-  const { value: setup, error } = usePolled<PaintSetupInfo>("/api/paint/setup", () => false);
-  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", () => false);
-  const { value: examples } = usePolled<{ examples: ExampleCard[] }>("/api/examples", () => false);
-  const { value: paint } = usePolled<PaintState>(
-    "/api/paint",
-    (p) => p.active !== null && p.active.ended === undefined,
+  const { value: setup, error } = usePolled<PaintSetupInfo>("/api/paint/setup", once);
+  const { value: history } = usePolled<{ runs: RunSummary[] }>("/api/runs", once);
+  const { value: examples } = usePolled<{ examples: ExampleCard[] }>("/api/examples", once);
+  const { value: paint } = usePolled<PaintState>("/api/paint", (p) =>
+    p.active !== null && p.active.ended === undefined ? BUSY_MS : undefined,
   );
   const fromRun = props.from?.run;
   const { value: source } = usePolled<RunDetail | { missing: true }>(
     fromRun === undefined ? "/api/paint" : `/api/runs/${encodeURIComponent(fromRun)}`,
-    () => false,
+    once,
   );
   const [brief, setBrief] = useState("");
   const [note, setNote] = useState("");
@@ -1727,9 +1731,8 @@ async function postPaint(path: string, body: unknown): Promise<string | undefine
  * the command a workflow waits for, and the two ways to stop (D9).
  */
 function PaintControl(props: { run: string; onWaiting: (waiting: boolean) => void }) {
-  const { value } = usePolled<PaintState>(
-    "/api/paint",
-    (p) => p.active?.run === props.run && p.active.ended === undefined,
+  const { value } = usePolled<PaintState>("/api/paint", (p) =>
+    p.active?.run === props.run && p.active.ended === undefined ? BUSY_MS : undefined,
   );
   const [status, setStatus] = useState("");
   const [confirmNow, setConfirmNow] = useState(false);

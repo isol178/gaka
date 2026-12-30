@@ -407,7 +407,7 @@ describe("asking a running run to go back", () => {
 
   it("works through the watch page", async () => {
     const dir = running(2, { runId: "this-run" });
-    const s = await startWatchServer({ runDir: dir, runsDir: dir, port: 0 });
+    const s = await startWatchServer({ runDir: dir, runsDir: dir, port: 0, cacheDir: tempDir() });
     servers.push(s);
     const post = (body: unknown) =>
       fetch(new URL("notes", s.url), {

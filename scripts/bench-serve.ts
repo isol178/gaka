@@ -1,8 +1,8 @@
-// Usage: pnpm bench:serve [--runs 200] [--script-every 10]   (no model calls; writes only to a temp folder)
+// Usage: pnpm bench:serve [--runs 200] [--script-every 10] [--old-records]   (no model calls; writes only to a temp folder)
 // Measures how quickly gaka serve answers: the history, the pictures it shows, the worked examples,
 // and how long another request waits meanwhile (docs/plans/web-ui-refresh.md). The runs are made up
 // from config/examples; every tenth has script ops, whose lines can make the painting megabytes.
-import { fork } from "node:child_process";
+import { type ChildProcess, fork } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,12 +11,15 @@ import { parseArgs } from "node:util";
 import { renderPainting } from "@gaka/renderer/node";
 import { drawExample, type Example, loadExamples } from "../packages/harness/src/examples.ts";
 import { type RunSummary, startWatchServer } from "../packages/harness/src/index.ts";
+import { recordText } from "../packages/harness/src/json.ts";
 import { hasScripts } from "../packages/harness/src/script/painting.ts";
 
 const { values } = parseArgs({
   options: {
     runs: { type: "string", default: "200" },
     "script-every": { type: "string", default: "10" },
+    // Writes the records as before their script lines were put on one line each.
+    "old-records": { type: "boolean", default: false },
     // Set on the process that serves, so that it and the client do not share a thread.
     serve: { type: "string" },
   },
@@ -78,7 +81,10 @@ async function makeRuns(dir: string, count: number, scriptEvery: number): Promis
     };
     const models = { planner: role, painter: role, critic: role };
     const json = (file: string, value: unknown) =>
-      writeFileSync(join(run, file), `${JSON.stringify(value, null, 2)}\n`);
+      writeFileSync(
+        join(run, file),
+        values["old-records"] ? `${JSON.stringify(value, null, 2)}\n` : recordText(value),
+      );
     for (const it of iterations) {
       json(`${iter(it.index)}.json`, it);
       writeFileSync(join(run, `${iter(it.index)}.png`), pngs[kind] as Buffer);
@@ -121,12 +127,24 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
   const runs = join(root, "runs");
   mkdirSync(runs);
   await makeRuns(runs, count, scriptEvery);
-  const child = fork(fileURLToPath(import.meta.url), ["--serve", root]);
-  try {
-    const url = await new Promise<string>((resolve, reject) => {
-      child.once("message", (m) => resolve(String(m)));
-      child.once("exit", (code) => reject(new Error(`the server ended with ${code}`)));
+  let child: ChildProcess | undefined;
+  let url = "";
+  const start = async () => {
+    const c = fork(fileURLToPath(import.meta.url), ["--serve", root]);
+    child = c;
+    url = await new Promise<string>((resolve, reject) => {
+      c.once("message", (m) => resolve(String(m)));
+      c.once("exit", (code) => reject(new Error(`the server ended with ${code}`)));
     });
+  };
+  const stop = async () => {
+    const c = child;
+    if (c === undefined) return;
+    if (c.connected) c.disconnect();
+    await new Promise((r) => (c.exitCode === null ? c.once("exit", r) : r(undefined)));
+  };
+  try {
+    await start();
     const get = async (path: string, etag?: string | null): Promise<Answer> => {
       const from = performance.now();
       const headers = etag ? { "if-none-match": etag } : {};
@@ -186,6 +204,14 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
       add(`${what}: 2回目にすべて届くまで（送った容量）`, `${ms(again.ms)}（${size(sent)}）`);
     };
 
+    /** Opens the history on a server that has just started. */
+    const history = async (what: string) => {
+      const both = await watched(() => Promise.all([get("/api/runs"), get("/api/feedback")]));
+      add(`${what}: 履歴の2つがそろうまで`, ms(both.ms));
+      add(`${what}: その間に、別のリクエストが待つ最大`, ms(both.longest));
+    };
+    await history("起動した直後（要約の保存なし）");
+
     // The first list tells which pictures the pages would ask for. A server without small pictures
     // ignores the size and sends the whole one, so the same command measures older code.
     const text = Buffer.from((await get("/api/runs")).body).toString("utf8");
@@ -200,15 +226,16 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
       list.slice(0, 16).map((r) => `/runs/${r.name}/${r.image}?size=384`),
     );
     const details = list.slice(0, 16).map((r) => `/api/runs/${r.name}`);
-    let largest = { path: "", bytes: 0 };
+    let largest = { path: "", bytes: 0, ms: 0 };
     for (const path of details) {
-      const { bytes } = await get(path);
-      if (bytes > largest.bytes) largest = { path, bytes };
+      const { bytes, ms } = await get(path);
+      if (bytes > largest.bytes) largest = { path, bytes, ms };
     }
     add(
       "アトリエで開く実行の詳細（いちばん大きいもの）",
       `${ms(await median(largest.path))}（${size(largest.bytes)}）`,
     );
+    add("いちばん大きい詳細: 初めて開いたとき", ms(largest.ms));
     add("/api/runs", ms(await median("/api/runs")));
     add("/api/feedback", ms(await median("/api/feedback")));
     const open = await watched(async () => {
@@ -219,13 +246,16 @@ async function measure(count: number, scriptEvery: number): Promise<void> {
     });
     add("履歴を開いている間に、別のリクエストが待つ最大", ms(open.longest));
 
+    await stop();
+    await start();
+    await history("起動し直した直後（要約の保存あり）");
+
     const mix = scriptEvery > 0 ? `${scriptEvery} 件に1件は script の絵` : "script の絵なし";
     console.log(`実行 ${count} 件（${mix}）、${cpus().length} コア、Node ${process.version}\n`);
     console.log("| 項目 | 値 |\n|---|---|");
     for (const [what, value] of rows) console.log(`| ${what} | ${value} |`);
   } finally {
-    child.disconnect();
-    await new Promise((r) => (child.exitCode === null ? child.once("exit", r) : r(undefined)));
+    await stop();
     rmSync(root, { recursive: true, force: true });
   }
 }

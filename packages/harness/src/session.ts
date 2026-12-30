@@ -5,6 +5,7 @@ import { extractJson, type Layer, type Op, type Painting, validatePainting } fro
 import { registerFonts, renderPainting, textErrors, textReport } from "@gaka/renderer/node";
 import { type Comparison, type ComparisonVote, parseVote, verdictOf } from "./compare.ts";
 import { type Critique, parseCritique } from "./critique.ts";
+import { recordText } from "./json.ts";
 import {
   addUsage,
   costUsd,
@@ -1591,7 +1592,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
       if (cfg.outDir) {
         const stem = join(cfg.outDir, `iter-${String(i).padStart(2, "0")}`);
         writeFileSync(`${stem}.png`, rendered.png);
-        writeFileSync(`${stem}.json`, `${JSON.stringify(iteration, null, 2)}\n`);
+        writeFileSync(`${stem}.json`, recordText(iteration));
       }
       emit({ type: "iteration", iteration, png: rendered.png, changed });
 
@@ -1638,8 +1639,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionRecord> {
   const last = record.iterations.at(-1);
   if (last) record.finalScore = last.critique.score;
   const save = () => {
-    if (cfg.outDir)
-      writeFileSync(join(cfg.outDir, "session.json"), `${JSON.stringify(record, null, 2)}\n`);
+    if (cfg.outDir) writeFileSync(join(cfg.outDir, "session.json"), recordText(record));
   };
   // Saved before the question too: a person may close the terminal instead of answering.
   save();

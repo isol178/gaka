@@ -56,11 +56,16 @@ export interface RoleMessage {
   lines: string[];
 }
 
-/** Ids of the layers that differ between two paintings, or all of them without a first one. */
+/**
+ * Ids of the layers that differ between two paintings, or all of them without a first one. The lines
+ * a script gave do not count: its code decides them, and a run's record comes without them.
+ */
 export function changedLayerIds(before: Painting | undefined, after: Painting): string[] {
   if (before === undefined) return after.layers.map((l) => l.id);
-  const old = new Map(before.layers.map((l) => [l.id, JSON.stringify(l)]));
-  return after.layers.filter((l) => old.get(l.id) !== JSON.stringify(l)).map((l) => l.id);
+  const written = (l: Painting["layers"][number]) =>
+    JSON.stringify(l, (key, v: unknown) => (key === "drawn" ? undefined : v));
+  const old = new Map(before.layers.map((l) => [l.id, written(l)]));
+  return after.layers.filter((l) => old.get(l.id) !== written(l)).map((l) => l.id);
 }
 
 /** The version an iteration was painted from: the one it went back to, or the one before it. */

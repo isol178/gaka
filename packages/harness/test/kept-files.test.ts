@@ -28,7 +28,7 @@ import {
   type WatchServer,
   writeExample,
 } from "../src/index.ts";
-import { Images, imageSize, rendererHash } from "../src/serve/images.ts";
+import { imageSize, KeptFiles, rendererHash } from "../src/serve/kept-files.ts";
 
 const dirs: string[] = [];
 const servers: WatchServer[] = [];
@@ -277,7 +277,7 @@ describe("the order pictures are made in", () => {
   function setUp() {
     const dir = tempDir();
     const cacheDir = tempDir();
-    const images = new Images(cacheDir);
+    const images = new KeptFiles(cacheDir);
     const png = join(dir, "whole.png");
     writeFileSync(png, renderPainting(painting("#336699")).png);
     const slow = ["slow-1", "slow-2"].map((id) => {

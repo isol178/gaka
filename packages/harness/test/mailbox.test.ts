@@ -14,12 +14,11 @@ import {
   createAdapter,
   MailboxAdapter,
   openMailbox,
-  readRun,
   renderRecap,
   runSession,
 } from "../src/index.ts";
 import { usageOf } from "../src/serve/app/model.ts";
-import { CANVAS, cassette, profile } from "./helpers.ts";
+import { CANVAS, cassette, profile, runDetail } from "./helpers.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -114,8 +113,7 @@ describe("MailboxAdapter", () => {
       expect(record.models?.painter.unmetered).toBe(true);
       expect(renderRecap(record)).toContain("費用: 記録なし");
       expect(renderRecap(record)).not.toContain("$0");
-      const detail = readRun(runs, "run");
-      if (detail === undefined) throw new Error("no run");
+      const detail = await runDetail(runs, "run");
       expect(detail.summary.spentUsd).toBeNull();
       for (const u of usageOf(detail)) {
         expect(u).toMatchObject({ inputTokens: null, outputTokens: null, costUsd: null });

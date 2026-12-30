@@ -8,8 +8,7 @@ import {
   PaintRuns,
   startOptions,
 } from "../src/serve/paint-runs.ts";
-import { listRuns } from "../src/serve/runs.ts";
-import { cassette } from "./helpers.ts";
+import { cassette, listRuns } from "./helpers.ts";
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -101,13 +100,13 @@ describe("reading a start request", () => {
 });
 
 describe("a run started from the pages", () => {
-  it("refuses a billed model without a budget, before anything starts", () => {
+  it("refuses a billed model without a budget, before anything starts", async () => {
     const dir = tempDir();
     const r = runs(dir, { ANTHROPIC_API_KEY: "test" });
     const refused = refusedWith(() => r.start(request({ painter: "claude-haiku-5-5" })));
     expect(refused.message).toContain("予算の上限");
     expect(r.state()).toBeUndefined();
-    expect(listRuns(dir)).toEqual([]);
+    expect(await listRuns(dir)).toEqual([]);
   });
 
   it("asks through the page, refuses stale answers and a second start, and paints to the end", async () => {
@@ -142,7 +141,7 @@ describe("a run started from the pages", () => {
     expect(a.ended?.status).toBe("done");
     const session = JSON.parse(readFileSync(join(dir, a.run, "session.json"), "utf8"));
     expect(session.planReviews).toEqual([{ round: 1, verdict: "approve" }]);
-    expect(listRuns(dir)[0]).toMatchObject({ name: a.run });
+    expect((await listRuns(dir))[0]).toMatchObject({ name: a.run });
   }, 90_000);
 
   it("stops at the next break when asked", async () => {
@@ -171,6 +170,6 @@ describe("a run started from the pages", () => {
     expect(a.ended?.status).toBe("interrupted");
     // The workflow is told not to wait for more.
     expect(existsSync(join(dir, a.run, "mailbox", "closed"))).toBe(true);
-    expect(listRuns(dir)[0]?.state).toBe("interrupted");
+    expect((await listRuns(dir))[0]?.state).toBe("interrupted");
   }, 90_000);
 });

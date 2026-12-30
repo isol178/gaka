@@ -1,5 +1,7 @@
 // The local web server behind gaka watch (roadmap item 2) and the pages to come for gaka serve
 // (docs/plans/web-ui.md). It listens on 127.0.0.1 only and answers only to this computer's names.
+
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,9 +16,9 @@ import type { Progress } from "../progress.ts";
 import { isRunning } from "../rewind.ts";
 import { exportInfo, runExport } from "./export-route.ts";
 import { FeedbackRefused, feedbackSummary, postFeedback, runFeedback } from "./feedback-route.ts";
-import { Images, imageSize, type KeptImage } from "./images.ts";
+import { imageSize, type KeptFile, KeptFiles } from "./kept-files.ts";
 import { PaintRefused, PaintRuns, paintSetupInfo } from "./paint-runs.ts";
-import { findRun, isAbandoned, listRuns, RUN_FILE, readRun, runTime } from "./runs.ts";
+import { findRun, isAbandoned, RUN_FILE, Runs, runTime } from "./runs.ts";
 
 /** The only address the server listens on, so nothing outside this computer can reach it (D1). */
 const HOST = "127.0.0.1";
@@ -125,6 +127,7 @@ const APP_HTML = `<!doctype html>
   .top { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.5rem;
     border-bottom: 1px solid var(--line); }
   .home { font-weight: 700; font-size: 1.1rem; text-decoration: none; }
+  .lost { margin: 0; padding: .5rem 1.5rem; background: #fff; border-bottom: 2px solid #8a3b14; color: #8a3b14; }
   .local, .meta, caption, figcaption { color: var(--muted); font-size: .9rem; }
   main { padding: 1rem 1.5rem 3rem; max-width: 1440px; }
   h1 { font-size: 1.3rem; margin: .25rem 0; }
@@ -306,7 +309,7 @@ export interface WatchOptions {
   port: number;
   /** Where the worked examples of briefs are (P4). Default config/examples. */
   examplesDir?: string;
-  /** Where small pictures and drawn examples are kept. Default .cache/gaka. */
+  /** Where small pictures, drawn examples and the parts of records are kept. Default .cache/gaka. */
   cacheDir?: string;
   /** Lets the pages start runs (P3). Only gaka serve does; gaka watch follows one. */
   paint?: boolean;
@@ -326,7 +329,8 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
   const paints = opts.paint
     ? new PaintRuns({ runsDir: opts.runsDir, ...(opts.env ? { env: opts.env } : {}) })
     : undefined;
-  const images = new Images(opts.cacheDir);
+  const kept = new KeptFiles(opts.cacheDir);
+  const runs = new Runs(opts.runsDir, kept);
   const examplesDir = opts.examplesDir ?? EXAMPLES_DIR;
   const readExamples = exampleReader(examplesDir);
   const handle = (req: IncomingMessage, res: ServerResponse) => {
@@ -344,7 +348,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     }
     const json = (status: number, value: unknown) =>
       send(status, "application/json; charset=utf-8", JSON.stringify(value));
-    // A picture with its tag. The browser keeps it and asks each time whether it is still the same,
+    // An answer with its tag. The browser keeps it and asks each time whether it is still the same,
     // so a run painted again in the same folder shows at once, and nothing else is sent twice.
     const tagged = (tag: string) => {
       const headers = { etag: `"${tag}"`, "cache-control": "private, no-cache" };
@@ -353,11 +357,25 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       res.end();
       return undefined;
     };
+    /** Answers with JSON that a page asks for again and again. */
+    const sendState = (body: string) => {
+      const headers = tagged(createHash("sha256").update(body).digest("hex"));
+      if (headers === undefined) return;
+      res.writeHead(200, { ...headers, "content-type": "application/json; charset=utf-8" });
+      res.end(body);
+    };
+    // What fails later than this function is caught by nothing else, and would end the server.
+    const later = (work: Promise<unknown>) => {
+      work.catch((err: unknown) => {
+        process.emitWarning(`gaka: request failed: ${String(err)}`);
+        if (res.headersSent) res.destroy();
+        else send(500, "text/plain", "internal error");
+      });
+    };
     const sendFile = (file: string) => {
       if (!existsSync(file)) return send(404, "text/plain", "not found");
       const ext = file.slice(file.lastIndexOf(".") + 1);
       const type = TYPES[ext] ?? "application/octet-stream";
-      if (ext !== "png") return send(200, type, readFileSync(file));
       const { mtimeMs, size } = statSync(file);
       const headers = tagged(`${mtimeMs}-${size}`);
       if (headers === undefined) return;
@@ -365,27 +383,23 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       res.writeHead(200, { ...headers, "content-type": type });
       res.end(data);
     };
-    const sendKept = (image: KeptImage, otherwise: (err: unknown) => void) => {
+    const sendKept = (image: KeptFile, otherwise: (err: unknown) => void) => {
       const headers = tagged(image.tag);
       if (headers === undefined) return;
       // A page that was left no longer waits for its pictures, so they need not be made.
       const gone = new AbortController();
       res.on("close", () => gone.abort());
-      image
-        .data(gone.signal)
-        .then((data) => {
-          res.writeHead(200, { ...headers, "content-type": image.type });
-          res.end(data);
-        })
-        .catch((err: unknown) => {
-          if (!gone.signal.aborted) otherwise(err);
-        })
-        .catch((err: unknown) => {
-          // Nothing above catches this one, and it would end the server.
-          process.emitWarning(`gaka: cannot send a picture: ${String(err)}`);
-          if (res.headersSent) res.destroy();
-          else send(500, "text/plain", "internal error");
-        });
+      later(
+        image
+          .data(gone.signal)
+          .then((data) => {
+            res.writeHead(200, { ...headers, "content-type": image.type });
+            res.end(data);
+          })
+          .catch((err: unknown) => {
+            if (!gone.signal.aborted) otherwise(err);
+          }),
+      );
     };
     const size = imageSize(new URL(req.url ?? "/", "http://localhost").searchParams);
     // A note for a running run. Only these pages may send one: a JSON body makes a browser ask
@@ -399,7 +413,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       );
     };
     // A body read as JSON, then handled; a failure is answered with its reason.
-    const withBody = (limit: number, handle: (body: unknown) => void) => {
+    const withBody = (limit: number, handle: (body: unknown) => unknown) => {
       readBody(req, limit)
         .then((text) => handle(JSON.parse(text) as unknown))
         .catch((err: unknown) => {
@@ -455,19 +469,22 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       const name = segment(feedback[1] ?? "");
       if (req.method === "POST") {
         if (!fromThesePages()) return send(403, "text/plain", "forbidden");
-        return withBody(4 * MAX_FEEDBACK_CHARS + 512, (body) =>
-          json(201, postFeedback(opts.runsDir, name, body)),
+        return withBody(4 * MAX_FEEDBACK_CHARS + 512, async (body) =>
+          json(201, await postFeedback(runs, name, body)),
         );
       }
       if (req.method === "GET") {
-        const f = runFeedback(opts.runsDir, name);
-        return f === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, f);
+        return later(
+          runFeedback(runs, name).then((f) =>
+            f === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, f),
+          ),
+        );
       }
     }
     // Runs started from the pages (P3): one at a time, each in a child process.
     if (paints !== undefined && path.startsWith("/api/paint")) {
       if (req.method === "GET" && path === "/api/paint") {
-        return json(200, { active: paints.state() ?? null });
+        return sendState(JSON.stringify({ active: paints.state() ?? null }));
       }
       if (req.method === "GET" && path === "/api/paint/setup") {
         return json(200, paintSetupInfo(opts.env ?? process.env));
@@ -497,8 +514,12 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     }
     if (path === "/app/") return send(200, "text/html; charset=utf-8", APP_HTML);
     if (path === "/app/main.js") return send(200, "text/javascript; charset=utf-8", appScript);
-    if (path === "/api/runs") return json(200, { runs: listRuns(opts.runsDir) });
-    if (path === "/api/feedback") return json(200, feedbackSummary(opts.runsDir));
+    if (path === "/api/runs") {
+      return later(runs.list().then((list) => sendState(JSON.stringify({ runs: list }))));
+    }
+    if (path === "/api/feedback") {
+      return later(feedbackSummary(runs).then((f) => sendState(JSON.stringify(f))));
+    }
     // Worked examples of briefs (P4). Choosing one fills in a brief; it never starts a run.
     if (path === "/api/examples") {
       const { examples, errors } = readExamples();
@@ -513,7 +534,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       const hash = readExamples().hashes.get(id);
       if (hash === undefined) return send(404, "text/plain", "not found");
       if (size === null) return send(400, "text/plain", "no such size");
-      return sendKept(images.example(join(examplesDir, `${id}.json`), hash, size), (err) => {
+      return sendKept(kept.example(join(examplesDir, `${id}.json`), hash, size), (err) => {
         process.emitWarning(`gaka: cannot draw the example ${id}: ${String(err)}`);
         send(500, "text/plain", "cannot draw this example");
       });
@@ -558,8 +579,14 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
       return;
     }
     if (path.startsWith("/api/runs/")) {
-      const run = readRun(opts.runsDir, segment(path.slice("/api/runs/".length)));
-      return run === undefined ? json(404, { error: "実行が見つかりません" }) : json(200, run);
+      const name = segment(path.slice("/api/runs/".length));
+      return later(
+        runs
+          .detail(name)
+          .then((detail) =>
+            detail === undefined ? json(404, { error: "実行が見つかりません" }) : sendState(detail),
+          ),
+      );
     }
     if (path.startsWith("/runs/")) {
       // /runs/<name>/<file>: a file of any run, for the history and a finished run's atelier.
@@ -573,7 +600,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
         return sendFile(target);
       if (size === null) return send(400, "text/plain", "no such size");
       // A picture that cannot be made small is still worth showing whole.
-      return sendKept(images.small(target, statSync(target), size), () => sendFile(target));
+      return sendKept(kept.small(target, statSync(target), size), () => sendFile(target));
     }
     const font = (Object.keys(FONTS) as (keyof typeof FONTS)[]).find(
       (f) => path === `/fonts/${FONTS[f].file}`,
@@ -608,7 +635,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     server,
     // A run started from the pages stops at its next break when the server ends.
     close: async () => {
-      images.close();
+      kept.close();
       await Promise.all([
         paints?.close(),
         new Promise<void>((resolve) => server.close(() => resolve())),
