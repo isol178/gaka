@@ -19,6 +19,7 @@ import { baseOf, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord, SessionRecord } from "../../session.ts";
 import type { CallRecord, Role, RunModels } from "../../usage.ts";
 import type { OnCanvas } from "../live-painter.ts";
+import type { ProfileChoice } from "../paint-runs.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -539,4 +540,24 @@ export function needsBudget(workflow: (id: string) => boolean, models: ChosenMod
   return [models.planner, models.painter, models.critic].some(
     (id) => id !== undefined && !workflow(id),
   );
+}
+
+// ---- The models to choose from ----
+
+/** What there is to know about a model before it is chosen, below the field. */
+export function profileNote(p: ProfileChoice): string {
+  const price =
+    p.pricing === null
+      ? "Claude Code の workflow"
+      : `入力 $${p.pricing.inputPerMTok}・出力 $${p.pricing.outputPerMTok}（100万トークンあたり）`;
+  return [price, ...(p.vision ? [] : ["画像を見られません"])].join("・");
+}
+
+/** The models that cannot be chosen, by what is missing for them. */
+export function missingLines(profiles: ProfileChoice[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const p of profiles) {
+    if (p.missing !== undefined) by.set(p.missing, [...(by.get(p.missing) ?? []), p.id]);
+  }
+  return [...by].map(([missing, ids]) => `${missing} が未設定: ${ids.join("、")}`);
 }

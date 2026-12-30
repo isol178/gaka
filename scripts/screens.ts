@@ -400,7 +400,16 @@ const SCREENS: Screen[] = [
     path: runPath(RUNNING),
     active: VERSION_QUESTION,
     ready: ".question",
-    prepare: (page) => page.getByRole("button", { name: "今すぐ止める…" }).click(),
+    prepare: async (page) => {
+      // Every version to choose from comes with its picture.
+      const shown = await page
+        .locator(".choices img")
+        .evaluateAll((all) =>
+          Promise.all(all.map((i) => (i as HTMLImageElement).decode().then(() => true))),
+        );
+      expect(shown.length === 2, `${shown.length} of 2 versions to choose from have a picture`);
+      await page.getByRole("button", { name: "止める…" }).click();
+    },
   },
   {
     name: "compare",
@@ -587,10 +596,14 @@ const focused = (page: Page) =>
 
 /** Presses Tab until what has the focus matches, as a person without a mouse would. */
 async function tabTo(page: Page, what: RegExp): Promise<boolean> {
+  const passed = new Set<string>();
   for (let i = 0; i < 80; i++) {
     await page.keyboard.press("Tab");
-    if (what.test(await focused(page))) return true;
+    const now = await focused(page);
+    if (what.test(now)) return true;
+    passed.add(now.slice(0, 30));
   }
+  console.log(`Tab looks for ${what} and only finds: ${[...passed].join(" | ")}`);
   return false;
 }
 
@@ -652,19 +665,24 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.getByRole("button", { name: "2件とも外す" }).click();
   await page.locator(".filters input").fill("の");
-  const last = page.locator(".wall .run a").last();
+  // Its picture: the other link of a run, 書き出す, leads down to the form for that.
+  const last = page.locator(".wall .run").last().locator("a").first();
   await last.scrollIntoViewIfNeeded();
-  const before = await page.evaluate(() => scrollY);
+  // Where it is in the window, not how far the page is scrolled: that is what a person sees.
+  const top = async () => (await last.boundingBox())?.y ?? Number.NaN;
+  // A click scrolls the middle of a tall picture into view first; hovering does so before it is read.
+  await last.hover();
+  const [before, down] = [await top(), await page.evaluate(() => scrollY)];
   await last.click();
   await page.locator(".atelier").waitFor();
   expect((await page.evaluate(() => scrollY)) === 0, "a new page does not begin at its top");
   await page.goBack();
   await page.locator(".wall .run").first().waitFor();
   await page.waitForTimeout(200);
-  const after = await page.evaluate(() => scrollY);
+  const after = await top();
   expect(
-    before > 0 && Math.abs(before - after) < 2,
-    `going back scrolls to ${after}, not ${before}`,
+    down > 0 && Math.abs(before - after) < 2,
+    `going back shows the run at ${after}px of the window, not at ${before}px`,
   );
   const kept = await page.locator(".filters input").inputValue();
   expect(kept === "の", `going back filters by "${kept}"`);
@@ -678,8 +696,9 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
     expect((await page.locator("form textarea").inputValue()) !== "", "the brief takes no keys");
     for (const label of ["Painter", "Critic"]) {
       const select = page.locator(".field", { hasText: new RegExp(`^${label}`) }).locator("select");
-      const id = await select.locator("option:not([disabled])").nth(1).getAttribute("value");
-      await select.selectOption(id ?? "");
+      const usable = select.locator("option:not([disabled])").nth(1);
+      // The property: an option whose text is its value may come without the attribute.
+      await select.selectOption(await usable.evaluate((o) => (o as HTMLOptionElement).value));
     }
     expect(await tabTo(page, /^BUTTON 描き始める/), "Tab does not reach the button that starts");
   }
@@ -724,6 +743,73 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
       }
     }
   }
+  await close();
+}
+
+/** What the first look at an atelier on a phone holds, and that its line of the state stays (P7). */
+async function checkPhone(browser: Browser, url: string): Promise<void> {
+  const screen = (name: string) => SCREENS.find((s) => s.name === name) as Screen;
+  const height = 844;
+  const box = async (page: Page, selector: string) => {
+    const b = await page.locator(selector).first().boundingBox();
+    if (b === null) throw new Error(`${selector} is not shown`);
+    return { top: Math.round(b.y), bottom: Math.round(b.y + b.height) };
+  };
+  for (const [name, picture] of [
+    ["atelier", ".enlarge img"],
+    ["atelier-running", ".with-marks canvas"],
+    ["atelier-version", ".with-marks canvas"],
+  ] as const) {
+    // As it opens, before anything is pressed.
+    const { prepare: _, ...asOpened } = screen(name);
+    const { page, close } = await open(browser, url, asOpened, 390, "light");
+    const [bar, shown] = [await box(page, ".bar"), await box(page, picture)];
+    expect(bar.bottom <= shown.top, `${name}: the state is not above the picture`);
+    expect(shown.bottom <= height, `${name}: the picture ends at ${shown.bottom} of ${height}px`);
+    if (asOpened.active !== undefined) {
+      const [figure, question] = [await box(page, "figure.picture"), await box(page, ".question")];
+      expect(question.top - figure.bottom < 60, `${name}: the question is not below the picture`);
+      expect(question.top < height, `${name}: the question begins at ${question.top}px`);
+      await page.getByRole("button", { name: "質問へ" }).click();
+      const [line, title] = [await box(page, ".bar"), await box(page, "#question-title")];
+      expect(
+        title.top >= line.bottom && title.top < height / 2,
+        `${name}: 質問へ leads to ${title.top}px`,
+      );
+    }
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(100);
+    const after = await box(page, ".bar");
+    expect(after.top === 0, `${name}: scrolled down, the state is at ${after.top}px`);
+    await close();
+  }
+}
+
+/** Coming to export leads to its form, and a number typed digit by digit is drawn once (P7). */
+async function checkExport(browser: Browser, url: string): Promise<void> {
+  const path = `${runPath(FINISHED)}/export`;
+  const screen: Screen = { name: "export", title: "", path, ready: ".preview img:not([hidden])" };
+  const { page, close } = await open(browser, url, screen, 390, "light");
+  const summary = page.locator(".export summary");
+  const now = await summary.evaluate((e) => ({
+    top: e.getBoundingClientRect().top,
+    focused: e === document.activeElement,
+  }));
+  expect(now.top >= 0 && now.top < 422, `書き出す leads to a page with its form at ${now.top}px`);
+  expect(now.focused, "書き出す does not give the focus to the form");
+  await page.getByLabel("指定方法").selectOption("width");
+  const drawn: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/preview?")) drawn.push(new URL(r.url()).searchParams.get("width") ?? "");
+  });
+  const before = await page.locator(".preview img:not([hidden])").getAttribute("src");
+  await page.getByLabel("幅", { exact: true }).pressSequentially("1200", { delay: 80 });
+  expect(
+    (await page.locator(".preview img:not([hidden])").getAttribute("src")) === before,
+    "the picture before goes away while a size is typed",
+  );
+  await page.locator('.preview img:not([hidden])[src*="width=1200"]').waitFor();
+  expect(drawn.join() === "1200", `typing 1200 draws the widths ${drawn.join(", ")}`);
   await close();
 }
 
@@ -928,6 +1014,13 @@ try {
   await checkKeyboard(browser, server.url).catch((err: unknown) =>
     problems.push(`keyboard: ${String(err).split("\n")[0]}`),
   );
+  for (const [name, check] of [
+    ["phone", checkPhone],
+    ["export", checkExport],
+  ] as const)
+    await check(browser, server.url).catch((err: unknown) =>
+      problems.push(`${name}: ${String(err).split("\n")[0]}`),
+    );
   const count = Number(values.runs);
   const time = count > 0 ? await timeHistory(browser, root, count) : "";
   const live = await followRun(browser, root).catch((err: unknown) => {
@@ -942,7 +1035,7 @@ try {
       `画面 ${SCREENS.length} 種類を、幅 ${WIDTHS.join("、")}px の明るい配色と暗い配色で撮影しました。`,
       ...[time, live].filter((line) => line !== ""),
       found.length === 0
-        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作に問題はありません。`
+        ? `横のはみ出し（幅 ${NARROWEST}px も含む）、見出しへのフォーカス、キーボードでの操作、スマホの幅での最初の画面、書き出しの縮小表示に問題はありません。`
         : `問題 ${found.length} 件:\n\n${found.map((p) => `- ${p}`).join("\n")}`,
     ].join("\n\n")}\n`,
   );

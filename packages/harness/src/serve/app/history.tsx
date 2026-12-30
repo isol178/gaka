@@ -161,12 +161,12 @@ function Tray(props: {
 }
 
 /** How a run stands. What the state is in words comes from the same labels everywhere. */
-export function StateBadge({ run }: { run: RunSummary }) {
+export function StateBadge({ run, short = false }: { run: RunSummary; short?: boolean }) {
   const bad = run.state === "error" || run.state === "interrupted";
   return (
     <Badge {...(run.running ? { tone: "busy" as const } : bad ? { tone: "bad" as const } : {})}>
       {stateLabel(run.state)}
-      {run.running ? "（実行中）" : ""}
+      {run.running && !short ? "（実行中）" : ""}
     </Badge>
   );
 }

@@ -11,7 +11,8 @@ import { Button, Field } from "./ui.tsx";
 const RATING_LABEL = { good: "良い", bad: "悪い" } as const;
 
 export function AgreementLine() {
-  const { value } = usePolled<FeedbackSummary>("/api/feedback", once);
+  // Kept, so that it does not push the pictures down after someone has come back to them.
+  const { value } = usePolled<FeedbackSummary>("/api/feedback", once, { keep: true });
   if (value === undefined) return null;
   return (
     <p class="meta">

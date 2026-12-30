@@ -10,7 +10,7 @@ import { canRewind, isRewound, versionName } from "../../rewind.ts";
 import type { IterationRecord } from "../../session.ts";
 import type { Role } from "../../usage.ts";
 import { versionLabel } from "../../version.ts";
-import { THUMB } from "../image-size.ts";
+import { CARD, THUMB } from "../image-size.ts";
 import type { RunDetail, RunSummary } from "../runs.ts";
 import { runHref } from "./address.ts";
 import { ExportPanel } from "./export.tsx";
@@ -33,10 +33,10 @@ import {
   usd,
   versionsOf,
 } from "./model.ts";
-import { PaintControl } from "./paint.tsx";
+import { PaintPanel, type PaintRun, StopControl, usePaintRun } from "./paint.tsx";
 import { Picture } from "./picture.tsx";
 import { BUSY_MS } from "./poll.ts";
-import { Button, Check, Failed, Field, Loading, Title } from "./ui.tsx";
+import { Badge, Button, Check, Failed, Field, Loading, ratioOf, Title } from "./ui.tsx";
 
 /**
  * The iteration files of a run that has no record of them yet. A file that cannot be read (it
@@ -109,8 +109,8 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
   const [shown, setShown] = useState<number | undefined>(undefined);
   // While a person compares two versions blind, nothing else on the page names or scores them.
   const [blind, setBlind] = useState(false);
-  // A run started from these pages that waits for the person's answer.
-  const [waiting, setWaiting] = useState(false);
+  const paint = usePaintRun(run);
+  const waiting = paint.question !== undefined;
   /** Numbers over the picture where the eye goes. */
   const [gaze, setGaze] = useState(false);
   /** Sent from this page; which iteration used one comes with the progress. */
@@ -150,100 +150,195 @@ export function Atelier({ run, exporting }: { run: string; exporting: boolean })
     versions,
     progress,
   );
-  const maxIterations = progress?.maxIterations;
+  // Version 0 of a branched run is the earlier run's; this run has no file for it.
+  const pictureOf = (index: number) =>
+    index > 0
+      ? smallUrl(run, `${iterFile(index)}.png`, CARD)
+      : lineage.parent !== null && s.parent !== null && s.parent.iteration > 0
+        ? smallUrl(lineage.parent, `${iterFile(s.parent.iteration)}.png`, CARD)
+        : undefined;
+  const ratio = ratioOf(versions[0]?.painting.canvas ?? s.imageSize);
   return (
-    <section class="atelier" aria-labelledby="atelier-title">
-      <div class="status">
-        <Title id="atelier-title">{s.brief ?? "お題の記録なし"}</Title>
-        <p aria-live="polite">
-          <StateBadge run={s} /> 反復 {s.iterations ?? "記録なし"}
-          {maxIterations !== undefined ? `/${maxIterations}` : ""}・費用の目安 {usd(s.spentUsd)}
-          {s.budgetUsd !== null ? ` / 予算 $${s.budgetUsd}` : ""}
+    <section aria-labelledby="atelier-title">
+      <Brief text={s.brief ?? "お題の記録なし"} />
+      {lineage.parent !== null && (
+        <p class="meta">
+          分岐元: <a href={runHref(lineage.parent)}>{lineage.parent}</a>
         </p>
-        {progress?.error !== undefined && !s.running && <p class="warn">{progress.error}</p>}
-        {detail.record?.gaka !== undefined && !s.running && (
-          <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
-        )}
-        {lineage.parent !== null && (
-          <p class="meta">
-            分岐元: <a href={runHref(lineage.parent)}>{lineage.parent}</a>
-          </p>
-        )}
-      </div>
-      <PaintControl run={run} onWaiting={setWaiting} />
+      )}
+      <StatusBar run={s} paint={paint} maxIterations={progress?.maxIterations} />
+      {progress?.error !== undefined && !s.running && <p class="warn">{progress.error}</p>}
       {blind && <p class="meta">比べ終わるまで、絵と版の一覧、講評、点数は隠しています。</p>}
-      <figure class="picture" hidden={blind}>
-        {live !== undefined ? (
-          <Live
-            run={run}
-            progress={live}
-            marks={(i) => (gaze ? compositionOf(i, versions, live)?.path : undefined)}
-          />
-        ) : image !== null ? (
-          <Picture
-            key={image}
-            src={fileUrl(run, image)}
-            alt={shown !== undefined ? `反復 ${shown} の絵` : "完成とした絵"}
-            painting={() => paintingOf(run, image.replace(/\.png$/, ".json"))}
-            marks={gaze ? reads?.path : undefined}
-          />
-        ) : (
-          <p>まだ絵がありません</p>
-        )}
-        <figcaption>
-          {live !== undefined
-            ? "いま描いている絵"
-            : shown !== undefined
-              ? `反復 ${shown}`
-              : `完成とした絵${version === undefined ? "" : `（反復 ${version}）`}`}
-        </figcaption>
-        {s.running && shown !== undefined && (
-          <Button onClick={() => setShown(undefined)}>いま描いている絵を見る</Button>
-        )}
-        {reads !== undefined && (
-          <Gaze
-            reads={reads}
-            iteration={live?.composition?.iteration ?? version}
-            on={gaze}
-            onToggle={setGaze}
-          />
-        )}
-      </figure>
-      <div class="roles" hidden={blind}>
-        <RoleDiagram working={working} hasPlanner={hasPlanner} selected={role} onSelect={setRole} />
-        <UsageTable usage={usage.filter((u) => role === undefined || u.role === role)} />
-        <Messages messages={messages.filter((m) => role === undefined || m.role === role)} />
+      <div class={blind ? "atelier blind-now" : "atelier"}>
+        <figure class="picture" hidden={blind} style={{ "--ratio": ratio }}>
+          {live !== undefined ? (
+            <Live
+              run={run}
+              progress={live}
+              marks={(i) => (gaze ? compositionOf(i, versions, live)?.path : undefined)}
+            />
+          ) : image !== null ? (
+            <Picture
+              key={image}
+              src={fileUrl(run, image)}
+              alt={shown !== undefined ? `反復 ${shown} の絵` : "完成とした絵"}
+              // Its place is kept free, so that nothing below it moves once it is there.
+              {...(s.imageSize !== null ? { size: s.imageSize } : {})}
+              painting={() => paintingOf(run, image.replace(/\.png$/, ".json"))}
+              marks={gaze ? reads?.path : undefined}
+            />
+          ) : (
+            <p>まだ絵がありません</p>
+          )}
+          <figcaption>
+            {live !== undefined
+              ? "いま描いている絵"
+              : shown !== undefined
+                ? `反復 ${shown}`
+                : `完成とした絵${version === undefined ? "" : `（反復 ${version}）`}`}
+          </figcaption>
+          {s.running && shown !== undefined && (
+            <Button onClick={() => setShown(undefined)}>いま描いている絵を見る</Button>
+          )}
+          {reads !== undefined && (
+            <Gaze
+              reads={reads}
+              iteration={live?.composition?.iteration ?? version}
+              on={gaze}
+              onToggle={setGaze}
+            />
+          )}
+        </figure>
+        {/* What a person does with the run, in the order it matters while it goes and after. */}
+        <div class="side">
+          <PaintPanel paint={paint} picture={pictureOf} />
+          {progress?.phase === "choosing_final" &&
+            s.running &&
+            paint.known &&
+            paint.mine === undefined && (
+              <p class="paint-control panel">
+                完成とする版は、実行を始めたターミナルで選んでください。
+              </p>
+            )}
+          {painting && (
+            <NoteForm
+              run={run}
+              notes={noteLines(progress?.notesUsed ?? [], sent)}
+              onSent={(note) => setSent((all) => [...all, note])}
+            />
+          )}
+          {!blind && (
+            <Versions
+              run={run}
+              versions={versions}
+              shown={shown}
+              onShow={setShown}
+              onSent={(note) => setSent((all) => [...all, note])}
+              rewind={
+                painting && progress !== null && canRewind(progress) ? progress.runId : undefined
+              }
+              branch={!s.running}
+            />
+          )}
+          {!s.running && versions.length > 0 && (
+            <FeedbackPanel run={run} versions={versions} onBlind={setBlind} />
+          )}
+          {!blind && versions.length > 0 && (
+            <ExportPanel
+              run={run}
+              version={shown ?? detail.record?.finalIteration ?? versions.at(-1)?.index ?? 1}
+              open={exporting}
+              // While the run goes, the page is for following it.
+              main={!s.running}
+            />
+          )}
+        </div>
+        <div class="roles" hidden={blind}>
+          <div class="about">
+            <RoleDiagram
+              working={working}
+              running={s.running}
+              hasPlanner={hasPlanner}
+              selected={role}
+              onSelect={setRole}
+            />
+            <UsageTable usage={usage.filter((u) => role === undefined || u.role === role)} />
+            {detail.record?.gaka !== undefined && !s.running && (
+              <p class="meta">Gaka {versionLabel(detail.record.gaka)}</p>
+            )}
+          </div>
+          <Messages messages={messages.filter((m) => role === undefined || m.role === role)} />
+        </div>
       </div>
-      {!blind && (
-        <Versions
-          run={run}
-          versions={versions}
-          shown={shown}
-          onShow={setShown}
-          onSent={(note) => setSent((all) => [...all, note])}
-          rewind={painting && progress !== null && canRewind(progress) ? progress.runId : undefined}
-          branch={!s.running}
-        />
-      )}
-      {painting && (
-        <NoteForm
-          run={run}
-          notes={noteLines(progress?.notesUsed ?? [], sent)}
-          onSent={(note) => setSent((all) => [...all, note])}
-        />
-      )}
-      {!s.running && versions.length > 0 && (
-        <FeedbackPanel run={run} versions={versions} onBlind={setBlind} />
-      )}
-      {!blind && versions.length > 0 && (
-        <ExportPanel
-          run={run}
-          version={shown ?? detail.record?.finalIteration ?? versions.at(-1)?.index ?? 1}
-          open={exporting}
-          main={!waiting}
-        />
-      )}
     </section>
+  );
+}
+
+/** The brief as the heading. A long one is folded to two lines, so that the picture is in view. */
+function Brief({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const measure = () => {
+      const h1 = box.current?.querySelector("h1");
+      // Once it is unfolded nothing is cut off, so it stays what it was found to be.
+      if (h1 && !open) setLong(h1.scrollHeight > h1.clientHeight + 1);
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, [text, open]);
+  return (
+    <div class={open ? "title" : "title folded"} ref={box}>
+      <Title id="atelier-title">{text}</Title>
+      {long && (
+        <button type="button" class="unfold" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "お題をたたむ" : "お題をすべて表示"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** How the run stands, in one line that stays at the top of the window, with the way to stop it. */
+function StatusBar(props: { run: RunSummary; paint: PaintRun; maxIterations: number | undefined }) {
+  const { run: s, paint, maxIterations } = props;
+  return (
+    <div class="bar">
+      <p aria-live="polite">
+        {paint.question !== undefined ? (
+          <Badge tone="busy">回答待ち</Badge>
+        ) : (
+          <StateBadge run={s} short />
+        )}
+        {s.iterations !== null && (
+          <span>
+            反復 {s.iterations}
+            {maxIterations !== undefined ? `/${maxIterations}` : ""}
+          </span>
+        )}
+        {s.spentUsd !== null && (
+          <span>
+            <span class="wide">費用の目安 </span>
+            {s.spentUsd < 0.01 ? usd(s.spentUsd) : `$${s.spentUsd.toFixed(2)}`}
+            {s.budgetUsd !== null && <span class="wide"> / 予算 ${s.budgetUsd}</span>}
+          </span>
+        )}
+      </p>
+      {paint.question !== undefined && (
+        <Button
+          onClick={() => {
+            const title = document.getElementById("question-title");
+            title?.scrollIntoView({ block: "start" });
+            title?.focus({ preventScroll: true });
+          }}
+        >
+          質問へ
+        </Button>
+      )}
+      <StopControl paint={paint} />
+    </div>
   );
 }
 
@@ -282,6 +377,7 @@ function Gaze(props: {
 
 function RoleDiagram(props: {
   working: Role | undefined;
+  running: boolean;
   hasPlanner: boolean;
   selected: Role | undefined;
   onSelect: (role: Role | undefined) => void;
@@ -297,7 +393,7 @@ function RoleDiagram(props: {
     >
       <strong>{ROLE_NAMES[role]}</strong>
       <span>{ROLE_WORK[role]}</span>
-      <span class="state">{props.working === role ? "作業中" : "待機"}</span>
+      {props.running && <span class="state">{props.working === role ? "作業中" : "待機"}</span>}
     </button>
   );
   return (
