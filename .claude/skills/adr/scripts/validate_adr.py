@@ -1,26 +1,30 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
 """
 ADR ファイルのフォーマットと構造を検証する。
 
 使い方:
-    python scripts/validate_adr.py docs/decisions/0001-use-iam-db-auth.md
-    python scripts/validate_adr.py docs/decisions/        # ディレクトリ内の全 ADR を検証
-    python scripts/validate_adr.py --strict <path>         # warning も error として扱う
+    uv run scripts/validate_adr.py docs/decisions/20260115-use-iam-db-auth.md
+    uv run scripts/validate_adr.py docs/decisions/        # ディレクトリ内の全 ADR を検証
+    uv run scripts/validate_adr.py --strict <path>         # warning も error として扱う
 
 終了コード:
-    0: 全件 pass
-    1: 1件以上 error
+    0: すべて合格
+    1: 1件以上の error があった
     2: --strict 指定時に warning があった
 
 検証項目:
     [Front Matter]
-    - YAML front matter の存在と構文妥当性
+    - YAML front matter の存在と構文の妥当性
     - 必須キー: status, date, decision-makers
     - status の値が許容セットに含まれる
     - date が ISO 8601 (YYYY-MM-DD) 形式
 
     [構造]
-    - "# NNNN. <タイトル>" 形式の H1 タイトル行
+    - 本文の先頭に "# <タイトル>" 形式の H1 タイトル行(旧形式 NNNN-<slug>.md では "# NNNN. <タイトル>")
     - 必須セクション: Context and Problem Statement / Decision Drivers /
                     Considered Options / Decision Outcome / Consequences
 
@@ -29,7 +33,7 @@ ADR ファイルのフォーマットと構造を検証する。
     - Consequences に "Bad, because" が最低1項目
     - Context and Problem Statement が空でない
 
-    [警告のみ(--strict で error 化)]
+    [警告のみ(--strict 指定時は error として扱う)]
     - Confirmation セクションが存在しない
     - 起票シグナルコメント(<!-- 起票シグナル: ... -->)が存在しない
     - More Information に Confidence の記載がない
@@ -44,14 +48,17 @@ try:
     import yaml
 except ImportError:
     print(
-        "Error: PyYAML が必要です。`pip install pyyaml` でインストールしてください。",
+        "Error: PyYAML が必要です。`uv run` で実行するか、`pip install pyyaml` でインストールしてください。",
         file=sys.stderr,
     )
     sys.exit(1)
 
 
 VALID_STATUSES = {"proposed", "accepted", "rejected", "deprecated"}
-SUPERSEDED_PATTERN = re.compile(r"^superseded by \d{4}$")
+# ADR の ID は YYYYMMDD-<slug>。連番を使っていた旧形式(NNNN または NNNN-<slug>)も受け付ける
+SUPERSEDED_PATTERN = re.compile(r"^superseded by (\d{8}-\S+|\d{4}(-\S+)?)$")
+ADR_FILENAME_PATTERN = re.compile(r"^(\d{8}|\d{4})-")
+LEGACY_FILENAME_PATTERN = re.compile(r"^\d{4}-")
 
 REQUIRED_SECTIONS = [
     "Context and Problem Statement",
@@ -125,7 +132,7 @@ def validate_front_matter(fm: dict) -> list[Issue]:
                 Issue(
                     "error",
                     f"status の値が不正: {status!r} "
-                    f"(許容値: {sorted(VALID_STATUSES)} または 'superseded by NNNN')",
+                    f"(許容値: {sorted(VALID_STATUSES)} または 'superseded by <ADR の ID>')",
                 )
             )
 
@@ -135,7 +142,9 @@ def validate_front_matter(fm: dict) -> list[Issue]:
         # YAML が自動で date 型に変換することがあるので両方許容
         date_str = date_val.isoformat() if hasattr(date_val, "isoformat") else str(date_val)
         if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_str):
-            issues.append(Issue("error", f"date は YYYY-MM-DD 形式である必要がある: {date_val!r}"))
+            issues.append(
+                Issue("error", f"date は YYYY-MM-DD 形式である必要がある: {date_val!r}")
+            )
 
     # decision-makers が空でない
     if "decision-makers" in fm:
@@ -146,21 +155,27 @@ def validate_front_matter(fm: dict) -> list[Issue]:
     return issues
 
 
-def validate_structure(body: str) -> list[Issue]:
+def validate_structure(body: str, *, legacy: bool) -> list[Issue]:
     issues: list[Issue] = []
 
     # H1 タイトル行
-    title_match = re.search(r"^# (\d{4})\. (.+)$", body, re.MULTILINE)
+    # 新形式は番号がなく、コードブロック内の "# コメント" と区別できないため、本文の先頭にあるものだけを認める
+    title_pattern = r"^# \d{4}\. (.+)$" if legacy else r"\A\s*^# (.+)$"
+    title_format = "# NNNN. <タイトル>" if legacy else "# <タイトル>"
+    title_place = "" if legacy else "本文の先頭に"
+    title_match = re.search(title_pattern, body, re.MULTILINE)
     if not title_match:
-        issues.append(Issue("error", "H1 タイトル行 '# NNNN. <タイトル>' が見つからない"))
+        issues.append(
+            Issue("error", f"H1 タイトル行 '{title_format}' が{title_place}見つからない")
+        )
     else:
-        title_text = title_match.group(2).strip()
+        title_text = title_match.group(1).strip()
         if not title_text or title_text.startswith("{"):
             issues.append(
                 Issue("error", f"タイトルが未記入またはプレースホルダーのまま: {title_text!r}")
             )
 
-    # 起票シグナルコメント（警告レベル）
+    # 起票シグナルコメント(警告レベル)
     if not re.search(r"<!--\s*起票シグナル:", body):
         issues.append(
             Issue("warning", "起票シグナルコメント '<!-- 起票シグナル: ... -->' が見つからない")
@@ -173,11 +188,13 @@ def validate_structure(body: str) -> list[Issue]:
         if not re.search(pattern, body, re.MULTILINE):
             issues.append(Issue("error", f"必須セクション '{section}' が見つからない"))
 
-    # 推奨セクション（警告レベル）
+    # 推奨セクション(警告レベル)
     for section in OPTIONAL_BUT_RECOMMENDED:
         pattern = rf"^#{{2,3}}\s+{re.escape(section)}\s*$"
         if not re.search(pattern, body, re.MULTILINE):
-            issues.append(Issue("warning", f"推奨セクション '{section}' が見つからない"))
+            issues.append(
+                Issue("warning", f"推奨セクション '{section}' が見つからない")
+            )
 
     return issues
 
@@ -226,7 +243,7 @@ def validate_quality_gates(body: str) -> list[Issue]:
 
     # Context and Problem Statement が実質的に空でない
     context = extract_section(body, "Context and Problem Statement")
-    # コメントとプレースホルダーを除いた実質コンテンツ
+    # コメントとプレースホルダーを除いた内容
     context_stripped = re.sub(r"<!--.*?-->", "", context, flags=re.DOTALL).strip()
     context_stripped = re.sub(r"\{[A-Z_0-9]+\}", "", context_stripped).strip()
     if not context_stripped:
@@ -245,11 +262,11 @@ def validate_quality_gates(body: str) -> list[Issue]:
 
     # Consequences に Bad, because が最低1項目
     consequences = extract_section(body, "Consequences")
-    bad_items = re.findall(r"^- Bad, because\s+(.+)$", consequences, re.MULTILINE | re.IGNORECASE)
+    bad_items = re.findall(
+        r"^- Bad, because\s+(.+)$", consequences, re.MULTILINE | re.IGNORECASE
+    )
     bad_real = [
-        item
-        for item in bad_items
-        if not (item.strip().startswith("{") and item.strip().endswith("}"))
+        item for item in bad_items if not (item.strip().startswith("{") and item.strip().endswith("}"))
     ]
     if len(bad_real) < 1:
         issues.append(
@@ -268,13 +285,17 @@ def validate_quality_gates(body: str) -> list[Issue]:
 
     # Decision Outcome にプレースホルダーが残っていない
     outcome = extract_section(body, "Decision Outcome")
-    if re.search(r"\{[A-Z_0-9]+\}", outcome):
-        issues.append(Issue("error", "Decision Outcome にプレースホルダーが残っている"))
+    if re.search(r'\{[A-Z_0-9]+\}', outcome):
+        issues.append(
+            Issue("error", "Decision Outcome にプレースホルダーが残っている")
+        )
 
     # More Information に Confidence の記載(警告)
     more_info = extract_section(body, "More Information")
     if more_info and not re.search(r"\*\*Confidence\*\*\s*:", more_info):
-        issues.append(Issue("warning", "More Information に Confidence の記載がない"))
+        issues.append(
+            Issue("warning", "More Information に Confidence の記載がない")
+        )
 
     return issues
 
@@ -294,21 +315,21 @@ def validate_file(path: Path) -> list[Issue]:
     if fm is not None:
         issues.extend(validate_front_matter(fm))
 
-    issues.extend(validate_structure(body))
+    legacy = LEGACY_FILENAME_PATTERN.match(path.name) is not None
+    issues.extend(validate_structure(body, legacy=legacy))
     issues.extend(validate_quality_gates(body))
 
     return issues
 
 
 def collect_targets(target: Path) -> list[Path]:
-    """対象パス(ファイル or ディレクトリ)から検証対象ファイルを収集する。"""
+    """対象パス(ファイルまたはディレクトリ)から検証対象ファイルを収集する。"""
     if target.is_file():
         return [target]
     if target.is_dir():
         files = sorted(target.glob("*.md"))
-        # README.md などを除外したい場合のため、NNNN- で始まるものに限定
-        adr_pattern = re.compile(r"^\d{4}-")
-        return [f for f in files if adr_pattern.match(f.name)]
+        # README.md などを除外するため、ADR のファイル名に一致するものに限定
+        return [f for f in files if ADR_FILENAME_PATTERN.match(f.name)]
     return []
 
 
@@ -353,7 +374,10 @@ def main() -> int:
         total_warnings += len(warnings)
 
     print()
-    print(f"検証完了: {len(files)} ファイル / errors: {total_errors} / warnings: {total_warnings}")
+    print(
+        f"検証完了: {len(files)} ファイル / "
+        f"errors: {total_errors} / warnings: {total_warnings}"
+    )
 
     if total_errors > 0:
         return 1

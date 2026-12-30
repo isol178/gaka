@@ -6,7 +6,7 @@ consulted: []
 informed: []
 ---
 
-# {NUMBER}. {TITLE}
+# {TITLE}
 
 <!-- 起票シグナル: {SIGNALS} -->
 
@@ -14,7 +14,7 @@ informed: []
 
 <!--
 なぜこの判断が必要になったか。背景・制約・前提条件を 2〜3文で簡潔に。
-inverted pyramid 文体で最重要事項を冒頭に。
+inverted pyramid(最も重要なことから順に書く)に従い、最重要事項を冒頭に書く。
 制約の出所(URL/Issue/実験ログ)を必ず引用元として明記する。
 
 形式の参考(Y-statement の context + concern):
@@ -23,7 +23,7 @@ inverted pyramid 文体で最重要事項を冒頭に。
 
 ## Decision Drivers
 
-<!-- 判断を左右した要因(forces)。性能要件、コスト制約、運用要件、セキュリティ要件など。 -->
+<!-- 判断の決め手になった要因(forces)。性能要件、コスト制約、運用要件、セキュリティ要件など。 -->
 
 - {DRIVER_1}
 - {DRIVER_2}
@@ -33,7 +33,7 @@ inverted pyramid 文体で最重要事項を冒頭に。
 
 <!--
 最低2案を推奨。S4(トレードオフ案)該当時は必須。
-選択肢が1つしかなかった場合はそもそも ADR 不要の可能性が高い。
+選択肢が1つしかなかった場合は、そもそも ADR 不要の可能性が高い。
 -->
 
 - {OPTION_1}
@@ -53,7 +53,7 @@ Chosen option: "{CHOSEN_OPTION}", because {RATIONALE}.
 
 ### Consequences
 
-<!-- ネガティブ(Bad)が最低1項目必須。書けない場合は判定軸をもう一度確かめる。 -->
+<!-- ネガティブな影響(Bad)が最低1項目必須。書けない場合は、ADR が必要かを判定軸で判断し直す。 -->
 
 - Good, because {POSITIVE_1}
 - Good, because {POSITIVE_2}
@@ -63,10 +63,10 @@ Chosen option: "{CHOSEN_OPTION}", because {RATIONALE}.
 ### Confirmation
 
 <!--
-この決定がコードベースで遵守されているかをどう検証するか。
+この決定がコードベースで守られているかを検証する方法。
 - 例: コードレビュー時に確認する具体的な観点
 - 例: ArchUnit / カスタム lint ルール / CI チェック
-- 例: 統合テストで担保
+- 例: 統合テストによる確認
 - 例: 定期レビュー時に再評価する条件
 
 書けない場合はその理由を明記する。
