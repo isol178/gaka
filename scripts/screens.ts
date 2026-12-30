@@ -742,7 +742,7 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
     );
   // Its picture, enlarged and moved with keys, and closed again.
   if (await press(/^BUTTON 拡大する$/)) {
-    await page.locator(".stage img").evaluate((img) => (img as HTMLImageElement).decode());
+    await page.locator(".enlarged button:enabled", { hasText: /^拡大$/ }).waitFor();
     await page.keyboard.press("+");
     await page.keyboard.press("ArrowRight");
     expect((await enlargedBy(page)) === "150%", "+ does not enlarge the picture");
