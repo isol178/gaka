@@ -630,7 +630,7 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   }
   // From the examples to one of them, and its replay from the first op to the last.
   await page.locator(".home").focus();
-  if (await press(/^A お題の作例/)) {
+  if (await press(/^A 作例$/)) {
     await heading("お題の作例");
     if (await press(/^A 嵐/)) {
       await page.locator(".example .enlarge").waitFor();
