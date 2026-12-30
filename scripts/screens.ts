@@ -668,9 +668,14 @@ async function checkKeyboard(browser: Browser, url: string): Promise<void> {
   // Its picture: the other link of a run, 書き出す, leads down to the form for that.
   const last = page.locator(".wall .run").last().locator("a").first();
   await last.scrollIntoViewIfNeeded();
-  const before = await page.evaluate(() => scrollY);
+  // Read as the click comes: a click scrolls the middle of a tall picture into view first.
+  await page.evaluate(() => {
+    const note = () => document.body.setAttribute("data-left-at", String(scrollY));
+    addEventListener("click", note, { capture: true, once: true });
+  });
   await last.click();
   await page.locator(".atelier").waitFor();
+  const before = Number(await page.locator("body").getAttribute("data-left-at"));
   expect((await page.evaluate(() => scrollY)) === 0, "a new page does not begin at its top");
   await page.goBack();
   await page.locator(".wall .run").first().waitFor();
