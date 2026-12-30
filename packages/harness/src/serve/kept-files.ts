@@ -1,30 +1,32 @@
-// Pictures for the local pages, made once and kept (docs/plans/web-ui-refresh.md, P1): small ones of
-// a run's PNGs, and the worked examples, which are only in the repository as DSL. They are drawn in
-// child processes, so the pages keep answering, and kept in .cache/gaka, which can be deleted at any
-// time. Not in runs/: a run's folder is its record, and newestRun would take another folder for a run.
+// Files for the local pages, made once and kept (docs/plans/web-ui-refresh.md, P1 and P2): small
+// pictures of a run's PNGs, the worked examples, which are only in the repository as DSL, and what the
+// pages need of a run's record. They are made in child processes, so the pages keep answering, and kept
+// in .cache/gaka, which can be deleted at any time. Not in runs/: a run's folder is its record, and
+// newestRun would take another folder for a run.
 import { type ChildProcess, fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, type Stats } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT } from "../paths.ts";
-import type { ImageDone, ImageJob } from "./image-job.ts";
 import { IMAGE_SIZES, type ImageSize } from "./image-size.ts";
+import type { KeptDone, KeptJob } from "./kept-job.ts";
 
 export const CACHE_DIR = join(REPO_ROOT, ".cache/gaka");
 
-const CHILD = fileURLToPath(new URL("./image-child.ts", import.meta.url));
+const CHILD = fileURLToPath(new URL("./kept-child.ts", import.meta.url));
+const RUN_HEAD = fileURLToPath(new URL("./run-head.ts", import.meta.url));
 const RENDERER_DIR = join(REPO_ROOT, "packages/renderer");
 
-/** Pictures made at once. The others wait their turn. */
+/** Files made at once. The others wait their turn. */
 const CHILDREN = 3;
 /**
  * How many of those may be worked examples. Each takes seconds, and the history asks for its small
  * pictures meanwhile, so one child always stays free for these.
  */
 const EXAMPLES = 2;
-/** How long a child waits for another picture before it ends and gives its memory back. */
+/** How long a child waits for another job before it ends and gives its memory back. */
 const IDLE_MS = 30_000;
 
 /** Reads the size of a picture a page asks for: undefined for the whole one, null for any other. */
@@ -53,43 +55,43 @@ export function rendererHash(rendererDir = RENDERER_DIR): string {
 }
 
 /**
- * A picture that can be sent: its tag is known at once, its bytes only once it has been made. When
+ * A file that can be sent: its tag is known at once, its bytes only once it has been made. When
  * everyone who asked for it has gone before its turn came, it is not made.
  */
-export interface KeptImage {
-  /** Names the content, for ETag: the same tag is the same picture. */
+export interface KeptFile {
+  /** Names the content, for ETag: the same tag is the same file. */
   tag: string;
   type: string;
   data: (gone?: AbortSignal) => Promise<Buffer>;
 }
 
 /** A job before it is given to a child. */
-type Work = ImageJob extends infer J ? (J extends ImageJob ? Omit<J, "id" | "out"> : never) : never;
+type Work = KeptJob extends infer J ? (J extends KeptJob ? Omit<J, "id" | "out"> : never) : never;
 
 interface Child {
   process: ChildProcess;
   /** The renderer it has loaded. A child cannot take up code that changed since. */
   renderer: string;
   /** What it is making, if anything. */
-  job?: ImageJob | undefined;
+  job?: KeptJob | undefined;
   idle?: ReturnType<typeof setTimeout>;
 }
 
-/** A picture being made or waiting for its turn, and how many requests still want it. */
+/** A file being made or waiting for its turn, and how many requests still want it. */
 interface Making {
-  job: ImageJob;
+  job: KeptJob;
   done: Promise<void>;
   wanted: number;
 }
 
 interface Waiting {
   renderer: string;
-  job: ImageJob;
+  job: KeptJob;
   run: (child: Child) => void;
   stop: (err: Error) => void;
 }
 
-export class Images {
+export class KeptFiles {
   private readonly dir: string;
   private readonly children = new Set<Child>();
   private readonly waiting: Waiting[] = [];
@@ -97,34 +99,47 @@ export class Images {
   private readonly making = new Map<string, Making>();
   private nextId = 1;
   private closed = false;
+  /** Names the code that reads a record. */
+  private reader: string | undefined;
 
   constructor(cacheDir = CACHE_DIR) {
-    this.dir = join(cacheDir, "images");
+    this.dir = cacheDir;
   }
 
   /** A small WebP of a run's PNG. A file written again has another time or size, so another tag. */
-  small(png: string, stat: Stats, size: ImageSize): KeptImage {
+  small(png: string, stat: Stats, size: ImageSize): KeptFile {
     const tag = sha256("small", png, String(stat.mtimeMs), String(stat.size), String(size));
     return this.kept(tag, "webp", "", { kind: "shrink", png, size });
   }
 
   /** A worked example, drawn from its file: a WebP of the size asked for, or else the whole PNG. */
-  example(file: string, hash: string, size: ImageSize | undefined): KeptImage {
+  example(file: string, hash: string, size: ImageSize | undefined): KeptFile {
     const renderer = rendererHash();
     const tag = sha256("example", hash, renderer, String(size));
     const work: Work = { kind: "example", file, hash, ...(size !== undefined ? { size } : {}) };
     return this.kept(tag, size === undefined ? "png" : "webp", renderer, work);
   }
 
-  /** Ends the children. A picture still being made is given up. */
+  /**
+   * A run's session.json as the history needs it ("head") or as a page gets the whole of it
+   * ("record"). A record written again has another time or size, so another tag.
+   */
+  session(kind: "head" | "record", file: string, stat: Stats): KeptFile {
+    // Changed code would give other parts of the same file.
+    this.reader ??= sha256(readFileSync(RUN_HEAD));
+    const tag = sha256(kind, this.reader, file, String(stat.mtimeMs), String(stat.size));
+    return this.kept(tag, "json", "", { kind, file });
+  }
+
+  /** Ends the children. A file still being made is given up. */
   close(): void {
     this.closed = true;
     for (const c of this.children) this.drop(c);
     for (const w of this.waiting.splice(0)) w.stop(new Error("the server is closing"));
   }
 
-  private kept(tag: string, ext: "png" | "webp", renderer: string, work: Work): KeptImage {
-    const out = join(this.dir, `${tag}.${ext}`);
+  private kept(tag: string, ext: "png" | "webp" | "json", renderer: string, work: Work): KeptFile {
+    const out = join(this.dir, ext === "json" ? "runs" : "images", `${tag}.${ext}`);
     const data = async (gone?: AbortSignal) => {
       if (!existsSync(out)) {
         const making =
@@ -143,10 +158,10 @@ export class Images {
       }
       return readFile(out);
     };
-    return { tag, type: `image/${ext}`, data };
+    return { tag, type: ext === "json" ? "application/json" : `image/${ext}`, data };
   }
 
-  private begin(tag: string, renderer: string, job: ImageJob): Making {
+  private begin(tag: string, renderer: string, job: KeptJob): Making {
     const making: Making = { job, wanted: 0, done: this.make(renderer, job) };
     this.making.set(tag, making);
     const over = () => {
@@ -156,17 +171,17 @@ export class Images {
     return making;
   }
 
-  /** Takes a picture nobody wants any more out of the waiting list. One already begun is finished. */
+  /** Takes a file nobody wants any more out of the waiting list. One already begun is finished. */
   private giveUp(tag: string, making: Making): void {
     if (this.making.get(tag) !== making) return;
     const at = this.waiting.findIndex((w) => w.job === making.job);
     if (at < 0) return;
     this.making.delete(tag);
-    this.waiting.splice(at, 1)[0]?.stop(new Error("nobody waits for this picture any more"));
+    this.waiting.splice(at, 1)[0]?.stop(new Error("nobody waits for this file any more"));
   }
 
-  private async make(renderer: string, job: ImageJob): Promise<void> {
-    mkdirSync(this.dir, { recursive: true });
+  private async make(renderer: string, job: KeptJob): Promise<void> {
+    mkdirSync(dirname(job.out), { recursive: true });
     const child = await this.free(renderer, job);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -176,7 +191,7 @@ export class Images {
           child.process.off("error", ended);
           then();
         };
-        const answered = (done: ImageDone) =>
+        const answered = (done: KeptDone) =>
           settle(() => (done.error === undefined ? resolve() : reject(new Error(done.error))));
         const ended = () => settle(() => reject(new Error("the process that draws ended")));
         child.process.on("message", answered);
@@ -191,14 +206,14 @@ export class Images {
   }
 
   /** Whether a job may begin now. */
-  private hasRoom(job: ImageJob): boolean {
+  private hasRoom(job: KeptJob): boolean {
     const busy = [...this.children].flatMap((c) => c.job ?? []);
     if (busy.length >= CHILDREN) return false;
-    return job.kind === "shrink" || busy.filter((j) => j.kind === "example").length < EXAMPLES;
+    return job.kind !== "example" || busy.filter((j) => j.kind === "example").length < EXAMPLES;
   }
 
   /** A child for a job that has this renderer loaded ("" for any), once there is room for it. */
-  private free(renderer: string, job: ImageJob): Promise<Child> {
+  private free(renderer: string, job: KeptJob): Promise<Child> {
     if (this.closed) return Promise.reject(new Error("the server is closing"));
     if (!this.hasRoom(job)) {
       return new Promise((run, stop) => this.waiting.push({ renderer, job, run, stop }));
@@ -226,7 +241,7 @@ export class Images {
     return child;
   }
 
-  private take(child: Child, job: ImageJob): Child {
+  private take(child: Child, job: KeptJob): Child {
     clearTimeout(child.idle);
     child.job = job;
     return child;
@@ -245,6 +260,7 @@ export class Images {
     // Small pictures first: they are quick, and a list of them is on a page someone looks at.
     const next =
       this.waiting.find((w) => w.job.kind === "shrink") ??
+      this.waiting.find((w) => w.job.kind !== "example") ??
       this.waiting.find((w) => this.hasRoom(w.job));
     if (next === undefined) return;
     this.waiting.splice(this.waiting.indexOf(next), 1);

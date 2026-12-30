@@ -158,4 +158,4 @@ v0.1.0 の上に P1〜P4 を載せたコミット `987a75f` で、3章と同じ�
 - 展開は `packages/harness/src/script/painting.ts` の `drawScripts`。`drawn` のある命令は実行しない。書き換えたレイヤーの `drawn` は、応答を読むときに捨てる
 - `evals/starts/reeds-script-iter-00.json` のコードは、実行すると必ず失敗する。変えないレイヤーを再実行していないことを確かめるためで、誤りではない
 - 小さいモデルでの動作は未確認
-- 記録の大きさが問題になったら、`drawn` の保存方法を見直す
+- `drawn` は、`session.json` と `iter-NN.json` で線1本を1行に書く（`packages/harness/src/json.ts`）。値は変わらない。画面に送る実行の詳細からは省く。それでも記録の大きさが問題になったら、`drawn` の保存方法を見直す

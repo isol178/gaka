@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  type Stats,
   statSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +17,8 @@ import { iterationImage } from "../recap.ts";
 import { isRunning } from "../rewind.ts";
 import type { ParentRef, SessionRecord } from "../session.ts";
 import { hasUnmetered, recordCostUsd } from "../usage.ts";
+import type { KeptFiles } from "./kept-files.ts";
+import type { RunHead } from "./run-head.ts";
 
 /** Files of a run directory a page may read. Anything else is refused. */
 export const RUN_FILE =
@@ -50,21 +53,11 @@ export interface RunSummary {
 
 export interface RunDetail {
   summary: RunSummary;
-  /** session.json, once the session has written it. */
+  /** session.json, once the session has written it, without the lines of its scripts (`drawn`). */
   record: SessionRecord | null;
   progress: Progress | null;
   /** The run's files the page may read, from RUN_FILE. */
   files: string[];
-}
-
-/** Reads a JSON file, or null when it is missing or broken (a run may still be writing it). */
-function readJson<T>(path: string): T | null {
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as T;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -93,14 +86,6 @@ export function runTime(dir: string): number {
 
 function updatedAt(dir: string): Date {
   return new Date(runTime(dir));
-}
-
-/** A session.json that has the parts the pages read; anything else counts as no record. */
-function asRecord(value: unknown): SessionRecord | null {
-  const r = value as Partial<SessionRecord> | null;
-  return r !== null && typeof r === "object" && Array.isArray(r.iterations) && r.usage !== undefined
-    ? (r as SessionRecord)
-    : null;
 }
 
 /** A progress.json that has the parts the pages read; anything else counts as no progress. */
@@ -158,7 +143,7 @@ function imageSizeOf(path: string): { width: number; height: number } | null {
 function summarize(
   name: string,
   dir: string,
-  record: SessionRecord | null,
+  record: RunHead | null,
   progress: Progress | null,
 ): RunSummary {
   // A run waiting for a person to pick the finished version has written session.json, but its
@@ -209,43 +194,142 @@ function summarize(
   };
 }
 
-/** Reads one run, or undefined when there is no run called `name`. */
-export function readRun(runsDir: string, name: string): RunDetail | undefined {
-  const dir = findRun(runsDir, name);
-  if (dir === undefined) return undefined;
-  const progress = asProgress(readJson(join(dir, "progress.json")));
-  // A session.json in a run that is painting is left over from an earlier run in the same folder:
-  // a session writes it only at its end, or just before asking which version is finished.
-  const record = isRunning(progress?.phase) ? null : asRecord(readJson(join(dir, "session.json")));
-  return {
-    summary: summarize(name, dir, record, progress),
-    record,
-    progress,
-    files: readdirSync(dir)
-      .filter((f) => RUN_FILE.test(f))
-      .sort(),
-  };
+/** What was read from a file, and what the file was like then. */
+interface Read<T> {
+  /** Changes whenever the file is written again. */
+  of: string;
+  value: T;
 }
 
 /**
- * Every run under runsDir that has a record of either kind, newest first. Only the summaries: the
- * history must stay quick with many runs, so the pictures are fetched one by one as needed.
+ * The runs under a folder, each file read again only once it was written again. A page asks every
+ * few seconds, and a record can take a second to read. The heads of the records are also kept on
+ * disk, for the next server.
  */
-export function listRuns(runsDir: string): RunSummary[] {
-  if (!existsSync(runsDir)) return [];
-  const summaries: RunSummary[] = [];
-  for (const entry of readdirSync(runsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(runsDir, entry.name);
-    if (!existsSync(join(dir, "session.json")) && !existsSync(join(dir, "progress.json"))) continue;
+export class Runs {
+  private readonly progress = new Map<string, Read<unknown>>();
+  private readonly heads = new Map<string, Read<RunHead | null>>();
+
+  constructor(
+    readonly dir: string,
+    private readonly kept: KeptFiles,
+  ) {}
+
+  /**
+   * Every run that has a record of either kind, newest first. Only the summaries: the history must
+   * stay quick with many runs, so the pictures are fetched one by one as needed.
+   */
+  async list(): Promise<RunSummary[]> {
+    const names = this.names();
+    for (const known of [this.progress, this.heads]) {
+      for (const name of known.keys()) if (!names.includes(name)) known.delete(name);
+    }
+    const summaries = await Promise.all(
+      names.map(async (name) => {
+        const dir = join(this.dir, name);
+        if (!["session.json", "progress.json"].some((f) => existsSync(join(dir, f)))) return [];
+        try {
+          return [summarize(name, dir, await this.head(name), this.progressOf(name))];
+        } catch {
+          // A run that is being written or removed right now is left out of this list, not the rest.
+          return [];
+        }
+      }),
+    );
+    return summaries
+      .flat()
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.name.localeCompare(a.name));
+  }
+
+  /** The folders that may be runs. */
+  names(): string[] {
+    if (!existsSync(this.dir)) return [];
+    return readdirSync(this.dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+  }
+
+  /** The summary of one run, or undefined when there is no run called `name`. */
+  async summary(name: string): Promise<RunSummary | undefined> {
+    const dir = findRun(this.dir, name);
+    if (dir === undefined) return undefined;
+    return summarize(name, dir, await this.head(name), this.progressOf(name));
+  }
+
+  /** A `RunDetail` as JSON, or undefined when there is no run called `name`. */
+  async detail(name: string): Promise<string | undefined> {
+    const summary = await this.summary(name);
+    if (summary === undefined) return undefined;
+    const dir = join(this.dir, name);
+    const file = this.recordFile(name);
+    const record =
+      file === undefined
+        ? undefined
+        : await this.kept
+            .session("record", file.path, file.stat)
+            .data()
+            .catch(() => undefined);
+    const rest: Omit<RunDetail, "record"> = {
+      summary,
+      progress: this.progressOf(name),
+      files: readdirSync(dir)
+        .filter((f) => RUN_FILE.test(f))
+        .sort(),
+    };
+    // The record is JSON already, and too long to read and write again for nothing.
+    return `{"record":${record?.toString("utf8") ?? "null"},${JSON.stringify(rest).slice(1)}`;
+  }
+
+  /** The runId of the run now in the folder, from its progress.json; undefined without one. */
+  runId(name: string): string | undefined {
+    const id = (this.readProgress(name) as { runId?: unknown } | null)?.runId;
+    return typeof id === "string" ? id : undefined;
+  }
+
+  /** What the history needs of a run's record; null when it has none, or none that can be read. */
+  async head(name: string): Promise<RunHead | null> {
+    const file = this.recordFile(name);
+    if (file === undefined) return null;
+    const made = this.kept.session("head", file.path, file.stat);
+    const known = this.heads.get(name);
+    if (known?.of === made.tag) return known.value;
     try {
-      const run = readRun(runsDir, entry.name);
-      if (run !== undefined) summaries.push(run.summary);
+      const value = JSON.parse((await made.data()).toString("utf8")) as RunHead | null;
+      this.heads.set(name, { of: made.tag, value });
+      return value;
     } catch {
-      // A run that is being written or removed right now is left out of this list, not the rest.
+      // Broken, or still being written: not kept, so the next request tries again.
+      return null;
     }
   }
-  return summaries.sort(
-    (a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.name.localeCompare(a.name),
-  );
+
+  private progressOf(name: string): Progress | null {
+    return asProgress(this.readProgress(name));
+  }
+
+  /** What progress.json holds, or null when it is missing or broken. */
+  private readProgress(name: string): unknown {
+    const path = join(this.dir, name, "progress.json");
+    try {
+      const { mtimeMs, size } = statSync(path);
+      const of = `${mtimeMs}-${size}`;
+      const known = this.progress.get(name);
+      if (known?.of === of) return known.value;
+      const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+      this.progress.set(name, { of, value });
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The session.json that belongs to the run now in the folder, if there is one. */
+  private recordFile(name: string): { path: string; stat: Stats } | undefined {
+    // One in a run that is painting is left over from an earlier run in the same folder: a session
+    // writes it only at its end, or just before asking which version is finished.
+    if (isRunning(this.progressOf(name)?.phase)) return undefined;
+    const path = join(this.dir, name, "session.json");
+    const stat = statSync(path, { throwIfNoEntry: false });
+    return stat === undefined ? undefined : { path, stat };
+  }
 }

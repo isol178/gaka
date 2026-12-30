@@ -17,13 +17,11 @@ import {
   findRun,
   isAbandoned,
   isOwnHost,
-  listRuns,
   newestRun,
   noteInbox,
   progressWriter,
   type RunDetail,
   type RunSummary,
-  readRun,
   runSession,
   runTime,
   ScriptedAdapter,
@@ -31,7 +29,7 @@ import {
   startWatchServer,
   type WatchServer,
 } from "../src/index.ts";
-import { CANVAS, cassette, profile } from "./helpers.ts";
+import { CANVAS, cassette, listRuns, profile, runDetail } from "./helpers.ts";
 
 const dirs: string[] = [];
 const servers: WatchServer[] = [];
@@ -114,7 +112,12 @@ describe("startWatchServer", () => {
     const runDir = tempDir();
     await paintInto(runDir);
     writeFileSync(join(runDir, "cassette.json"), "{}");
-    const watch = await startWatchServer({ runDir, runsDir: tempDir(), port: 0 });
+    const watch = await startWatchServer({
+      runDir,
+      runsDir: tempDir(),
+      port: 0,
+      cacheDir: tempDir(),
+    });
     servers.push(watch);
     const get = (path: string) => fetch(new URL(path, watch.url));
 
@@ -139,7 +142,7 @@ describe("startWatchServer", () => {
 
   it("follows the newest run when no run directory is given", async () => {
     const runs = tempDir();
-    const watch = await startWatchServer({ runsDir: runs, port: 0 });
+    const watch = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(watch);
     expect((await fetch(new URL("/run/progress.json", watch.url))).status).toBe(404);
     await paintInto(join(runs, "2026-12-13T00-00-00-000Z"));
@@ -161,7 +164,7 @@ function getWithHost(url: string, host: string): Promise<number> {
 
 describe("the server's own names", () => {
   it("answers only to 127.0.0.1 and localhost on its own port", async () => {
-    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0, cacheDir: tempDir() });
     servers.push(s);
     const port = new URL(s.url).port;
     expect(isOwnHost(`127.0.0.1:${port}`, Number(port))).toBe(true);
@@ -218,7 +221,7 @@ describe("the runs a page can open", () => {
 
   it("lists every run with a record, and leaves what a run did not keep as null", async () => {
     const runs = await runsDir();
-    const list = listRuns(runs);
+    const list = await listRuns(runs);
     expect(list.map((r) => r.name).sort()).toEqual([
       "2026-12-01T00-00-00-000Z",
       "2026-12-25T09-00-00-000Z",
@@ -256,7 +259,7 @@ describe("the runs a page can open", () => {
 
   it("serves a run's summary, record and files by folder name, and nothing else", async () => {
     const runs = await runsDir();
-    const s = await startWatchServer({ runsDir: runs, port: 0 });
+    const s = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(s);
     const get = (path: string) => fetch(new URL(path, s.url));
 
@@ -297,13 +300,13 @@ describe("the runs a page can open", () => {
       expect(findRun(runs, name), name).toBeUndefined();
     }
     expect(findRun(join(runs, "missing"), "x")).toBeUndefined();
-    expect(readRun(runs, "missing")).toBeUndefined();
+    await expect(runDetail(runs, "missing")).rejects.toThrow(/no run/);
   });
 });
 
 describe("the pages of gaka serve", () => {
   it("serves the history and atelier pages with a browser-only bundle", async () => {
-    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0, cacheDir: tempDir() });
     servers.push(s);
     const page = await fetch(new URL("/app/", s.url));
     expect(page.headers.get("content-type")).toContain("text/html");
@@ -336,7 +339,7 @@ describe("the pages of gaka serve", () => {
       mkdirSync(join(runs, name));
       writeFileSync(join(runs, name, "progress.json"), JSON.stringify(progress(phase)));
     }
-    const s = await startWatchServer({ runsDir: runs, port: 0 });
+    const s = await startWatchServer({ runsDir: runs, port: 0, cacheDir: tempDir() });
     servers.push(s);
     const post = (name: string, body: unknown, origin?: string) =>
       fetch(new URL(`/api/runs/${name}/notes`, s.url), {
@@ -384,9 +387,9 @@ describe("runs whose files are odd", () => {
     }
     return dir;
   }
-  const one = (dir: string, name: string) => readRun(dir, name)?.summary;
+  const one = async (dir: string, name: string) => (await runDetail(dir, name)).summary;
 
-  it("takes the spend of an old record from its limits when it kept no models", () => {
+  it("takes the spend of an old record from its limits when it kept no models", async () => {
     const dir = runs({
       "old/session.json": {
         brief: "Old",
@@ -396,15 +399,15 @@ describe("runs whose files are odd", () => {
         limits: { budgetUsd: 1, spentUsd: 0.404824 },
       },
     });
-    expect(one(dir, "old")).toMatchObject({ spentUsd: 0.404824, budgetUsd: 1, models: null });
+    expect(await one(dir, "old")).toMatchObject({ spentUsd: 0.404824, budgetUsd: 1, models: null });
   });
 
-  it("still counts a run as going while a person picks the finished version", () => {
+  it("still counts a run as going while a person picks the finished version", async () => {
     const dir = runs({
       "asking/session.json": { brief: "B", status: "max_iterations", iterations: [], usage },
       "asking/progress.json": progress("choosing_final", { scores: [6, 5] }),
     });
-    expect(one(dir, "asking")).toMatchObject({
+    expect(await one(dir, "asking")).toMatchObject({
       state: "choosing_final",
       running: true,
       finalScore: null,
@@ -412,7 +415,7 @@ describe("runs whose files are odd", () => {
     });
   });
 
-  it("has no image for a finished branch whose starting point was picked", () => {
+  it("has no image for a finished branch whose starting point was picked", async () => {
     const dir = runs({
       "branch/session.json": {
         brief: "B",
@@ -423,10 +426,10 @@ describe("runs whose files are odd", () => {
       },
     });
     writeFileSync(join(dir, "branch", "iter-01.png"), "png");
-    expect(one(dir, "branch")?.image).toBeNull();
+    expect((await one(dir, "branch")).image).toBeNull();
   });
 
-  it("ignores a session.json left in the folder by an earlier run while a new one paints", () => {
+  it("ignores a session.json left in the folder by an earlier run while a new one paints", async () => {
     const dir = runs({
       "again/session.json": {
         brief: "Earlier brief",
@@ -438,9 +441,9 @@ describe("runs whose files are odd", () => {
       },
       "again/progress.json": progress("painting", { budgetUsd: 2 }),
     });
-    const run = readRun(dir, "again");
-    expect(run?.record).toBeNull();
-    expect(run?.summary).toMatchObject({
+    const run = await runDetail(dir, "again");
+    expect(run.record).toBeNull();
+    expect(run.summary).toMatchObject({
       brief: "New brief",
       state: "painting",
       budgetUsd: 2,
@@ -455,10 +458,10 @@ describe("runs whose files are odd", () => {
     });
     mkdirSync(join(dir, "half"));
     writeFileSync(join(dir, "half", "session.json"), "{");
-    const list = listRuns(dir);
+    const list = await listRuns(dir);
     expect(list.map((r) => r.name).sort()).toEqual(["broken", "fine", "half"]);
     expect(list.find((r) => r.name === "broken")).toMatchObject({ state: null, brief: null });
-    const s = await startWatchServer({ runsDir: dir, port: 0 });
+    const s = await startWatchServer({ runsDir: dir, port: 0, cacheDir: tempDir() });
     servers.push(s);
     const port = new URL(s.url).port;
     expect((await fetch(new URL("/api/runs", s.url))).status).toBe(200);
@@ -467,15 +470,15 @@ describe("runs whose files are odd", () => {
     expect((await fetch(new URL("/api/runs/broken", s.url))).status).toBe(200);
   });
 
-  it("shows a run whose process is gone as interrupted, not as going", () => {
+  it("shows a run whose process is gone as interrupted, not as going", async () => {
     // A pid that no process has: the highest one Linux allows is far below this.
     const dir = runs({ "stopped/progress.json": progress("critiquing", { pid: 2 ** 30 }) });
-    expect(one(dir, "stopped")).toMatchObject({ state: "interrupted", running: false });
+    expect(await one(dir, "stopped")).toMatchObject({ state: "interrupted", running: false });
     const alive = runs({ "alive/progress.json": progress("critiquing", { pid: process.pid }) });
-    expect(one(alive, "alive")).toMatchObject({ state: "critiquing", running: true });
+    expect(await one(alive, "alive")).toMatchObject({ state: "critiquing", running: true });
   });
 
-  it("counts old progress without a pid as stopped once it has not changed for an hour", () => {
+  it("counts old progress without a pid as stopped once it has not changed for an hour", async () => {
     const dir = runs({ "old/progress.json": progress("painting") });
     const file = join(dir, "old", "progress.json");
     const p = JSON.parse(readFileSync(file, "utf8"));
@@ -484,14 +487,14 @@ describe("runs whose files are odd", () => {
     expect(isAbandoned(p, file, mtime + STALE_PROGRESS_MS + 1)).toBe(true);
     const hourAgo = new Date(Date.now() - STALE_PROGRESS_MS - 60_000);
     utimesSync(file, hourAgo, hourAgo);
-    expect(one(dir, "old")).toMatchObject({ state: "interrupted", running: false });
+    expect(await one(dir, "old")).toMatchObject({ state: "interrupted", running: false });
   });
 
   it("answers an error it did not expect with 500 and goes on", async () => {
     const notADir = join(tempDir(), "runs-file");
     writeFileSync(notADir, "");
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    const s = await startWatchServer({ runsDir: notADir, port: 0 });
+    const s = await startWatchServer({ runsDir: notADir, port: 0, cacheDir: tempDir() });
     servers.push(s);
     expect((await fetch(new URL("/api/runs", s.url))).status).toBe(500);
     expect((await fetch(new URL("/", s.url))).status).toBe(200);
@@ -508,6 +511,7 @@ describe("starting runs from the pages", () => {
       port: 0,
       paint: true,
       env: { ANTHROPIC_API_KEY: "sk-secret-value" },
+      cacheDir: tempDir(),
     });
     servers.push(s);
     const setup = await fetch(new URL("/api/paint/setup", s.url));
@@ -538,7 +542,7 @@ describe("starting runs from the pages", () => {
   });
 
   it("is not offered by gaka watch", async () => {
-    const s = await startWatchServer({ runsDir: tempDir(), port: 0 });
+    const s = await startWatchServer({ runsDir: tempDir(), port: 0, cacheDir: tempDir() });
     servers.push(s);
     expect((await fetch(new URL("/api/paint/setup", s.url))).status).toBe(404);
   });

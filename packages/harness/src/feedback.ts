@@ -219,7 +219,7 @@ export interface Agreement {
  */
 export function agreement(
   preferences: readonly PreferenceEntry[],
-  iterations: readonly IterationRecord[],
+  iterations: readonly Pick<IterationRecord, "index" | "base" | "comparison">[],
 ): Agreement {
   let agree = 0;
   let total = 0;

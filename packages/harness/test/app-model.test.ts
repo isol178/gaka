@@ -121,6 +121,26 @@ describe("the atelier's roles", () => {
     expect(drawn()).toBe(`描いたレイヤー: ${second.painting.layers.map((l) => l.id).join(", ")}`);
   });
 
+  it("does not count the lines a script gave as a change: a record comes without them", async () => {
+    const record = await plannedRun();
+    const [first] = record.iterations;
+    if (first === undefined) throw new Error("an iteration expected");
+    const withScript = (more: object) => {
+      const [layer, ...rest] = first.painting.layers;
+      const op = { op: "script", palette: ["#ffffff"], code: ["return [];"], ...more };
+      const layers = [{ ...layer, ops: [...(layer?.ops ?? []), op] }, ...rest];
+      return { ...first.painting, layers } as (typeof first)["painting"];
+    };
+    const lineFor = (more: object) =>
+      roleMessages(undefined, [{ ...first, base: 0, painting: withScript(more) }], {
+        origin: withScript({ drawn: [[0, 0, 0, 0.1, 1, 1, 0.1]] }),
+      }).find((m) => m.role === "painter")?.lines[0];
+    expect(lineFor({})).toBe("描いたレイヤー: なし");
+    expect(lineFor({ code: ["return [1];"] })).toBe(
+      `描いたレイヤー: ${first.painting.layers[0]?.id}`,
+    );
+  });
+
   it("shows the requirements of the version being painted before its file is there", async () => {
     const record = await plannedRun();
     const d = record.iterations[1]?.definition;
