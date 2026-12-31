@@ -31,4 +31,18 @@ describe("the gallery page", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("<b>");
   });
+
+  it("offers a video only where there is one, and loads nothing of it before it is played", () => {
+    const [a, b] = [example({ id: "a", title: "霧" }), example({ id: "b" })];
+    const html = galleryPage([a, b], new Map([["a", { seconds: 11.93, bytes: 143_200 }]]));
+    expect(html.match(/<video /g)).toHaveLength(1);
+    expect(html).toContain("描く過程を見る（12秒、144 KB）");
+    const [tag = ""] = /<video [^>]*>/.exec(html) ?? [];
+    expect(tag).toContain('preload="none"');
+    expect(tag).toContain('src="videos/a.mp4"');
+    expect(tag).toContain('poster="images/a.webp"');
+    expect(tag).not.toContain("autoplay");
+    expect(html).not.toContain("<script");
+    expect(galleryPage([a])).not.toContain("描く過程を見る");
+  });
 });

@@ -299,7 +299,10 @@ export function Enlarged(props: { src: string; alt: string; onClose: () => void 
         <Button onClick={() => zoom(1 / STEP)} disabled={view.scale === 1}>
           縮小
         </Button>
-        <Button onClick={() => zoom(STEP)}>拡大</Button>
+        {/* How far it can go depends on the picture, so not before that is there. */}
+        <Button onClick={() => zoom(STEP)} disabled={size === undefined}>
+          拡大
+        </Button>
         <Button onClick={() => setView(WHOLE)} disabled={view.scale === 1}>
           全体を表示
         </Button>

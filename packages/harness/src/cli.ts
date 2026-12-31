@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { type ImageFormat, shrinkImage } from "@gaka/renderer/node";
 import { lineage } from "./branch.ts";
 import {
-  drawExample,
+  drawVersions,
   EXAMPLE_CATEGORIES,
   EXAMPLES_DIR,
   exampleFromRun,
@@ -127,6 +127,7 @@ const { values, positionals } = parseArgs({
     id: { type: "string" },
     title: { type: "string" },
     category: { type: "string" },
+    earlier: { type: "boolean" },
     dir: { type: "string" },
   },
 });
@@ -338,6 +339,7 @@ if (positionals[0] === "example") {
       title: { type: "string" },
       category: { type: "string" },
       version: { type: "string" },
+      earlier: { type: "boolean" },
       dir: { type: "string" },
     },
   });
@@ -345,7 +347,7 @@ if (positionals[0] === "example") {
   if (runDir === undefined || !opts.id || !opts.title || !opts.category) {
     const kinds = Object.keys(EXAMPLE_CATEGORIES).join("|");
     console.error(
-      `usage: gaka example <runDir> --id <id> --title "<title>" --category <${kinds}> [--version N] [--dir config/examples]`,
+      `usage: gaka example <runDir> --id <id> --title "<title>" --category <${kinds}> [--version N] [--earlier] [--dir config/examples]`,
     );
     process.exit(2);
   }
@@ -355,9 +357,10 @@ if (positionals[0] === "example") {
       title: opts.title,
       category: opts.category,
       ...(opts.version !== undefined ? { version: Number(opts.version) } : {}),
+      ...(opts.earlier ? { earlier: true } : {}),
     });
     // The lines of the scripts are not kept, so make sure they come out the same again.
-    await drawExample(example);
+    await drawVersions(example);
     const path = writeExample(example, opts.dir ?? EXAMPLES_DIR);
     const cost = example.costUsd === undefined ? "記録なし" : `$${example.costUsd.toFixed(4)}`;
     console.error(`反復 ${example.iterations} 回、費用の目安 ${cost}（${example.models.painter}）`);

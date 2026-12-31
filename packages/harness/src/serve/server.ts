@@ -355,7 +355,7 @@ export async function startWatchServer(opts: WatchOptions): Promise<WatchServer>
     if (path === "/api/examples") {
       const { examples, errors } = readExamples();
       return json(200, {
-        examples: examples.map(({ painting: _p, drawnSha256: _h, ...rest }) => rest),
+        examples: examples.map(({ painting: _p, drawnSha256: _h, earlier: _e, ...rest }) => rest),
         errors,
       });
     }

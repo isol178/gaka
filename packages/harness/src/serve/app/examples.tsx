@@ -12,7 +12,7 @@ import { Picture } from "./picture.tsx";
 import { useScrollBack } from "./route.ts";
 import { Button, ButtonLink, Failed, Field, Loading, ratioOf, Title } from "./ui.tsx";
 
-export type ExampleCard = Omit<Example, "painting">;
+export type ExampleCard = Omit<Example, "painting" | "drawnSha256" | "earlier">;
 
 interface ExampleList {
   examples: ExampleCard[];
