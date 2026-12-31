@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.1.2](https://github.com/isol178/gaka/compare/v0.1.1...v0.1.2) (2026-12-31)
+
+
+### Features
+
+* add five worked examples and repaint three ([072a1a5](https://github.com/isol178/gaka/commit/072a1a53f12c46c23f00c0d2d10e389da1315812))
+* add worked examples painted with scripts, stored without their lines ([692076e](https://github.com/isol178/gaka/commit/692076e31e37d10870983220f762778ddb4fdc30))
+* **harness:** gaka serve の見た目をそろえ、全画面を自動で撮影する ([a009a25](https://github.com/isol178/gaka/commit/a009a251844a0c9589628510e80bc532b82dc4d4))
+* **harness:** gaka serve の見た目を共通の部品にそろえる ([b7ad5c1](https://github.com/isol178/gaka/commit/b7ad5c18859c3463ff1e62c6431d1cb0d5f52b89))
+* **harness:** keep worked examples without the lines of their scripts ([c7fe6d4](https://github.com/isol178/gaka/commit/c7fe6d4dfa51a4283f2496615d2cd952688f71c8))
+* **harness:** put the pictures first in the history, the comparison and the examples ([0199cdc](https://github.com/isol178/gaka/commit/0199cdc25d7a92af7c599f08ec4d448658ebbeb4))
+* **harness:** replay and enlarge a painting, and give each example its own page ([43916fb](https://github.com/isol178/gaka/commit/43916fbbb221fa6b861c2181ba84e4198360d4c3))
+* **harness:** アトリエと入力画面の配置を直す ([2feb887](https://github.com/isol178/gaka/commit/2feb887bcbfdbab66e1e398ae07d4b95169f7eff))
+* **harness:** アトリエと入力画面の配置を直す ([8819480](https://github.com/isol178/gaka/commit/88194804d296aa52d5d5869d077a0a87e3dee1d2))
+* **harness:** ギャラリーで描く過程を再生できるようにする ([7db8c40](https://github.com/isol178/gaka/commit/7db8c40620040f9da522874049a946ce954fbc08))
+* **harness:** ギャラリーで描く過程を再生できるようにする ([18a12c6](https://github.com/isol178/gaka/commit/18a12c62e17de914caec4c913a7aab8fb439f817))
+* **harness:** 作例と履歴の画像を縮小版で返す ([f4798c1](https://github.com/isol178/gaka/commit/f4798c1b89957b6541ad441f457c292bc67424f4))
+* **harness:** 作例と履歴の画像を縮小版で返す ([ae99709](https://github.com/isol178/gaka/commit/ae997090b86cb437b7cbd54bdeb2fec5671ac55c))
+* **harness:** 履歴、作例、比較を絵が主役の画面にする ([5cd5a6a](https://github.com/isol178/gaka/commit/5cd5a6ae68af98f0aa8e2d0025c43980d5141818))
+* **harness:** 履歴の一覧と実行の詳細を速く返す ([5163b89](https://github.com/isol178/gaka/commit/5163b892c900c4b87d33669f48b4b756a28f0c51))
+* **harness:** 履歴の一覧と実行の詳細を速く返す ([b3539b6](https://github.com/isol178/gaka/commit/b3539b68a110432620383523239fe687fe4b0fd6))
+* **harness:** 描いている途中の絵をアトリエで見せる ([cd0274c](https://github.com/isol178/gaka/commit/cd0274c0974ad823eb38196bf22d7f2b81eb573d))
+* **harness:** 描いている途中の絵をアトリエで見せる ([2af7c04](https://github.com/isol178/gaka/commit/2af7c0420196967a2918e02b7026dfdd56f8d980))
+* **harness:** 描く様子の再生、絵の拡大、作例の詳細画面を足す ([3b748f1](https://github.com/isol178/gaka/commit/3b748f191e3793709d2f11a0fc791477430b842c))
+* **harness:** 描く過程を動画と GIF で書き出す ([95a7d6f](https://github.com/isol178/gaka/commit/95a7d6f41019a33f86ec3b5d5cb7ead4aebfb1fc))
+* **harness:** 描く過程を動画と GIF で書き出す ([51d2e0f](https://github.com/isol178/gaka/commit/51d2e0f782a9b90dcac209b77c9659009a785295))
+* publish the worked examples as a gallery on GitHub Pages ([e30a5d3](https://github.com/isol178/gaka/commit/e30a5d3cb01d1368f0f780565ba58dc8bf625551))
+* publish the worked examples as a gallery on GitHub Pages ([7375e55](https://github.com/isol178/gaka/commit/7375e551965767ba111b636ddbd503446fe7e20b))
+* **renderer:** 再生を1コマごとに描き足す方式に変える ([2fa40c0](https://github.com/isol178/gaka/commit/2fa40c080795aa71ae547da9ca277d4a2194666a))
+* **renderer:** 再生を1コマごとに描き足す方式に変える ([1f11a83](https://github.com/isol178/gaka/commit/1f11a83f9160c8f29e59a63506bd2019d99d4bde))
+* 最初の準備を1回で済ませる setup.sh を足す ([caf6c56](https://github.com/isol178/gaka/commit/caf6c56094cbb48e4ba17a159385f3db47c4a94f))
+
+
+### Bug Fixes
+
+* **harness:** make the Japanese wording of the pages and CLI natural ([efa699b](https://github.com/isol178/gaka/commit/efa699b6d8e0789150256abbe37da9701aca81b1))
+* **harness:** 古い ffmpeg の案内を、動画の形式を扱えないときだけ出す ([2acbce2](https://github.com/isol178/gaka/commit/2acbce215f551eab87e9ce1221f1bf4e5c505e7d))
+* **harness:** 大きさを入力している間も書き出しの縮小表示を残す ([5bf0e42](https://github.com/isol178/gaka/commit/5bf0e4269ce71a7d366e81375134aabe936ee2fd))
+* **harness:** 実行の終了後に受け渡しのフォルダを閉じ直さない ([31a95bf](https://github.com/isol178/gaka/commit/31a95bf8a377b4c10c65404a0fcb2dcaabb8dc51))
+* **harness:** 履歴に戻った直後に並びがずれないようにする ([ccc862d](https://github.com/isol178/gaka/commit/ccc862dbba851b9f852b2519403244af3d424069))
+* **harness:** 履歴の縮小版を作例の描画で待たせない ([a77764b](https://github.com/isol178/gaka/commit/a77764b66cd6190f2760498be44a5e9b09c7b463))
+* **harness:** 広い画面で、絵がトークンと費用や記録に重ならないようにする ([42baaf8](https://github.com/isol178/gaka/commit/42baaf83b0dc817257079b5c81218f611ec8520d))
+* **harness:** 書き出しの縮小表示を1回だけ描く ([51bb927](https://github.com/isol178/gaka/commit/51bb92799eaf3c03fab0708c4e338ababfa221ce))
+* **harness:** 絵を読み込むまで、拡大のボタンを押せないようにする ([67e6fc9](https://github.com/isol178/gaka/commit/67e6fc988a1ac22188425c14b5ea973d6a3ea9a2))
+
+
+### Performance Improvements
+
+* **harness:** keep the computed lines of an example, so that its replay starts at once ([e5c5dab](https://github.com/isol178/gaka/commit/e5c5dabc42269d31771fffe357bedc7ba3651014))
+
 ## [0.1.1](https://github.com/isol178/gaka/compare/v0.1.0...v0.1.1) (2026-12-29)
 
 
