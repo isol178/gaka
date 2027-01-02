@@ -10,7 +10,7 @@
     "ajv": "^8.20.0"
   },
   "devDependencies": {
-    "json-schema-to-typescript": "^17.0.1"
+    "json-schema-to-typescript": "^17.0.2"
   },
   "scripts": {
     "gen": "tsx scripts/gen-types.ts"
